@@ -51,6 +51,8 @@ export function OpenWaSessionsView() {
   const [loading, setLoading] = useState<boolean>(true);
   const [globalError, setGlobalError] = useState<string | null>(null);
   const [gatewayReachable, setGatewayReachable] = useState<boolean | null>(null);
+  const [bootGraceExpired, setBootGraceExpired] = useState<boolean>(false);
+  const hasConnectedOnceRef = useRef<boolean>(false);
 
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [filterStatus, setFilterStatus] = useState<string>('all');
@@ -168,6 +170,8 @@ export function OpenWaSessionsView() {
         setSessions(list);
         setGlobalError(null);
         setGatewayReachable(true);
+        hasConnectedOnceRef.current = true;
+        setBootGraceExpired(false);
         checkSessionDrops(list);
       } catch (err: any) {
         if (err?.name === 'AbortError') return;
@@ -185,6 +189,12 @@ export function OpenWaSessionsView() {
     },
     [checkSessionDrops]
   );
+
+  // Graceful 35s startup window so cold-booting OpenWA shows a calm loading widget instead of a scary red error
+  useEffect(() => {
+    const t = setTimeout(() => setBootGraceExpired(true), 35_000);
+    return () => clearTimeout(t);
+  }, []);
 
   // Setup live polling (3s while gateway is starting/unreachable, 10s steady-state) with hidden-tab pause
   useEffect(() => {
@@ -326,8 +336,21 @@ export function OpenWaSessionsView() {
     );
   });
 
+  const isConnectionBootError = Boolean(
+    globalError && /offline|starting|connect|econnrefused|port|timeout|fetch failed|unreachable/i.test(globalError)
+  );
+  const isStartingGateway =
+    !hasConnectedOnceRef.current &&
+    !bootGraceExpired &&
+    (gatewayReachable === null || (gatewayReachable === false && isConnectionBootError));
+
   // Accurate gateway status badge
-  const gatewayBadge = globalError
+  const gatewayBadge = isStartingGateway
+    ? {
+        label: 'Starting gateway…',
+        className: 'bg-[var(--wa-panel-alt)] text-[var(--wa-ink)] border-[var(--wa-border-strong)]',
+      }
+    : globalError
     ? {
         label: 'Gateway Offline',
         className: 'wa-alert-error',
@@ -442,8 +465,36 @@ export function OpenWaSessionsView() {
         </div>
       )}
 
-      {/* Global Error Banner */}
-      {globalError && (
+      {/* Calm Startup Loading Widget vs. Real Error Banner */}
+      {isStartingGateway ? (
+        <div className="wa-card p-5 space-y-3 border border-[var(--wa-border-strong)]">
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-full bg-[var(--wa-panel-alt)] border border-[var(--wa-border-strong)] flex items-center justify-center shrink-0">
+                <RefreshCw className="w-4 h-4 text-[#008069] dark:text-[#25D366] animate-spin" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-sm font-semibold text-[var(--wa-ink)] flex items-center gap-2">
+                  <span>Starting WhatsApp Gateway…</span>
+                </div>
+                <p className="text-xs text-[var(--wa-ink-muted)] mt-0.5">
+                  Initializing your local WhatsApp engine. This usually takes a few seconds — you&apos;ll connect automatically.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => void fetchSessionsList(true)}
+              className="px-3.5 py-1.5 rounded-full wa-pill-secondary text-xs font-medium cursor-pointer whitespace-nowrap shrink-0"
+            >
+              Retry now
+            </button>
+          </div>
+          <div className="h-1.5 w-full rounded-full bg-[var(--wa-panel-alt)] overflow-hidden">
+            <div className="h-full w-2/5 rounded-full bg-[#1D63FF] animate-pulse" />
+          </div>
+        </div>
+      ) : globalError ? (
         <div className="p-4 rounded-[20px] wa-alert-error space-y-1">
           <div className="flex items-center gap-2 font-semibold text-xs">
             <AlertCircle className="w-4 h-4 shrink-0" />
@@ -453,7 +504,7 @@ export function OpenWaSessionsView() {
             {globalError}
           </p>
         </div>
-      )}
+      ) : null}
 
       {/* Safety Notice Box */}
       <div className="p-4 rounded-[20px] wa-alert-warn text-xs space-y-1">

@@ -11,6 +11,7 @@ import { WhatsAppService } from './whatsapp-service';
 import { prisma } from '@/lib/prisma';
 import { isDnc } from '@/lib/dnc-store';
 import { recordCampaignSend } from '@/lib/lead-profile-store';
+import { saveLeadReceipt } from '@/lib/receipt-store';
 import {
   MIN_DELAY_SECONDS,
   computeJitterDelaySeconds,
@@ -841,7 +842,7 @@ export class CsvAutomationRunner {
         ? resolveSpintax(item.resolvedMessage)
         : item.resolvedMessage;
 
-      const sendTypingPresence = (state: 'typing' | 'paused') => {
+      const sendTypingPresence = (state: 'typing' | 'recording' | 'paused') => {
         if (!this.simulateTyping) return;
         axios
           .post(
@@ -851,16 +852,16 @@ export class CsvAutomationRunner {
           )
           .catch((err) => {
             console.warn(
-              `[CsvAutomationRunner] Typing presence (${state}) failed:`,
+              `[CsvAutomationRunner] Presence (${state}) failed:`,
               err?.response?.data?.message || err?.message || err
             );
           });
       };
 
-      const sleepWithTyping = async (totalMs: number) => {
+      const sleepWithPresence = async (totalMs: number, activeState: 'typing' | 'recording' = 'typing') => {
         if (totalMs <= 0) return;
         if (this.simulateTyping) {
-          sendTypingPresence('typing');
+          sendTypingPresence(activeState);
         }
         const chunkMs = 500;
         const refreshEveryMs = 3000;
@@ -882,7 +883,7 @@ export class CsvAutomationRunner {
             sinceRefresh >= refreshEveryMs &&
             this.state.status === 'running'
           ) {
-            sendTypingPresence('typing');
+            sendTypingPresence(activeState);
             sinceRefresh = 0;
           }
         }
@@ -892,33 +893,123 @@ export class CsvAutomationRunner {
         }
       };
 
+      const campaignKeyPrefix = (this.state.campaignId || 'camp').replace(/[^a-zA-Z0-9_-]/g, '');
+      const itemKeyPrefix = String(item.id || cleanPhone).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48);
+
+      const buildStepHeaders = (stepIndex: number): Record<string, string> => ({
+        ...headers,
+        'Idempotency-Key': `wf_${campaignKeyPrefix}_${itemKeyPrefix}_s${stepIndex}`,
+      });
+
+      const isSendSuccess = (res: any) =>
+        (res.status >= 200 && res.status < 300) ||
+        !!res.data?.messageId ||
+        !!res.data?.id ||
+        res.data?.success === true;
+
+      const extractMsgId = (res: any) =>
+        res.data?.messageId || res.data?.id || res.data?.key?.id;
+
       const dispatchOneStep = async (
         stepText: string,
-        stepImageUrl: string | undefined,
+        media: {
+          imageUrl?: string;
+          audioUrl?: string;
+          documentUrl?: string;
+          documentFilename?: string;
+        },
         waitMs: number,
-        isFollowUp: boolean
+        isFollowUp: boolean,
+        stepIndex: number
       ): Promise<{ success: boolean; messageId?: string; errorCode?: string; error?: string }> => {
-        let typingSimulated = false;
+        const hasAudio = !!(media.audioUrl && media.audioUrl.trim());
+        const hasDocument = !!(media.documentUrl && media.documentUrl.trim());
+        const hasImage = !!(media.imageUrl && media.imageUrl.trim());
+        const presenceState: 'typing' | 'recording' = hasAudio ? 'recording' : 'typing';
+        const stepHeaders = buildStepHeaders(stepIndex);
+
+        let presenceSimulated = false;
         const simulateOnce = async () => {
-          if (typingSimulated) return;
-          typingSimulated = true;
+          if (presenceSimulated) return;
+          presenceSimulated = true;
           if (isFollowUp) {
             if (waitMs > 0) {
-              await sleepWithTyping(waitMs);
+              await sleepWithPresence(waitMs, presenceState);
             }
           } else if (this.simulateTyping) {
             const typingMs = Math.min(Math.max((stepText.length || 10) * 35, 1200), 4000);
-            await sleepWithTyping(typingMs);
+            await sleepWithPresence(typingMs, presenceState);
           }
         };
 
-        const hasImage = !!(stepImageUrl && stepImageUrl.trim());
+        // 1. Voice note (PTT audio)
+        if (hasAudio) {
+          await simulateOnce();
+          const audioRes = await axios
+            .post(
+              `${targetUrl}/sessions/${encodeURIComponent(activeSessionId!)}/messages/send-audio`,
+              {
+                chatId: formattedChatId,
+                url: media.audioUrl!.trim(),
+                ptt: true,
+              },
+              { headers: stepHeaders, timeout: 60000 }
+            )
+            .catch((err) => ({
+              data: err.response?.data || { success: false, error: err.message },
+              status: err.response?.status || 500,
+            }));
+
+          if (isSendSuccess(audioRes)) {
+            return { success: true, messageId: extractMsgId(audioRes) };
+          }
+          const rawErr = audioRes.data?.message || audioRes.data?.error;
+          return {
+            success: false,
+            errorCode: `HTTP_${audioRes.status}`,
+            error: String(Array.isArray(rawErr) ? rawErr.join(', ') : rawErr || `Audio send failed (${audioRes.status})`),
+          };
+        }
+
+        // 2. Document / PDF
+        if (hasDocument) {
+          await simulateOnce();
+          const docUrl = media.documentUrl!.trim();
+          const fallbackName = docUrl.split('/').pop()?.split('?')[0] || 'document.pdf';
+          const docRes = await axios
+            .post(
+              `${targetUrl}/sessions/${encodeURIComponent(activeSessionId!)}/messages/send-document`,
+              {
+                chatId: formattedChatId,
+                url: docUrl,
+                filename: media.documentFilename?.trim() || fallbackName,
+                caption: stepText || '',
+              },
+              { headers: stepHeaders, timeout: 60000 }
+            )
+            .catch((err) => ({
+              data: err.response?.data || { success: false, error: err.message },
+              status: err.response?.status || 500,
+            }));
+
+          if (isSendSuccess(docRes)) {
+            return { success: true, messageId: extractMsgId(docRes) };
+          }
+          const rawErr = docRes.data?.message || docRes.data?.error;
+          return {
+            success: false,
+            errorCode: `HTTP_${docRes.status}`,
+            error: String(Array.isArray(rawErr) ? rawErr.join(', ') : rawErr || `Document send failed (${docRes.status})`),
+          };
+        }
+
+        // 3. Image (+ optional caption)
         if (hasImage) {
           await simulateOnce();
 
           const sendPayload = {
             chatId: formattedChatId,
-            image: { url: stepImageUrl!.trim() },
+            url: media.imageUrl!.trim(),
             caption: stepText || '',
           };
 
@@ -926,29 +1017,21 @@ export class CsvAutomationRunner {
             .post(
               `${targetUrl}/sessions/${encodeURIComponent(activeSessionId!)}/messages/send-image`,
               sendPayload,
-              { headers, timeout: 60000 }
+              { headers: stepHeaders, timeout: 60000 }
             )
             .catch((err) => ({
               data: err.response?.data || { success: false, error: err.message },
               status: err.response?.status || 500,
             }));
 
-          const isImgSuccess =
-            (imgRes.status >= 200 && imgRes.status < 300) ||
-            !!imgRes.data?.messageId ||
-            !!imgRes.data?.id ||
-            imgRes.data?.success === true;
-
-          if (isImgSuccess) {
-            const msgId = imgRes.data?.messageId || imgRes.data?.id || imgRes.data?.key?.id;
-            return { success: true, messageId: msgId };
+          if (isSendSuccess(imgRes)) {
+            return { success: true, messageId: extractMsgId(imgRes) };
           }
 
           console.warn(
             '[CsvAutomationRunner] Image send failed, falling back to text:',
             imgRes.data?.error || imgRes.data?.message || `Status ${imgRes.status}`
           );
-          // If the step was image-only with no text caption, return the image error directly.
           if (!stepText.trim()) {
             const rawErr = imgRes.data?.message || imgRes.data?.error;
             return {
@@ -959,28 +1042,22 @@ export class CsvAutomationRunner {
           }
         }
 
+        // 4. Text message
         await simulateOnce();
 
         const textRes = await axios
           .post(
             `${targetUrl}/sessions/${encodeURIComponent(activeSessionId!)}/messages/send-text`,
             { chatId: formattedChatId, text: stepText },
-            { headers, timeout: 60000 }
+            { headers: stepHeaders, timeout: 60000 }
           )
           .catch((err) => ({
             data: err.response?.data || { success: false, error: err.message },
             status: err.response?.status || 500,
           }));
 
-        const isTextSuccess =
-          (textRes.status >= 200 && textRes.status < 300) ||
-          !!textRes.data?.messageId ||
-          !!textRes.data?.id ||
-          textRes.data?.success === true;
-
-        if (isTextSuccess) {
-          const msgId = textRes.data?.messageId || textRes.data?.id || textRes.data?.key?.id;
-          return { success: true, messageId: msgId };
+        if (isSendSuccess(textRes)) {
+          return { success: true, messageId: extractMsgId(textRes) };
         }
 
         const rawErr = textRes.data?.message || textRes.data?.error;
@@ -995,7 +1072,13 @@ export class CsvAutomationRunner {
         };
       };
 
-      const firstResult = await dispatchOneStep(messageText, item.imageUrl, 0, false);
+      const firstResult = await dispatchOneStep(
+        messageText,
+        { imageUrl: item.imageUrl },
+        0,
+        false,
+        0
+      );
       if (!firstResult.success) {
         return firstResult;
       }
@@ -1004,15 +1087,19 @@ export class CsvAutomationRunner {
       let lastMessageId = firstResult.messageId;
 
       if (Array.isArray(item.resolvedSteps) && item.resolvedSteps.length > 0) {
-        for (const step of item.resolvedSteps) {
+        for (let idx = 0; idx < item.resolvedSteps.length; idx++) {
           if (this.state.status !== 'running') {
             break;
           }
+          const step = item.resolvedSteps[idx];
           const stepText = hasSpintax(step.content || '')
             ? resolveSpintax(step.content || '')
             : step.content || '';
           const stepImage = step.imageUrl?.trim() || undefined;
-          if (!stepText.trim() && !stepImage) continue;
+          const stepAudio = step.audioUrl?.trim() || undefined;
+          const stepDoc = step.documentUrl?.trim() || undefined;
+          const stepDocName = step.documentFilename?.trim() || undefined;
+          if (!stepText.trim() && !stepImage && !stepAudio && !stepDoc) continue;
 
           const clampedDelaySec = Math.min(
             Math.max(Number.isFinite(step.delayBeforeSeconds) ? step.delayBeforeSeconds : 3, 1),
@@ -1020,9 +1107,15 @@ export class CsvAutomationRunner {
           );
           const stepRes = await dispatchOneStep(
             stepText,
-            stepImage,
+            {
+              imageUrl: stepImage,
+              audioUrl: stepAudio,
+              documentUrl: stepDoc,
+              documentFilename: stepDocName,
+            },
             clampedDelaySec * 1000,
-            true
+            true,
+            idx + 1
           );
           if (!stepRes.success) {
             return {
@@ -1036,6 +1129,15 @@ export class CsvAutomationRunner {
           if (stepRes.messageId) lastMessageId = stepRes.messageId;
           if (stepText.trim()) renderedParts.push(stepText);
         }
+      }
+
+      if (firstResult.success && lastMessageId) {
+        void saveLeadReceipt(cleanPhone, {
+          status: 'sent',
+          messageId: lastMessageId,
+          sessionId: activeSessionId || undefined,
+          updatedAt: new Date().toISOString(),
+        });
       }
 
       return {

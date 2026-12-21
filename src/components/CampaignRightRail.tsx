@@ -253,7 +253,13 @@ export function CampaignRightRail({
             {/* Ordered follow-up sequence bubbles */}
             {Array.isArray(activeVariation?.steps) &&
               activeVariation.steps
-                .filter((s) => s.content.trim().length > 0 || Boolean(s.imageUrl?.trim()))
+                .filter(
+                  (s) =>
+                    s.content.trim().length > 0 ||
+                    Boolean(s.imageUrl?.trim()) ||
+                    Boolean(s.audioUrl?.trim()) ||
+                    Boolean(s.documentUrl?.trim())
+                )
                 .map((step, idx) => {
                   const stepResolved = resolvePreviewTextWithSpintax(
                     step.content || '',
@@ -267,11 +273,13 @@ export function CampaignRightRail({
                   const delaySec = Number.isFinite(Number(step.delayBeforeSeconds))
                     ? Math.min(Math.max(Number(step.delayBeforeSeconds), 1), 60)
                     : 3;
+                  const isAudio = step.stepType === 'audio' || Boolean(step.audioUrl);
+                  const isDoc = step.stepType === 'document' || Boolean(step.documentUrl);
 
                   return (
                     <React.Fragment key={step.id}>
                       <div className="self-end px-2.5 py-0.5 rounded-full bg-[var(--wa-panel)] border border-[var(--wa-border-strong)] text-[10px] font-mono text-[var(--wa-ink-muted)] tabular-nums shadow-xs">
-                        typing… {delaySec}s
+                        {isAudio ? 'recording…' : 'typing…'} {delaySec}s
                       </div>
                       <motion.div
                         initial={prefersReduced ? false : { scale: 0.985, opacity: 0.92 }}
@@ -279,6 +287,20 @@ export function CampaignRightRail({
                         transition={SPRING_PRIMARY}
                         className="max-w-[94%] self-end rounded-2xl rounded-tr-sm px-3.5 py-2.5 bg-[var(--wa-bubble-out)] text-[var(--wa-ink)] border border-black/5 dark:border-white/10 shadow-sm space-y-2"
                       >
+                        {isAudio && (
+                          <div className="flex items-center gap-2 py-1 px-2.5 rounded-xl bg-black/5 dark:bg-white/10 text-xs font-medium">
+                            <span>🎤</span>
+                            <span className="font-mono text-[11px]">Voice note (PTT)</span>
+                          </div>
+                        )}
+                        {isDoc && (
+                          <div className="flex items-center gap-2 py-1.5 px-2.5 rounded-xl bg-black/5 dark:bg-white/10 text-xs font-medium">
+                            <span>📄</span>
+                            <span className="font-mono text-[11px] truncate max-w-[190px]">
+                              {step.documentFilename || step.documentUrl?.split('/').pop() || 'document.pdf'}
+                            </span>
+                          </div>
+                        )}
                         {step.imageUrl && (
                           <div className="rounded-xl overflow-hidden border border-black/10 max-h-32">
                             <img

@@ -29,6 +29,7 @@ interface LeadRow {
   displayName: string | null;
   variables: Record<string, string>;
   responseStatus: 'responded' | 'no_response' | string;
+  receiptStatus?: 'sent' | 'delivered' | 'read' | null;
   replySpeedClass: 'fast' | 'normal' | 'slow' | null;
   lastReplyDelaySec: number | null;
   lastRepliedAt: string | null;
@@ -133,6 +134,7 @@ export function MyLeadsPanel({ onCreateFollowUpCampaign }: MyLeadsPanelProps) {
   const [responseStatus, setResponseStatus] = useState<'all' | 'responded' | 'no_response'>('all');
   const [replySpeedClass, setReplySpeedClass] = useState<'all' | 'fast' | 'normal' | 'slow'>('all');
   const [lastDatePreset, setLastDatePreset] = useState<'any' | 'gt3' | 'gt7' | 'gt14' | 'within1' | 'within7'>('any');
+  const [receiptFilter, setReceiptFilter] = useState<'all' | 'read_no_reply' | 'read' | 'delivered' | 'sent'>('all');
   const [dncFilter, setDncFilter] = useState<'all' | 'exclude' | 'only'>('all');
 
   // Auto-DNC keywords config
@@ -146,12 +148,14 @@ export function MyLeadsPanel({ onCreateFollowUpCampaign }: MyLeadsPanelProps) {
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [togglingDncPhone, setTogglingDncPhone] = useState<string | null>(null);
 
-  const loadLeads = useCallback(async () => {
+  const loadLeads = useCallback(async (syncReceipts = false) => {
     setLoading(true);
     try {
       const params = new URLSearchParams();
+      if (syncReceipts) params.set('syncReceipts', '1');
       if (campaignId !== 'all') params.set('campaignId', campaignId);
       if (responseStatus !== 'all') params.set('responseStatus', responseStatus);
+      if (receiptFilter !== 'all') params.set('receiptStatus', receiptFilter);
       if (replySpeedClass !== 'all') params.set('replySpeedClass', replySpeedClass);
       if (dncFilter !== 'all') params.set('dncFilter', dncFilter);
       if (search.trim()) params.set('search', search.trim());
@@ -175,7 +179,7 @@ export function MyLeadsPanel({ onCreateFollowUpCampaign }: MyLeadsPanelProps) {
     } finally {
       setLoading(false);
     }
-  }, [campaignId, responseStatus, replySpeedClass, lastDatePreset, dncFilter, search]);
+  }, [campaignId, responseStatus, receiptFilter, replySpeedClass, lastDatePreset, dncFilter, search]);
 
   useEffect(() => {
     const t = setTimeout(() => void loadLeads(), 180);
@@ -331,7 +335,7 @@ export function MyLeadsPanel({ onCreateFollowUpCampaign }: MyLeadsPanelProps) {
 
             <button
               type="button"
-              onClick={() => void loadLeads()}
+              onClick={() => void loadLeads(true)}
               disabled={loading}
               className="p-2 rounded-full wa-pill-secondary cursor-pointer disabled:opacity-50"
               title="Refresh leads"
@@ -455,6 +459,18 @@ export function MyLeadsPanel({ onCreateFollowUpCampaign }: MyLeadsPanelProps) {
             <option value="exclude">Exclude DNC</option>
             <option value="only">DNC Blacklist Only</option>
           </select>
+
+          <select
+            value={receiptFilter}
+            onChange={(e) => setReceiptFilter(e.target.value as any)}
+            className="px-3 py-2 rounded-xl bg-[var(--wa-input-bg)] border border-[var(--wa-border-strong)] text-xs text-[var(--wa-ink)]"
+          >
+            <option value="all">Receipt: All</option>
+            <option value="read_no_reply">✓✓ Read, No Reply</option>
+            <option value="read">✓✓ Read</option>
+            <option value="delivered">✓✓ Delivered</option>
+            <option value="sent">✓ Sent</option>
+          </select>
         </div>
       </div>
 
@@ -540,9 +556,26 @@ export function MyLeadsPanel({ onCreateFollowUpCampaign }: MyLeadsPanelProps) {
                             <CheckCircle2 className="w-3 h-3 text-[#008069]" /> Responded
                           </span>
                         ) : (
-                          <span className="px-2.5 py-0.5 rounded-full bg-[var(--wa-panel-alt)] border border-[var(--wa-border-strong)] text-[11px] text-[var(--wa-ink-muted)]">
-                            No Response
-                          </span>
+                          <div className="flex flex-col gap-0.5 items-start">
+                            <span className="px-2.5 py-0.5 rounded-full bg-[var(--wa-panel-alt)] border border-[var(--wa-border-strong)] text-[11px] text-[var(--wa-ink-muted)]">
+                              No Response
+                            </span>
+                            {lead.receiptStatus === 'read' && (
+                              <span className="text-[10px] font-medium text-[#1D63FF] dark:text-[#53BDEB] pl-1">
+                                ✓✓ Read
+                              </span>
+                            )}
+                            {lead.receiptStatus === 'delivered' && (
+                              <span className="text-[10px] text-[var(--wa-ink-muted)] pl-1">
+                                ✓✓ Delivered
+                              </span>
+                            )}
+                            {lead.receiptStatus === 'sent' && (
+                              <span className="text-[10px] text-[var(--wa-ink-muted)] pl-1">
+                                ✓ Sent
+                              </span>
+                            )}
+                          </div>
                         )}
                       </td>
                       <td className="py-3 px-4">

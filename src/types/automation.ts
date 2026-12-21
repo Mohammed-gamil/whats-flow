@@ -27,11 +27,17 @@ export interface CsvParseResult {
   rawBuffer?: ArrayBuffer;
 }
 
+export type VariationStepType = 'text' | 'image' | 'audio' | 'document';
+
 export interface VariationStep {
   id: string;
+  stepType?: VariationStepType; // Default 'text' (or 'image' when imageUrl is set)
   content: string;
   imageUrl?: string; // Optional image URL for this follow-up step
-  delayBeforeSeconds?: number; // Wait & simulate typing before sending this step (default 3s)
+  audioUrl?: string; // Optional voice note URL (.ogg/.mp3, sent with PTT waveform + 'recording' presence)
+  documentUrl?: string; // Optional PDF/document URL for this follow-up step
+  documentFilename?: string; // Display filename for document step (e.g. "offer.pdf")
+  delayBeforeSeconds?: number; // Wait & simulate typing/recording before sending this step (default 3s)
 }
 
 export interface MessageVariation {
@@ -78,7 +84,15 @@ export interface RecipientQueueItem {
   assignedVariation: MessageVariation;
   resolvedMessage: string;
   imageUrl?: string; // Resolved image URL from the assigned variation
-  resolvedSteps?: Array<{ content: string; imageUrl?: string; delayBeforeSeconds: number }>; // Ordered follow-up steps
+  resolvedSteps?: Array<{
+    stepType?: VariationStepType;
+    content: string;
+    imageUrl?: string;
+    audioUrl?: string;
+    documentUrl?: string;
+    documentFilename?: string;
+    delayBeforeSeconds: number;
+  }>; // Ordered follow-up steps
   status: 'queued' | 'sending' | 'sent' | 'failed' | 'skipped' | 'skipped_dnc';
   sentAt?: string;
   messageId?: string; // WhatsApp Message ID from OpenWA / Baileys socket

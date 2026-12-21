@@ -96,9 +96,10 @@ export function extractVariablesFromVariations(variations: MessageVariation[]): 
     if (Array.isArray(varObj.steps)) {
       varObj.steps.forEach((step) => {
         extractVariables(step.content).forEach((v) => allVariables.add(v));
-        if (step.imageUrl) {
-          extractVariables(step.imageUrl).forEach((v) => allVariables.add(v));
-        }
+        if (step.imageUrl) extractVariables(step.imageUrl).forEach((v) => allVariables.add(v));
+        if (step.audioUrl) extractVariables(step.audioUrl).forEach((v) => allVariables.add(v));
+        if (step.documentUrl) extractVariables(step.documentUrl).forEach((v) => allVariables.add(v));
+        if (step.documentFilename) extractVariables(step.documentFilename).forEach((v) => allVariables.add(v));
       });
     }
   });
@@ -217,7 +218,13 @@ export function buildRecipientQueue(
       v.content.trim().length > 0 ||
       Boolean(v.imageUrl?.trim()) ||
       (Array.isArray(v.steps) &&
-        v.steps.some((s) => s.content.trim().length > 0 || Boolean(s.imageUrl?.trim())))
+        v.steps.some(
+          (s) =>
+            s.content.trim().length > 0 ||
+            Boolean(s.imageUrl?.trim()) ||
+            Boolean(s.audioUrl?.trim()) ||
+            Boolean(s.documentUrl?.trim())
+        ))
   );
   if (validVariations.length === 0) return [];
 
@@ -240,7 +247,7 @@ export function buildRecipientQueue(
       ? renderMessageTemplate(assignedVariation.imageUrl, row)
       : undefined;
 
-    // Resolve optional ordered follow-up steps (greeting -> offer -> image, etc.)
+    // Resolve optional ordered follow-up steps (greeting -> offer -> voice note / PDF / image)
     const resolvedSteps = Array.isArray(assignedVariation.steps)
       ? assignedVariation.steps
           .map((step) => {
@@ -248,17 +255,45 @@ export function buildRecipientQueue(
             const stepImageUrl = step.imageUrl
               ? renderMessageTemplate(step.imageUrl, row).trim()
               : '';
+            const stepAudioUrl = step.audioUrl
+              ? renderMessageTemplate(step.audioUrl, row).trim()
+              : '';
+            const stepDocumentUrl = step.documentUrl
+              ? renderMessageTemplate(step.documentUrl, row).trim()
+              : '';
+            const stepDocumentFilename = step.documentFilename
+              ? renderMessageTemplate(step.documentFilename, row).trim()
+              : '';
             const rawDelay = Number(step.delayBeforeSeconds);
             const delayBeforeSeconds = Number.isFinite(rawDelay)
               ? Math.min(Math.max(Math.round(rawDelay), 1), 60)
               : 3;
+            const inferredType =
+              step.stepType ||
+              (stepAudioUrl
+                ? 'audio'
+                : stepDocumentUrl
+                ? 'document'
+                : stepImageUrl
+                ? 'image'
+                : 'text');
             return {
+              stepType: inferredType,
               content: stepContent,
               imageUrl: stepImageUrl || undefined,
+              audioUrl: stepAudioUrl || undefined,
+              documentUrl: stepDocumentUrl || undefined,
+              documentFilename: stepDocumentFilename || undefined,
               delayBeforeSeconds,
             };
           })
-          .filter((s) => s.content.trim().length > 0 || Boolean(s.imageUrl))
+          .filter(
+            (s) =>
+              s.content.trim().length > 0 ||
+              Boolean(s.imageUrl) ||
+              Boolean(s.audioUrl) ||
+              Boolean(s.documentUrl)
+          )
       : undefined;
 
     return {

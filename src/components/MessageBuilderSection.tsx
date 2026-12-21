@@ -20,8 +20,10 @@ import {
   ArrowUp,
   ArrowDown,
   Clock,
+  Mic,
+  FileText,
 } from 'lucide-react';
-import { MessageVariation, VariationStep, CsvParseResult, CsvRow } from '@/types/automation';
+import { MessageVariation, VariationStep, VariationStepType, CsvParseResult, CsvRow } from '@/types/automation';
 import {
   validateVariablesAgainstHeaders,
   renderMessageTemplate,
@@ -737,6 +739,103 @@ export function MessageBuilderSection({
                           </button>
                         </div>
                       </div>
+
+                      {/* Step type selector: Text / Image / Voice Note / PDF */}
+                      <div className="flex items-center gap-1 flex-wrap">
+                        {([
+                          { key: 'text', label: 'Text', icon: MessageSquare },
+                          { key: 'image', label: 'Image', icon: ImagePlus },
+                          { key: 'audio', label: 'Voice Note', icon: Mic },
+                          { key: 'document', label: 'PDF / Doc', icon: FileText },
+                        ] as Array<{ key: VariationStepType; label: string; icon: any }>).map((opt) => {
+                          const Icon = opt.icon;
+                          const activeType: VariationStepType =
+                            step.stepType ||
+                            (step.audioUrl ? 'audio' : step.documentUrl ? 'document' : step.imageUrl ? 'image' : 'text');
+                          const isSelected = activeType === opt.key;
+                          return (
+                            <button
+                              key={opt.key}
+                              type="button"
+                              onClick={() =>
+                                handleUpdateStep(stepIdx, {
+                                  stepType: opt.key,
+                                  ...(opt.key === 'text' ? { imageUrl: undefined, audioUrl: undefined, documentUrl: undefined, documentFilename: undefined } : {}),
+                                  ...(opt.key === 'image' ? { audioUrl: undefined, documentUrl: undefined, documentFilename: undefined } : {}),
+                                  ...(opt.key === 'audio' ? { imageUrl: undefined, documentUrl: undefined, documentFilename: undefined } : {}),
+                                  ...(opt.key === 'document' ? { imageUrl: undefined, audioUrl: undefined } : {}),
+                                })
+                              }
+                              className={`px-2.5 py-1 rounded-full text-[10px] font-medium inline-flex items-center gap-1 border cursor-pointer transition-colors ${
+                                isSelected
+                                  ? 'bg-[var(--quart-cta-bg)] text-[var(--quart-cta-ink)] border-[var(--quart-cta-bg)] font-semibold'
+                                  : 'bg-[var(--wa-panel)] text-[var(--wa-ink-muted)] border-[var(--wa-border-strong)] hover:text-[var(--wa-ink)]'
+                              }`}
+                            >
+                              <Icon className="w-3 h-3" />
+                              <span>{opt.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {/* Voice Note URL */}
+                      {(step.stepType === 'audio' || Boolean(step.audioUrl)) && (
+                        <div className="space-y-1.5">
+                          <div className="flex items-center gap-2">
+                            <Mic className="w-3.5 h-3.5 text-[#1D63FF] shrink-0" />
+                            <input
+                              type="text"
+                              value={step.audioUrl || ''}
+                              onChange={(e) =>
+                                handleUpdateStep(stepIdx, {
+                                  stepType: 'audio',
+                                  audioUrl: e.target.value || undefined,
+                                })
+                              }
+                              placeholder="Voice note URL (.ogg / .mp3) — sends with 'recording…' presence"
+                              className="flex-1 bg-[var(--wa-input-bg)] border border-[var(--wa-border-strong)] rounded-xl px-3 py-1.5 text-[11px] text-[var(--wa-ink)] placeholder:text-[var(--wa-ink-muted)] focus:border-[var(--quart-accent)]"
+                            />
+                          </div>
+                          {step.audioUrl && (
+                            <p className="text-[10px] text-[var(--wa-ink-muted)] pl-5">
+                              Sends as a WhatsApp voice note (PTT mic bubble) after showing <span className="font-mono">recording…</span>.
+                            </p>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Document / PDF URL */}
+                      {(step.stepType === 'document' || Boolean(step.documentUrl)) && (
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                          <div className="flex items-center gap-2 sm:col-span-2">
+                            <FileText className="w-3.5 h-3.5 text-[#008069] shrink-0" />
+                            <input
+                              type="text"
+                              value={step.documentUrl || ''}
+                              onChange={(e) =>
+                                handleUpdateStep(stepIdx, {
+                                  stepType: 'document',
+                                  documentUrl: e.target.value || undefined,
+                                })
+                              }
+                              placeholder="PDF / document URL (https://.../brochure.pdf)"
+                              className="flex-1 bg-[var(--wa-input-bg)] border border-[var(--wa-border-strong)] rounded-xl px-3 py-1.5 text-[11px] text-[var(--wa-ink)] placeholder:text-[var(--wa-ink-muted)] focus:border-[var(--quart-accent)]"
+                            />
+                          </div>
+                          <input
+                            type="text"
+                            value={step.documentFilename || ''}
+                            onChange={(e) =>
+                              handleUpdateStep(stepIdx, {
+                                documentFilename: e.target.value || undefined,
+                              })
+                            }
+                            placeholder="Filename (offer.pdf)"
+                            className="bg-[var(--wa-input-bg)] border border-[var(--wa-border-strong)] rounded-xl px-3 py-1.5 text-[11px] text-[var(--wa-ink)] placeholder:text-[var(--wa-ink-muted)] focus:border-[var(--quart-accent)]"
+                          />
+                        </div>
+                      )}
 
                       <textarea
                         ref={(el) => {

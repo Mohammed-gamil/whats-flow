@@ -2,6 +2,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { syncChatsFromGateway } from '@/services/openwa-sync-service';
 import {
+  fetchAndStoreMessageReceipt,
+  getLeadReceiptsMap,
+  ReceiptStatus,
+} from '@/lib/receipt-store';
+import { WhatsAppService } from '@/services/whatsapp-service';
+import {
   DEFAULT_OPT_OUT_KEYWORDS,
   getBestTimeToSendInsights,
   queryLeads,
@@ -17,6 +23,8 @@ export async function GET(req: NextRequest) {
     await syncChatsFromGateway({ force: sp.get('sync') === '1' }).catch(() => null);
     const campaignId = sp.get('campaignId') || undefined;
     const responseStatus = (sp.get('responseStatus') as 'all' | 'responded' | 'no_response') || 'all';
+    const receiptFilter = (sp.get('receiptStatus') || 'all').toLowerCase();
+    const syncReceipts = sp.get('syncReceipts') === '1';
     const replySpeedClass = (sp.get('replySpeedClass') as 'all' | 'fast' | 'normal' | 'slow') || 'all';
     const dncFilter = (sp.get('dncFilter') as 'all' | 'only' | 'exclude') || 'all';
     const olderRaw = sp.get('lastSentOlderThanDays');
@@ -45,9 +53,64 @@ export async function GET(req: NextRequest) {
         .catch(() => null),
     ]);
 
+    const phones = result.leads.map((l: any) => String(l.phone || ''));
+    let receiptsMap = await getLeadReceiptsMap(phones);
+
+    // Optional live receipt refresh for up to 20 recent non-responded leads with known messageId
+    if (syncReceipts) {
+      try {
+        const waSettings = await WhatsAppService.getSettings();
+        const base = WhatsAppService.getEffectiveGatewayUrl(waSettings.gatewayUrl);
+        const apiKey = WhatsAppService.getOpenWaApiKey(waSettings.apiKey);
+        const headers = WhatsAppService.getHeaders(apiKey);
+        const targets = result.leads
+          .filter((l: any) => {
+            const r = receiptsMap[l.phone];
+            return (
+              l.responseStatus !== 'responded' &&
+              r?.messageId &&
+              r?.sessionId &&
+              r.status !== 'read'
+            );
+          })
+          .slice(0, 20);
+        await Promise.all(
+          targets.map((l: any) => {
+            const r = receiptsMap[l.phone];
+            const digits = String(l.phone || '').replace(/[^\d]/g, '');
+            return fetchAndStoreMessageReceipt({
+              base,
+              headers,
+              sessionUuid: r.sessionId!,
+              chatId: `${digits}@c.us`,
+              messageId: r.messageId!,
+              phone: l.phone,
+            });
+          })
+        );
+        receiptsMap = await getLeadReceiptsMap(phones);
+      } catch {
+        // best-effort receipt refresh
+      }
+    }
+
+    let enrichedLeads = result.leads.map((l: any) => ({
+      ...l,
+      receiptStatus: (receiptsMap[l.phone]?.status as ReceiptStatus) || null,
+    }));
+
+    if (receiptFilter === 'read_no_reply') {
+      enrichedLeads = enrichedLeads.filter(
+        (l: any) => l.receiptStatus === 'read' && l.responseStatus !== 'responded'
+      );
+    } else if (receiptFilter === 'read' || receiptFilter === 'delivered' || receiptFilter === 'sent') {
+      enrichedLeads = enrichedLeads.filter((l: any) => l.receiptStatus === receiptFilter);
+    }
+
     return NextResponse.json({
       success: true,
       ...result,
+      leads: enrichedLeads,
       bestTimeToSend,
       dncOptOutKeywords: setting?.dncOptOutKeywords || DEFAULT_OPT_OUT_KEYWORDS,
     });

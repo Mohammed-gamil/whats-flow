@@ -7,7 +7,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getAppInfo: () => ipcRenderer.invoke('get-app-info'),
   checkForUpdates: () => ipcRenderer.send('check-for-updates'),
   downloadUpdate: () => ipcRenderer.send('download-update'),
+  cancelUpdate: () => ipcRenderer.send('cancel-update'),
   installUpdate: () => ipcRenderer.send('install-update'),
+  openUpdateFolder: () => ipcRenderer.send('open-update-folder'),
   onUpdateStatus: (callback) => {
     const handler = (_event, data) => callback(data);
     ipcRenderer.on('update-status', handler);

@@ -26,6 +26,12 @@ export interface LicenseEntitlements {
   maxMessagesPerDay: number;
   allowAiAutoReply: boolean;
   allowGroupSuite: boolean;
+  allowMultiSessionCampaign?: boolean;
+  allowAutoReact?: boolean;
+  allowReadReceipts?: boolean;
+  maxVariations?: number;
+  maxFollowUpSteps?: number;
+  allowMediaSteps?: boolean;
 }
 
 export interface UpdateManifest {
@@ -42,6 +48,12 @@ export const DEFAULT_ENTITLEMENTS: LicenseEntitlements = {
   maxMessagesPerDay: 500,
   allowAiAutoReply: true,
   allowGroupSuite: true,
+  allowMultiSessionCampaign: true,
+  allowAutoReact: true,
+  allowReadReceipts: true,
+  maxVariations: 10,
+  maxFollowUpSteps: 5,
+  allowMediaSteps: true,
 };
 
 const UNLIMITED_ENTITLEMENTS: LicenseEntitlements = {
@@ -49,15 +61,33 @@ const UNLIMITED_ENTITLEMENTS: LicenseEntitlements = {
   maxMessagesPerDay: 50000,
   allowAiAutoReply: true,
   allowGroupSuite: true,
+  allowMultiSessionCampaign: true,
+  allowAutoReact: true,
+  allowReadReceipts: true,
+  maxVariations: 50,
+  maxFollowUpSteps: 20,
+  allowMediaSteps: true,
 };
 
 function normalizeEntitlements(raw: any): LicenseEntitlements {
   if (!raw || typeof raw !== 'object') return { ...DEFAULT_ENTITLEMENTS };
+  const clampInt = (val: any, fallback: number, min: number, max: number) => {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.min(max, Math.max(min, Math.floor(n)));
+  };
   return {
     maxSessions: Math.max(1, Math.floor(Number(raw.maxSessions) || DEFAULT_ENTITLEMENTS.maxSessions)),
     maxMessagesPerDay: Math.max(1, Math.floor(Number(raw.maxMessagesPerDay) || DEFAULT_ENTITLEMENTS.maxMessagesPerDay)),
     allowAiAutoReply: raw.allowAiAutoReply !== undefined ? Boolean(raw.allowAiAutoReply) : true,
     allowGroupSuite: raw.allowGroupSuite !== undefined ? Boolean(raw.allowGroupSuite) : true,
+    allowMultiSessionCampaign:
+      raw.allowMultiSessionCampaign !== undefined ? Boolean(raw.allowMultiSessionCampaign) : true,
+    allowAutoReact: raw.allowAutoReact !== undefined ? Boolean(raw.allowAutoReact) : true,
+    allowReadReceipts: raw.allowReadReceipts !== undefined ? Boolean(raw.allowReadReceipts) : true,
+    maxVariations: clampInt(raw.maxVariations, DEFAULT_ENTITLEMENTS.maxVariations || 10, 1, 50),
+    maxFollowUpSteps: clampInt(raw.maxFollowUpSteps, DEFAULT_ENTITLEMENTS.maxFollowUpSteps || 5, 0, 20),
+    allowMediaSteps: raw.allowMediaSteps !== undefined ? Boolean(raw.allowMediaSteps) : true,
   };
 }
 

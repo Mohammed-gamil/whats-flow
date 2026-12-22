@@ -3,22 +3,91 @@ const crypto = require('crypto');
 const LEASE_DURATION_MS = 24 * 60 * 60 * 1000; // 24-hour signed lease
 
 const PLAN_DEFAULTS = {
-  'starter-monthly': { maxSessions: 1, maxMessagesPerDay: 150, allowAiAutoReply: true, allowGroupSuite: true },
-  'pro-monthly': { maxSessions: 3, maxMessagesPerDay: 500, allowAiAutoReply: true, allowGroupSuite: true },
-  'agency-monthly': { maxSessions: 10, maxMessagesPerDay: 2500, allowAiAutoReply: true, allowGroupSuite: true },
-  'trial-7d': { maxSessions: 1, maxMessagesPerDay: 50, allowAiAutoReply: true, allowGroupSuite: true },
-  annual: { maxSessions: 5, maxMessagesPerDay: 1500, allowAiAutoReply: true, allowGroupSuite: true },
+  'starter-monthly': {
+    maxSessions: 1,
+    maxMessagesPerDay: 150,
+    allowAiAutoReply: true,
+    allowGroupSuite: false,
+    allowMultiSessionCampaign: false,
+    allowAutoReact: false,
+    allowReadReceipts: false,
+    maxVariations: 2,
+    maxFollowUpSteps: 1,
+    allowMediaSteps: false,
+  },
+  'pro-monthly': {
+    maxSessions: 3,
+    maxMessagesPerDay: 500,
+    allowAiAutoReply: true,
+    allowGroupSuite: true,
+    allowMultiSessionCampaign: true,
+    allowAutoReact: true,
+    allowReadReceipts: true,
+    maxVariations: 5,
+    maxFollowUpSteps: 3,
+    allowMediaSteps: true,
+  },
+  'agency-monthly': {
+    maxSessions: 10,
+    maxMessagesPerDay: 2500,
+    allowAiAutoReply: true,
+    allowGroupSuite: true,
+    allowMultiSessionCampaign: true,
+    allowAutoReact: true,
+    allowReadReceipts: true,
+    maxVariations: 20,
+    maxFollowUpSteps: 10,
+    allowMediaSteps: true,
+  },
+  'trial-7d': {
+    maxSessions: 1,
+    maxMessagesPerDay: 50,
+    allowAiAutoReply: true,
+    allowGroupSuite: false,
+    allowMultiSessionCampaign: false,
+    allowAutoReact: false,
+    allowReadReceipts: false,
+    maxVariations: 2,
+    maxFollowUpSteps: 1,
+    allowMediaSteps: false,
+  },
+  annual: {
+    maxSessions: 5,
+    maxMessagesPerDay: 1500,
+    allowAiAutoReply: true,
+    allowGroupSuite: true,
+    allowMultiSessionCampaign: true,
+    allowAutoReact: true,
+    allowReadReceipts: true,
+    maxVariations: 15,
+    maxFollowUpSteps: 8,
+    allowMediaSteps: true,
+  },
 };
 
 function resolveEntitlements(record) {
   const plan = record?.plan || 'pro-monthly';
   const base = PLAN_DEFAULTS[plan] || PLAN_DEFAULTS['pro-monthly'];
   const src = record?.entitlements || record || {};
+  const clampInt = (val, fallback, min, max) => {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.min(max, Math.max(min, Math.floor(n)));
+  };
   return {
     maxSessions: Math.max(1, Number(src.maxSessions || record?.maxSessions || base.maxSessions)),
     maxMessagesPerDay: Math.max(1, Number(src.maxMessagesPerDay || record?.maxMessagesPerDay || base.maxMessagesPerDay)),
     allowAiAutoReply: src.allowAiAutoReply !== undefined ? Boolean(src.allowAiAutoReply) : base.allowAiAutoReply,
     allowGroupSuite: src.allowGroupSuite !== undefined ? Boolean(src.allowGroupSuite) : base.allowGroupSuite,
+    allowMultiSessionCampaign:
+      src.allowMultiSessionCampaign !== undefined
+        ? Boolean(src.allowMultiSessionCampaign)
+        : base.allowMultiSessionCampaign,
+    allowAutoReact: src.allowAutoReact !== undefined ? Boolean(src.allowAutoReact) : base.allowAutoReact,
+    allowReadReceipts: src.allowReadReceipts !== undefined ? Boolean(src.allowReadReceipts) : base.allowReadReceipts,
+    maxVariations: clampInt(src.maxVariations, base.maxVariations, 1, 50),
+    maxFollowUpSteps: clampInt(src.maxFollowUpSteps, base.maxFollowUpSteps, 0, 20),
+    allowMediaSteps: src.allowMediaSteps !== undefined ? Boolean(src.allowMediaSteps) : base.allowMediaSteps,
   };
 }
 

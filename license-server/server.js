@@ -550,6 +550,48 @@ const ADMIN_HTML = `<!doctype html>
           </select>
         </div>
       </div>
+      <div class="row2">
+        <div>
+          <label>Multi-Session Round-Robin</label>
+          <select id="eMultiSess">
+            <option value="true">Enabled</option>
+            <option value="false">Disabled</option>
+          </select>
+        </div>
+        <div>
+          <label>Auto-React Emoji Rules</label>
+          <select id="eAutoReact">
+            <option value="true">Enabled</option>
+            <option value="false">Disabled</option>
+          </select>
+        </div>
+      </div>
+      <div class="row2">
+        <div>
+          <label>Read Receipts (My Leads)</label>
+          <select id="eReadReceipts">
+            <option value="true">Enabled</option>
+            <option value="false">Disabled</option>
+          </select>
+        </div>
+        <div>
+          <label>Media Steps (Voice/PDF/Img)</label>
+          <select id="eMediaSteps">
+            <option value="true">Enabled</option>
+            <option value="false">Disabled</option>
+          </select>
+        </div>
+      </div>
+      <div class="row2">
+        <div>
+          <label>Max Variations / Campaign</label>
+          <input id="eMaxVars" type="number" min="1" max="50" />
+        </div>
+        <div>
+          <label>Max Follow-ups / Variation</label>
+          <input id="eMaxFollowUps" type="number" min="0" max="20" />
+        </div>
+      </div>
       <label>Notes</label>
       <textarea id="eNotes" rows="2" placeholder="Invoice #, WhatsApp contact, renewal note..."></textarea>
       <div style="display:flex;gap:8px;margin-top:14px;">
@@ -896,6 +938,12 @@ const ADMIN_HTML = `<!doctype html>
       document.getElementById('eMsgsDay').value = ent.maxMessagesPerDay || 500;
       document.getElementById('eAi').value = String(ent.allowAiAutoReply !== false);
       document.getElementById('eGroups').value = String(ent.allowGroupSuite !== false);
+      document.getElementById('eMultiSess').value = String(ent.allowMultiSessionCampaign !== false);
+      document.getElementById('eAutoReact').value = String(ent.allowAutoReact !== false);
+      document.getElementById('eReadReceipts').value = String(ent.allowReadReceipts !== false);
+      document.getElementById('eMediaSteps').value = String(ent.allowMediaSteps !== false);
+      document.getElementById('eMaxVars').value = ent.maxVariations || 5;
+      document.getElementById('eMaxFollowUps').value = ent.maxFollowUpSteps !== undefined ? ent.maxFollowUpSteps : 3;
       document.getElementById('eNotes').value = lic.notes || '';
       document.getElementById('editModal').classList.remove('hidden');
     }
@@ -1145,6 +1193,12 @@ const ADMIN_HTML = `<!doctype html>
           maxMessagesPerDay: Number(document.getElementById('eMsgsDay').value || 150),
           allowAiAutoReply: document.getElementById('eAi').value === 'true',
           allowGroupSuite: document.getElementById('eGroups').value === 'true',
+          allowMultiSessionCampaign: document.getElementById('eMultiSess').value === 'true',
+          allowAutoReact: document.getElementById('eAutoReact').value === 'true',
+          allowReadReceipts: document.getElementById('eReadReceipts').value === 'true',
+          allowMediaSteps: document.getElementById('eMediaSteps').value === 'true',
+          maxVariations: Number(document.getElementById('eMaxVars').value || 5),
+          maxFollowUpSteps: Number(document.getElementById('eMaxFollowUps').value || 0),
           notes: document.getElementById('eNotes').value.trim(),
         });
         document.getElementById('editModal').classList.add('hidden');
@@ -1596,7 +1650,7 @@ async function handleRequest(req, res) {
           res.end(JSON.stringify({ exportedAt: new Date().toISOString(), count: list.length, licenses: list }, null, 2));
           return;
         }
-        const header = 'key,customerName,customerEmail,plan,status,daysRemaining,expiresAt,seatsUsed,maxSeats,maxSessions,maxMessagesPerDay,dailyUsed,totalUsed,aiAutoReply,groupSuite,notes,createdAt';
+        const header = 'key,customerName,customerEmail,plan,status,daysRemaining,expiresAt,seatsUsed,maxSeats,maxSessions,maxMessagesPerDay,dailyUsed,totalUsed,aiAutoReply,groupSuite,multiSessionCampaign,autoReact,readReceipts,mediaSteps,maxVariations,maxFollowUpSteps,notes,createdAt';
         const rows = list.map((l) => [
           csvCell(l.key),
           csvCell(l.customerName),
@@ -1613,6 +1667,12 @@ async function handleRequest(req, res) {
           Number(l.usage?.totalUsed || 0),
           l.entitlements.allowAiAutoReply ? 'true' : 'false',
           l.entitlements.allowGroupSuite ? 'true' : 'false',
+          l.entitlements.allowMultiSessionCampaign ? 'true' : 'false',
+          l.entitlements.allowAutoReact ? 'true' : 'false',
+          l.entitlements.allowReadReceipts ? 'true' : 'false',
+          l.entitlements.allowMediaSteps ? 'true' : 'false',
+          l.entitlements.maxVariations,
+          l.entitlements.maxFollowUpSteps,
           csvCell(l.notes),
           csvCell(l.createdAt),
         ].join(','));
@@ -1729,6 +1789,22 @@ async function handleRequest(req, res) {
               maxMessagesPerDay: body.maxMessagesPerDay !== undefined ? Math.max(1, Number(body.maxMessagesPerDay)) : curEnt.maxMessagesPerDay,
               allowAiAutoReply: body.allowAiAutoReply !== undefined ? Boolean(body.allowAiAutoReply) : curEnt.allowAiAutoReply,
               allowGroupSuite: body.allowGroupSuite !== undefined ? Boolean(body.allowGroupSuite) : curEnt.allowGroupSuite,
+              allowMultiSessionCampaign:
+                body.allowMultiSessionCampaign !== undefined
+                  ? Boolean(body.allowMultiSessionCampaign)
+                  : curEnt.allowMultiSessionCampaign,
+              allowAutoReact: body.allowAutoReact !== undefined ? Boolean(body.allowAutoReact) : curEnt.allowAutoReact,
+              allowReadReceipts:
+                body.allowReadReceipts !== undefined ? Boolean(body.allowReadReceipts) : curEnt.allowReadReceipts,
+              allowMediaSteps: body.allowMediaSteps !== undefined ? Boolean(body.allowMediaSteps) : curEnt.allowMediaSteps,
+              maxVariations:
+                body.maxVariations !== undefined
+                  ? Math.min(50, Math.max(1, Math.floor(Number(body.maxVariations) || 1)))
+                  : curEnt.maxVariations,
+              maxFollowUpSteps:
+                body.maxFollowUpSteps !== undefined
+                  ? Math.min(20, Math.max(0, Math.floor(Number(body.maxFollowUpSteps) || 0)))
+                  : curEnt.maxFollowUpSteps,
             },
           });
         }

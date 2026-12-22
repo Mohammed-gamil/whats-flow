@@ -790,7 +790,9 @@ export class CsvAutomationRunner {
       let activeSessionLabel: string | undefined;
 
       if (this.sessionIds.length > 0) {
-        const wanted = new Set(this.sessionIds);
+        const allowMulti = getEffectiveEntitlements().entitlements.allowMultiSessionCampaign !== false;
+        const effectiveIds = allowMulti ? this.sessionIds : this.sessionIds.slice(0, 1);
+        const wanted = new Set(effectiveIds);
         const connectedPool = sessions.filter(
           (s: any) =>
             isSessionConnected(s) && (wanted.has(s.id) || (s.name && wanted.has(s.name)))
@@ -799,7 +801,7 @@ export class CsvAutomationRunner {
           return {
             success: false,
             errorCode: 'SESSION_DISCONNECTED',
-            error: `None of the selected WhatsApp sessions (${this.sessionIds.join(', ')}) are currently connected.`,
+            error: `None of the selected WhatsApp sessions (${effectiveIds.join(', ')}) are currently connected.`,
           };
         }
         const chosen = connectedPool[this.sessionRoundRobinCursor % connectedPool.length];
@@ -1086,19 +1088,25 @@ export class CsvAutomationRunner {
       const renderedParts: string[] = messageText.trim() ? [messageText] : [];
       let lastMessageId = firstResult.messageId;
 
-      if (Array.isArray(item.resolvedSteps) && item.resolvedSteps.length > 0) {
-        for (let idx = 0; idx < item.resolvedSteps.length; idx++) {
+      const entLimits = getEffectiveEntitlements().entitlements;
+      const maxFollowUps =
+        typeof entLimits.maxFollowUpSteps === 'number' ? entLimits.maxFollowUpSteps : 20;
+      const allowMedia = entLimits.allowMediaSteps !== false;
+
+      if (Array.isArray(item.resolvedSteps) && item.resolvedSteps.length > 0 && maxFollowUps > 0) {
+        const allowedSteps = item.resolvedSteps.slice(0, maxFollowUps);
+        for (let idx = 0; idx < allowedSteps.length; idx++) {
           if (this.state.status !== 'running') {
             break;
           }
-          const step = item.resolvedSteps[idx];
+          const step = allowedSteps[idx];
           const stepText = hasSpintax(step.content || '')
             ? resolveSpintax(step.content || '')
             : step.content || '';
-          const stepImage = step.imageUrl?.trim() || undefined;
-          const stepAudio = step.audioUrl?.trim() || undefined;
-          const stepDoc = step.documentUrl?.trim() || undefined;
-          const stepDocName = step.documentFilename?.trim() || undefined;
+          const stepImage = allowMedia ? step.imageUrl?.trim() || undefined : undefined;
+          const stepAudio = allowMedia ? step.audioUrl?.trim() || undefined : undefined;
+          const stepDoc = allowMedia ? step.documentUrl?.trim() || undefined : undefined;
+          const stepDocName = allowMedia ? step.documentFilename?.trim() || undefined : undefined;
           if (!stepText.trim() && !stepImage && !stepAudio && !stepDoc) continue;
 
           const clampedDelaySec = Math.min(

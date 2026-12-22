@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { getKv } from '@/lib/redis';
+import { getEffectiveEntitlements } from '@/lib/license/entitlements';
 
 export interface AutoReactRule {
   id: string;
@@ -119,6 +120,9 @@ export async function sendAutoReactionIfMatched(input: {
     return { reacted: false };
   }
   try {
+    if (getEffectiveEntitlements().entitlements.allowAutoReact === false) {
+      return { reacted: false };
+    }
     const config = await getAutoReactConfig();
     const emoji = matchAutoReactEmoji(input.body, config);
     if (!emoji) return { reacted: false };

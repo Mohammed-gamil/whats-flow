@@ -7,6 +7,7 @@ import {
   ReceiptStatus,
 } from '@/lib/receipt-store';
 import { WhatsAppService } from '@/services/whatsapp-service';
+import { getEffectiveEntitlements } from '@/lib/license/entitlements';
 import {
   DEFAULT_OPT_OUT_KEYWORDS,
   getBestTimeToSendInsights,
@@ -53,11 +54,12 @@ export async function GET(req: NextRequest) {
         .catch(() => null),
     ]);
 
+    const allowReceipts = getEffectiveEntitlements().entitlements.allowReadReceipts !== false;
     const phones = result.leads.map((l: any) => String(l.phone || ''));
-    let receiptsMap = await getLeadReceiptsMap(phones);
+    let receiptsMap = allowReceipts ? await getLeadReceiptsMap(phones) : {};
 
     // Optional live receipt refresh for up to 20 recent non-responded leads with known messageId
-    if (syncReceipts) {
+    if (syncReceipts && allowReceipts) {
       try {
         const waSettings = await WhatsAppService.getSettings();
         const base = WhatsAppService.getEffectiveGatewayUrl(waSettings.gatewayUrl);

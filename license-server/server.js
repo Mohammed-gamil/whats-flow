@@ -263,141 +263,298 @@ async function validateLicenseRecord(
   return { ok: true, record: updated };
 }
 
+function csvCell(val) {
+  const s = String(val == null ? '' : val);
+  if (/[",\r\n]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
+  return s;
+}
+
 const ADMIN_HTML = `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>WhatsApp Agent — License & Telemetry Admin</title>
+  <title>Whats-Flow (Quart) — License Control Plane</title>
   <style>
     :root {
-      --bg: #0b141a;
-      --panel: #111b21;
-      --panel-2: #202c33;
-      --border: #2a3942;
-      --text: #e9edef;
-      --muted: #8696a0;
-      --green: #25d366;
-      --teal: #00a884;
-      --warn: #f59e0b;
-      --bad: #ef4444;
+      --bg: #f7f6f2;
+      --rail: #efece6;
+      --panel: #ffffff;
+      --panel-2: #f2f0ea;
+      --border: #e5e3dc;
+      --border-strong: #d4d1c7;
+      --text: #141413;
+      --muted: #66645e;
+      --cta-bg: #141413;
+      --cta-ink: #ffffff;
+      --accent: #1d63ff;
+      --ok-bg: #e7ffdb;
+      --ok-ink: #143322;
+      --ok-bd: #b7e4b0;
+      --warn-bg: #fffbeb;
+      --warn-ink: #92400e;
+      --warn-bd: #fcd34d;
+      --bad-bg: #fef2f2;
+      --bad-ink: #991b1b;
+      --bad-bd: #fca5a5;
+      --shadow: 0 1px 2px rgba(20,20,19,0.04), 0 4px 16px rgba(20,20,19,0.03);
+    }
+    html[data-theme="dark"] {
+      --bg: #171717;
+      --rail: #1c1c1a;
+      --panel: #1f1f1f;
+      --panel-2: #282825;
+      --border: #2e2e2a;
+      --border-strong: #3c3c37;
+      --text: #f3f2ee;
+      --muted: #a19f98;
+      --cta-bg: #f3f2ee;
+      --cta-ink: #141413;
+      --accent: #4c82ff;
+      --ok-bg: #133629;
+      --ok-ink: #7ce8a6;
+      --ok-bd: #1f5b44;
+      --warn-bg: #36280f;
+      --warn-ink: #fde68a;
+      --warn-bd: #78551a;
+      --bad-bg: #3b1212;
+      --bad-ink: #fca5a5;
+      --bad-bd: #7f1d1d;
+      --shadow: 0 2px 12px rgba(0,0,0,0.28);
     }
     * { box-sizing: border-box; }
     body {
-      margin: 0; font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
-      background: var(--bg); color: var(--text); min-height: 100vh; padding: 20px;
+      margin: 0;
+      font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 20px;
+      font-feature-settings: "cv02","cv03","cv04","cv11";
     }
-    .container { max-width: 1280px; margin: 0 auto; }
+    .container { max-width: 1360px; margin: 0 auto; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+    .num { font-variant-numeric: tabular-nums; }
     .header {
       display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px;
-      background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 16px 20px;
-      margin-bottom: 16px;
+      background: var(--panel); border: 1px solid var(--border); border-radius: 18px; padding: 14px 20px;
+      margin-bottom: 16px; box-shadow: var(--shadow);
     }
     .brand { display: flex; align-items: center; gap: 12px; }
-    .logo {
-      width: 40px; height: 40px; border-radius: 12px; background: var(--green); color: #111b21;
-      display: grid; place-items: center; font-weight: 800; font-size: 16px;
+    .quart-mark {
+      width: 38px; height: 38px; border-radius: 11px; background: var(--cta-bg);
+      display: grid; grid-template-columns: repeat(3, 6px); gap: 3px; place-content: center; flex-shrink: 0;
     }
-    h1 { margin: 0; font-size: 17px; }
-    .sub { color: var(--muted); font-size: 12px; margin-top: 2px; }
-    .tabs { display: flex; gap: 6px; margin-bottom: 16px; flex-wrap: wrap; }
+    .quart-mark span { width: 6px; height: 6px; border-radius: 1.5px; background: var(--cta-ink); opacity: 0.9; }
+    .quart-mark span.px-blue { background: #1d63ff; opacity: 1; }
+    .quart-mark span.px-off { opacity: 0.22; }
+    .eyebrow {
+      display: inline-block; font-size: 10px; font-family: ui-monospace, SFMono-Regular, monospace;
+      letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted);
+      border: 1px solid var(--border-strong); border-radius: 999px; padding: 2px 8px; background: var(--panel-2);
+    }
+    h1 { margin: 2px 0 0; font-size: 18px; font-weight: 600; letter-spacing: -0.02em; }
+    h2 { margin: 0 0 12px 0; font-size: 14px; font-weight: 600; letter-spacing: -0.01em; }
+    .sub { color: var(--muted); font-size: 12px; }
+    .toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .tabs {
+      display: inline-flex; gap: 4px; background: var(--rail); border: 1px solid var(--border);
+      padding: 4px; border-radius: 999px; margin-bottom: 16px; flex-wrap: wrap;
+    }
     .tab-btn {
-      background: var(--panel); color: var(--muted); border: 1px solid var(--border);
-      padding: 8px 14px; border-radius: 999px; font-size: 12px; font-weight: 600; cursor: pointer;
+      background: transparent; color: var(--muted); border: 0;
+      padding: 7px 15px; border-radius: 999px; font-size: 12px; font-weight: 600; cursor: pointer;
+      transition: all 160ms ease;
     }
-    .tab-btn.active { background: var(--green); color: #111b21; border-color: var(--green); }
-    .grid { display: grid; grid-template-columns: 350px 1fr; gap: 16px; }
-    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-    @media (max-width: 960px) { .grid, .grid-2 { grid-template-columns: 1fr; } }
-    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 18px; }
-    .card h2 { margin: 0 0 12px 0; font-size: 14px; }
-    label { display: block; font-size: 11px; color: var(--muted); margin: 10px 0 4px; }
-    input, select, textarea {
-      width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--border);
-      border-radius: 8px; padding: 8px 10px; font-size: 13px; outline: none;
+    .tab-btn:hover { color: var(--text); }
+    .tab-btn.active { background: var(--cta-bg); color: var(--cta-ink); }
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 16px; }
+    .stat {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 14px 16px;
+      box-shadow: var(--shadow);
     }
-    input:focus, select:focus, textarea:focus { border-color: var(--teal); }
-    .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-    button { border: 0; border-radius: 8px; padding: 8px 12px; font-size: 12px; font-weight: 600; cursor: pointer; }
-    .btn-primary { background: var(--green); color: #111b21; width: 100%; margin-top: 14px; padding: 10px; border-radius: 999px; }
-    .btn-sm { padding: 4px 8px; font-size: 11px; border-radius: 6px; }
-    .btn-ghost { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); }
-    .btn-ok { background: rgba(37,211,102,0.16); color: #25d366; border: 1px solid rgba(37,211,102,0.35); }
-    .btn-warn { background: rgba(245,158,11,0.16); color: #fbbf24; border: 1px solid rgba(245,158,11,0.35); }
-    .btn-bad { background: rgba(239,68,68,0.16); color: #f87171; border: 1px solid rgba(239,68,68,0.35); }
-    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 16px; }
-    .stat { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; }
-    .stat .v { font-size: 21px; font-weight: 700; }
+    .stat .v { font-size: 24px; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
     .stat .k { font-size: 11px; color: var(--muted); margin-top: 2px; }
+    .grid { display: grid; grid-template-columns: 350px 1fr; gap: 16px; align-items: start; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    @media (max-width: 1020px) { .grid, .grid-2 { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 18px;
+      box-shadow: var(--shadow);
+    }
+    label { display: block; font-size: 11px; font-weight: 500; color: var(--muted); margin: 10px 0 4px; }
+    input, select, textarea {
+      width: 100%; background: var(--panel-2); color: var(--text); border: 1px solid var(--border-strong);
+      border-radius: 10px; padding: 8px 10px; font-size: 12.5px; outline: none; font-family: inherit;
+      transition: border-color 140ms ease;
+    }
+    input:focus, select:focus, textarea:focus { border-color: var(--accent); background: var(--panel); }
+    .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .mode-switch {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 4px; background: var(--panel-2);
+      border: 1px solid var(--border); padding: 3px; border-radius: 10px; margin-bottom: 10px;
+    }
+    .mode-switch button {
+      background: transparent; color: var(--muted); border: 0; border-radius: 7px; padding: 6px;
+      font-size: 11.5px; font-weight: 600; cursor: pointer;
+    }
+    .mode-switch button.active { background: var(--panel); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,0.08); }
+    button {
+      border: 0; border-radius: 999px; padding: 7px 12px; font-size: 12px; font-weight: 600;
+      cursor: pointer; font-family: inherit; transition: transform 100ms ease, opacity 140ms ease;
+    }
+    button:active { transform: scale(0.97); }
+    button:disabled { opacity: 0.55; cursor: default; }
+    .btn-primary { background: var(--cta-bg); color: var(--cta-ink); width: 100%; margin-top: 14px; padding: 10px; }
+    .btn-ghost { background: var(--panel-2); color: var(--text); border: 1px solid var(--border-strong); }
+    .btn-ghost:hover { border-color: var(--text); }
+    .btn-sm { padding: 4px 9px; font-size: 11px; border-radius: 999px; white-space: nowrap; }
+    .btn-ok { background: var(--ok-bg); color: var(--ok-ink); border: 1px solid var(--ok-bd); }
+    .btn-warn { background: var(--warn-bg); color: var(--warn-ink); border: 1px solid var(--warn-bd); }
+    .btn-bad { background: var(--bad-bg); color: var(--bad-ink); border: 1px solid var(--bad-bd); }
+    .filter-bar { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+    .filter-pills { display: flex; gap: 5px; flex-wrap: wrap; }
+    .fpill {
+      background: var(--panel-2); color: var(--muted); border: 1px solid var(--border);
+      padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 600; cursor: pointer;
+    }
+    .fpill.active { background: var(--cta-bg); color: var(--cta-ink); border-color: var(--cta-bg); }
+    .export-bar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
     table { width: 100%; border-collapse: collapse; font-size: 12px; }
-    th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
-    th { color: var(--muted); font-weight: 600; font-size: 11px; text-transform: uppercase; }
-    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-    .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; }
-    .b-active { background: rgba(37,211,102,0.16); color: #25d366; }
-    .b-expired { background: rgba(245,158,11,0.16); color: #fbbf24; }
-    .b-revoked { background: rgba(239,68,68,0.16); color: #f87171; }
-    .actions { display: flex; gap: 5px; flex-wrap: wrap; }
-    .pill { display: inline-block; padding: 3px 8px; border-radius: 6px; background: var(--panel-2); border: 1px solid var(--border); font-size: 11px; margin: 2px; }
+    th, td { text-align: left; padding: 11px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { color: var(--muted); font-weight: 600; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.05em; }
+    tr:last-child td { border-bottom: 0; }
+    tbody tr:hover { background: var(--panel-2); }
+    .badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; border: 1px solid transparent; white-space: nowrap; }
+    .b-active { background: var(--ok-bg); color: var(--ok-ink); border-color: var(--ok-bd); }
+    .b-expiring { background: var(--warn-bg); color: var(--warn-ink); border-color: var(--warn-bd); }
+    .b-expired { background: var(--warn-bg); color: var(--warn-ink); border-color: var(--warn-bd); }
+    .b-revoked { background: var(--bad-bg); color: var(--bad-ink); border-color: var(--bad-bd); }
+    .actions { display: flex; gap: 4px; flex-wrap: wrap; }
+    .pill { display: inline-block; padding: 3px 8px; border-radius: 8px; background: var(--panel-2); border: 1px solid var(--border); font-size: 11px; margin: 2px; }
+    .bar-row { display: grid; grid-template-columns: 76px 1fr 48px; gap: 8px; align-items: center; margin: 6px 0; font-size: 11.5px; }
+    .bar-track { height: 7px; border-radius: 999px; background: var(--panel-2); overflow: hidden; }
+    .bar-fill { height: 100%; background: var(--accent); border-radius: 999px; }
+    .usage-mini { height: 4px; width: 92px; border-radius: 999px; background: var(--panel-2); overflow: hidden; margin-top: 4px; }
+    .usage-mini > div { height: 100%; background: var(--accent); }
     .toast {
-      position: fixed; bottom: 20px; right: 20px; background: var(--panel-2); border: 1px solid var(--green);
-      color: var(--text); padding: 10px 16px; border-radius: 10px; font-size: 12px; display: none; z-index: 99;
+      position: fixed; bottom: 20px; right: 20px; background: var(--cta-bg); color: var(--cta-ink);
+      padding: 10px 16px; border-radius: 999px; font-size: 12px; font-weight: 600; display: none; z-index: 99;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.2);
     }
     .overlay {
-      position: fixed; inset: 0; background: rgba(7,12,15,0.88);
-      display: grid; place-items: center; z-index: 50;
+      position: fixed; inset: 0; background: rgba(20,20,19,0.52); backdrop-filter: blur(4px);
+      display: grid; place-items: center; z-index: 50; padding: 16px;
     }
-    .modal-box { width: 400px; max-width: 92vw; }
+    .modal-box { width: 460px; max-width: 100%; max-height: 92vh; overflow-y: auto; }
     .hidden { display: none !important; }
+    .bulk-out {
+      background: var(--panel-2); border: 1px solid var(--border-strong); border-radius: 10px;
+      padding: 10px; font-size: 11.5px; margin-top: 10px; white-space: pre-wrap; max-height: 150px; overflow-y: auto;
+    }
   </style>
 </head>
 <body>
+  <!-- Auth Modal -->
   <div id="authModal" class="overlay">
-    <form id="authForm" class="card modal-box">
-      <h2>Admin Sign In</h2>
-      <p class="sub">Enter your <span class="mono">ADMIN_API_SECRET</span> to manage licenses, limits, telemetry, and updates.</p>
+    <form id="authForm" class="card modal-box" style="width:400px;">
+      <div class="brand" style="margin-bottom:14px;">
+        <div class="quart-mark">
+          <span></span><span></span><span class="px-blue"></span>
+          <span></span><span class="px-off"></span><span></span>
+          <span></span><span></span><span class="px-blue"></span>
+        </div>
+        <div>
+          <span class="eyebrow">QUART CONTROL PLANE</span>
+          <h2 style="margin:3px 0 0;">Admin Sign In</h2>
+        </div>
+      </div>
+      <p class="sub" style="margin:0 0 12px;">Enter your <span class="mono">ADMIN_API_SECRET</span> to manage licenses, exports, telemetry, and updates.</p>
       <label>Admin Secret</label>
       <input id="secretInput" type="password" placeholder="Paste ADMIN_API_SECRET..." autocomplete="current-password" />
-      <button id="unlockBtn" type="submit" class="btn-primary">Unlock Dashboard</button>
-      <p id="authErr" style="color:#f87171;font-size:12px;margin-top:8px;"></p>
+      <button id="unlockBtn" type="submit" class="btn-primary">Unlock Control Plane</button>
+      <p id="authErr" style="color:var(--bad-ink);font-size:12px;margin:8px 0 0;"></p>
     </form>
   </div>
 
-  <div id="limitsModal" class="overlay hidden">
-    <form id="limitsForm" class="card modal-box">
-      <h2>Edit Dynamic License Limits</h2>
-      <p class="sub mono" id="limKeyLabel"></p>
+  <!-- Full Edit License Modal -->
+  <div id="editModal" class="overlay hidden">
+    <form id="editForm" class="card modal-box">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <h2>Edit License</h2>
+        <button type="button" id="closeEditBtn" class="btn-sm btn-ghost">✕</button>
+      </div>
+      <p class="sub mono" id="editKeyLabel" style="margin:0 0 8px;"></p>
       <div class="row2">
         <div>
-          <label>Max WhatsApp Sessions</label>
-          <input id="limSessions" type="number" min="1" max="100" />
+          <label>Customer Name</label>
+          <input id="eName" />
         </div>
         <div>
-          <label>Max Messages / Day</label>
-          <input id="limMsgsDay" type="number" min="1" max="100000" />
+          <label>Customer Email / Phone</label>
+          <input id="eEmail" />
         </div>
       </div>
       <div class="row2">
         <div>
-          <label>Max PCs (HWID Seats)</label>
-          <input id="limSeats" type="number" min="1" max="50" />
+          <label>Plan Tier</label>
+          <select id="ePlan">
+            <option value="pro-monthly">pro-monthly</option>
+            <option value="starter-monthly">starter-monthly</option>
+            <option value="agency-monthly">agency-monthly</option>
+            <option value="trial-7d">trial-7d</option>
+            <option value="annual">annual</option>
+          </select>
         </div>
         <div>
-          <label>AI Auto-Reply Allowed</label>
-          <select id="limAi">
+          <label>Status</label>
+          <select id="eStatus">
+            <option value="active">Active</option>
+            <option value="revoked">Revoked</option>
+          </select>
+        </div>
+      </div>
+      <div class="row2">
+        <div>
+          <label>Expiry Date</label>
+          <input id="eExpires" type="date" />
+        </div>
+        <div>
+          <label>Max PCs (HWID Seats)</label>
+          <input id="eSeats" type="number" min="1" max="100" />
+        </div>
+      </div>
+      <div class="row2">
+        <div>
+          <label>Max WA Sessions</label>
+          <input id="eSessions" type="number" min="1" max="100" />
+        </div>
+        <div>
+          <label>Max Messages / Day</label>
+          <input id="eMsgsDay" type="number" min="1" max="100000" />
+        </div>
+      </div>
+      <div class="row2">
+        <div>
+          <label>AI Auto-Reply</label>
+          <select id="eAi">
+            <option value="true">Enabled</option>
+            <option value="false">Disabled</option>
+          </select>
+        </div>
+        <div>
+          <label>Group Suite</label>
+          <select id="eGroups">
             <option value="true">Enabled</option>
             <option value="false">Disabled</option>
           </select>
         </div>
       </div>
-      <label>Group Suite Allowed</label>
-      <select id="limGroups">
-        <option value="true">Enabled</option>
-        <option value="false">Disabled</option>
-      </select>
+      <label>Notes</label>
+      <textarea id="eNotes" rows="2" placeholder="Invoice #, WhatsApp contact, renewal note..."></textarea>
       <div style="display:flex;gap:8px;margin-top:14px;">
-        <button type="button" id="cancelLimitsBtn" class="btn-ghost" style="flex:1;">Cancel</button>
-        <button type="submit" class="btn-ok" style="flex:1;">Save Limits</button>
+        <button type="button" id="cancelEditBtn" class="btn-ghost" style="flex:1;">Cancel</button>
+        <button type="submit" class="btn-primary" style="flex:1;margin-top:0;">Save Changes</button>
       </div>
     </form>
   </div>
@@ -405,84 +562,132 @@ const ADMIN_HTML = `<!doctype html>
   <div class="container">
     <div class="header">
       <div class="brand">
-        <div class="logo">WA</div>
+        <div class="quart-mark">
+          <span></span><span></span><span class="px-blue"></span>
+          <span></span><span class="px-off"></span><span></span>
+          <span></span><span></span><span class="px-blue"></span>
+        </div>
         <div>
-          <h1>WhatsApp Automation — Commercial Control Plane</h1>
-          <div class="sub">Dynamic Entitlements, Behavioral Telemetry (Zero-PII) &amp; App Releases</div>
+          <span class="eyebrow">WHATS-FLOW // LICENSE CONTROL PLANE</span>
+          <h1>Quart License &amp; Telemetry Hub</h1>
         </div>
       </div>
-      <div style="display:flex;gap:8px;align-items:center;">
-        <input id="searchBox" placeholder="Search customer, email, or key..." style="width:230px;" />
+      <div class="toolbar">
+        <input id="searchBox" placeholder="Search key, customer, email, notes..." style="width:240px;" />
+        <button id="themeBtn" class="btn-ghost" title="Toggle theme">Theme</button>
         <button id="refreshAllBtn" class="btn-ghost">Refresh</button>
         <button id="logoutBtn" class="btn-bad">Lock</button>
       </div>
     </div>
 
-    <div class="tabs">
-      <button class="tab-btn active" data-tab="licenses">Licenses &amp; Dynamic Limits</button>
-      <button class="tab-btn" data-tab="telemetry">Behavioral Telemetry (Zero-PII)</button>
-      <button class="tab-btn" data-tab="releases">App Updates &amp; Force-Update</button>
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+      <div class="tabs">
+        <button class="tab-btn active" data-tab="licenses">Licenses &amp; Quotas</button>
+        <button class="tab-btn" data-tab="telemetry">Behavioral Telemetry</button>
+        <button class="tab-btn" data-tab="releases">App Updates</button>
+      </div>
+      <div class="export-bar">
+        <button id="expLicCsvBtn" class="btn-sm btn-ghost">⬇ Licenses CSV</button>
+        <button id="expLicJsonBtn" class="btn-sm btn-ghost">⬇ Licenses JSON</button>
+        <button id="expTmCsvBtn" class="btn-sm btn-ghost">⬇ Telemetry CSV</button>
+        <button id="expTmJsonBtn" class="btn-sm btn-ghost">⬇ Telemetry JSON</button>
+      </div>
     </div>
 
     <!-- TAB 1: LICENSES -->
     <div id="tab-licenses">
       <div class="stats">
         <div class="stat"><div class="v" id="stTotal">0</div><div class="k">Total Keys</div></div>
-        <div class="stat"><div class="v" id="stActive" style="color:#25d366;">0</div><div class="k">Active</div></div>
-        <div class="stat"><div class="v" id="stExpired" style="color:#fbbf24;">0</div><div class="k">Expired</div></div>
+        <div class="stat"><div class="v" id="stActive" style="color:var(--ok-ink);">0</div><div class="k">Active</div></div>
+        <div class="stat"><div class="v" id="stExpiring" style="color:var(--warn-ink);">0</div><div class="k">Expiring (≤7d)</div></div>
+        <div class="stat"><div class="v" id="stInactive" style="color:var(--bad-ink);">0</div><div class="k">Expired / Revoked</div></div>
         <div class="stat"><div class="v" id="stBound">0</div><div class="k">Bound PCs</div></div>
+        <div class="stat"><div class="v" id="stUsage" style="color:var(--accent);">0</div><div class="k">Total Msgs Used</div></div>
       </div>
 
       <div class="grid">
-        <form id="createForm" class="card">
-          <h2>Generate Monthly License</h2>
-          <label>Customer Name</label>
-          <input id="cName" placeholder="e.g. Horizon Trading LLC" />
-          <label>Customer Email / WhatsApp</label>
-          <input id="cEmail" placeholder="client@company.com / +2010..." />
-          <label>Plan Tier Preset</label>
-          <select id="cPlan">
-            <option value="pro-monthly">Pro Monthly (3 Sessions, 500/day)</option>
-            <option value="starter-monthly">Starter Monthly (1 Session, 150/day)</option>
-            <option value="agency-monthly">Agency Monthly (10 Sessions, 2500/day)</option>
-            <option value="trial-7d">7-Day Trial (1 Session, 50/day)</option>
-            <option value="annual">Annual VIP (5 Sessions, 1500/day)</option>
-          </select>
-          <div class="row2">
-            <div>
-              <label>Duration (Days)</label>
-              <input id="cDays" type="number" value="30" min="1" />
-            </div>
-            <div>
-              <label>Max PCs (Seats)</label>
-              <input id="cSeats" type="number" value="1" min="1" max="20" />
-            </div>
+        <div class="card">
+          <div class="mode-switch">
+            <button type="button" id="modeSingleBtn" class="active">Single Key</button>
+            <button type="button" id="modeBulkBtn">Bulk Generate</button>
           </div>
-          <div class="row2">
-            <div>
-              <label>Max WA Sessions</label>
-              <input id="cMaxSessions" type="number" value="3" min="1" max="100" />
+          <form id="createForm">
+            <h2 id="createTitle">Issue New License</h2>
+            <div id="bulkCountWrap" class="hidden">
+              <label>Quantity (1–50 keys)</label>
+              <input id="cCount" type="number" value="5" min="1" max="50" />
             </div>
-            <div>
-              <label>Max Messages / Day</label>
-              <input id="cMaxMsgs" type="number" value="500" min="1" max="100000" />
+            <label id="cNameLabel">Customer Name</label>
+            <input id="cName" placeholder="e.g. Horizon Trading LLC" />
+            <label>Customer Email / WhatsApp</label>
+            <input id="cEmail" placeholder="client@company.com / +2010..." />
+            <label>Plan Tier Preset</label>
+            <select id="cPlan">
+              <option value="pro-monthly">Pro Monthly (3 Sessions, 500/day)</option>
+              <option value="starter-monthly">Starter Monthly (1 Session, 150/day)</option>
+              <option value="agency-monthly">Agency Monthly (10 Sessions, 2500/day)</option>
+              <option value="trial-7d">7-Day Trial (1 Session, 50/day)</option>
+              <option value="annual">Annual VIP (5 Sessions, 1500/day)</option>
+            </select>
+            <div class="row2">
+              <div>
+                <label>Duration (Days)</label>
+                <input id="cDays" type="number" value="30" min="1" max="3650" />
+              </div>
+              <div>
+                <label>Max PCs (Seats)</label>
+                <input id="cSeats" type="number" value="1" min="1" max="50" />
+              </div>
             </div>
+            <div class="row2">
+              <div>
+                <label>Max WA Sessions</label>
+                <input id="cMaxSessions" type="number" value="3" min="1" max="100" />
+              </div>
+              <div>
+                <label>Max Messages / Day</label>
+                <input id="cMaxMsgs" type="number" value="500" min="1" max="100000" />
+              </div>
+            </div>
+            <label>Notes (Optional)</label>
+            <input id="cNotes" placeholder="Payment ref / invoice #" />
+            <button type="submit" id="createSubmitBtn" class="btn-primary">+ Generate License Key</button>
+          </form>
+          <div id="bulkOutput" class="hidden">
+            <div class="bulk-out mono" id="bulkKeysText"></div>
+            <button type="button" id="copyBulkBtn" class="btn-sm btn-ghost" style="margin-top:8px;width:100%;">Copy All Generated Keys</button>
           </div>
-          <label>Notes (Optional)</label>
-          <input id="cNotes" placeholder="Payment ref / invoice #" />
-          <button type="submit" class="btn-primary">+ Generate License Key</button>
-        </form>
+        </div>
 
         <div class="card" style="overflow-x:auto;">
-          <h2>Issued Licenses &amp; Live Limits</h2>
+          <div class="filter-bar">
+            <div class="filter-pills">
+              <button type="button" class="fpill active" data-filter="all">All</button>
+              <button type="button" class="fpill" data-filter="active">Active</button>
+              <button type="button" class="fpill" data-filter="expiring">Expiring ≤7d</button>
+              <button type="button" class="fpill" data-filter="expired">Expired</button>
+              <button type="button" class="fpill" data-filter="revoked">Revoked</button>
+            </div>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <select id="planFilter" style="width:auto;padding:5px 8px;font-size:11.5px;">
+                <option value="all">All Plans</option>
+                <option value="pro-monthly">pro-monthly</option>
+                <option value="starter-monthly">starter-monthly</option>
+                <option value="agency-monthly">agency-monthly</option>
+                <option value="trial-7d">trial-7d</option>
+                <option value="annual">annual</option>
+              </select>
+              <button type="button" id="copyVisibleBtn" class="btn-sm btn-ghost">Copy Keys</button>
+            </div>
+          </div>
           <table>
             <thead>
               <tr>
                 <th>License Key</th>
-                <th>Customer &amp; Terms</th>
-                <th>Limits (Live)</th>
+                <th>Customer</th>
+                <th>Limits &amp; Usage</th>
                 <th>Status / Expiry</th>
-                <th>HWID Seats</th>
+                <th>Seats</th>
                 <th>Actions</th>
               </tr>
             </thead>
@@ -496,13 +701,13 @@ const ADMIN_HTML = `<!doctype html>
     <div id="tab-telemetry" class="hidden">
       <div class="stats">
         <div class="stat"><div class="v" id="tmMsgsSent">0</div><div class="k">Messages Sent</div></div>
-        <div class="stat"><div class="v" id="tmContacts">0</div><div class="k">Unique Contacts (Hashed)</div></div>
+        <div class="stat"><div class="v" id="tmContacts">0</div><div class="k">Unique Contacts</div></div>
         <div class="stat"><div class="v" id="tmCountries">0</div><div class="k">Countries Reached</div></div>
-        <div class="stat"><div class="v" id="tmAvgVars">0</div><div class="k">Avg Variations / Campaign</div></div>
-        <div class="stat"><div class="v" id="tmAvgStop">0</div><div class="k">Avg Msg # When Stopped</div></div>
-        <div class="stat"><div class="v" id="tmAiHate" style="color:#fbbf24;">0%</div><div class="k">AI Friction / Hate Rate</div></div>
+        <div class="stat"><div class="v" id="tmAvgVars">0</div><div class="k">Avg Vars / Campaign</div></div>
+        <div class="stat"><div class="v" id="tmAvgStop">0</div><div class="k">Avg Stop Msg #</div></div>
+        <div class="stat"><div class="v" id="tmAiHate" style="color:var(--warn-ink);">0%</div><div class="k">AI Friction Rate</div></div>
         <div class="stat"><div class="v" id="tmGroupEx">0</div><div class="k">Group Extractions</div></div>
-        <div class="stat"><div class="v" id="tmLimitHits" style="color:#25d366;">0</div><div class="k">Quota Limit Hits (Upsell)</div></div>
+        <div class="stat"><div class="v" id="tmLimitHits" style="color:var(--accent);">0</div><div class="k">Quota Limit Hits</div></div>
       </div>
 
       <div class="grid-2" style="margin-bottom:16px;">
@@ -511,18 +716,18 @@ const ADMIN_HTML = `<!doctype html>
           <div id="tmStopDetail" class="sub">No campaign stop telemetry yet.</div>
         </div>
         <div class="card">
-          <h2>AI Satisfaction / Hate Signals &amp; Group Usage</h2>
+          <h2>AI Signals &amp; Group Usage</h2>
           <div id="tmAiDetail" class="sub">No AI/Group telemetry yet.</div>
         </div>
       </div>
 
       <div class="card" style="margin-bottom:16px;">
-        <h2>Countries Contacted (ISO-2 Prefix Only — Zero Numbers Stored)</h2>
+        <h2>Top Countries Contacted (ISO-2 Prefix Only — Zero Numbers Stored)</h2>
         <div id="tmCountryList" class="sub">No country data yet.</div>
       </div>
 
       <div class="card" style="overflow-x:auto;">
-        <h2>Per-Customer Behavioral Breakdown</h2>
+        <h2>Per-Customer Breakdown</h2>
         <table>
           <thead>
             <tr>
@@ -530,10 +735,10 @@ const ADMIN_HTML = `<!doctype html>
               <th>Msgs / Contacts</th>
               <th>Countries</th>
               <th>Avg Vars</th>
-              <th>Stop Point (Avg / Peak)</th>
+              <th>Stop Point</th>
               <th>AI Friction</th>
-              <th>Group Extractions</th>
-              <th>Upsell Hits</th>
+              <th>Groups</th>
+              <th>Limit Hits</th>
             </tr>
           </thead>
           <tbody id="tmBody"></tbody>
@@ -544,24 +749,24 @@ const ADMIN_HTML = `<!doctype html>
     <!-- TAB 3: APP RELEASES -->
     <div id="tab-releases" class="hidden">
       <form id="releaseForm" class="card" style="max-width:640px;">
-        <h2>Publish Windows App Update Manifest</h2>
-        <p class="sub">Desktop clients check this manifest automatically on startup and every 4 hours.</p>
+        <h2>Publish Desktop Update Manifest</h2>
+        <p class="sub" style="margin:0 0 12px;">Desktop apps check this manifest on startup and every 6 hours, with automatic fallback to GitHub Releases.</p>
         <div class="row2">
           <div>
             <label>Latest Version (Semver)</label>
-            <input id="rLatest" placeholder="1.2.0" />
+            <input id="rLatest" placeholder="1.1.3" />
           </div>
           <div>
-            <label>Minimum Required Version (Force Update Below)</label>
+            <label>Min Required Version (Force Update Below)</label>
             <input id="rMin" placeholder="1.0.0" />
           </div>
         </div>
-        <label>Installer Download URL (GitHub Release / R2 Setup.exe)</label>
-        <input id="rUrl" type="url" placeholder="https://github.com/.../releases/download/v1.2.0/Setup.exe" />
-        <label>SHA-256 Checksum (Optional, recommended)</label>
+        <label>Installer Download URL (GitHub Release / Setup.exe)</label>
+        <input id="rUrl" type="url" placeholder="https://github.com/Mohammed-gamil/whats-flow/releases/download/v1.1.3/Whats-Flow-1.1.0-Setup.exe" />
+        <label>SHA-256 Checksum (64-char hex, recommended)</label>
         <input id="rSha" class="mono" placeholder="64-char hex sha256..." />
         <label>Release Notes</label>
-        <textarea id="rNotes" rows="3" placeholder="What changed in this release..."></textarea>
+        <textarea id="rNotes" rows="4" placeholder="What changed in this release..."></textarea>
         <button type="submit" class="btn-primary">Save Release Manifest</button>
       </form>
     </div>
@@ -571,16 +776,22 @@ const ADMIN_HTML = `<!doctype html>
 
   <script>
     let licenses = [];
+    let lastFiltered = [];
     let telemetryData = null;
-    let editingLimitsKey = '';
+    let editingKey = '';
+    let statusFilter = 'all';
+    let createMode = 'single';
 
     const PLAN_PRESETS = {
-      'starter-monthly': { maxSessions: 1, maxMessagesPerDay: 150 },
-      'pro-monthly': { maxSessions: 3, maxMessagesPerDay: 500 },
-      'agency-monthly': { maxSessions: 10, maxMessagesPerDay: 2500 },
-      'trial-7d': { maxSessions: 1, maxMessagesPerDay: 50 },
-      annual: { maxSessions: 5, maxMessagesPerDay: 1500 },
+      'starter-monthly': { maxSessions: 1, maxMessagesPerDay: 150, days: 30 },
+      'pro-monthly': { maxSessions: 3, maxMessagesPerDay: 500, days: 30 },
+      'agency-monthly': { maxSessions: 10, maxMessagesPerDay: 2500, days: 30 },
+      'trial-7d': { maxSessions: 1, maxMessagesPerDay: 50, days: 7 },
+      annual: { maxSessions: 5, maxMessagesPerDay: 1500, days: 365 },
     };
+
+    const savedTheme = localStorage.getItem('wf_admin_theme') || 'light';
+    document.documentElement.setAttribute('data-theme', savedTheme);
 
     const getSecret = () => sessionStorage.getItem('wa_admin_secret') || '';
 
@@ -588,29 +799,42 @@ const ADMIN_HTML = `<!doctype html>
       const el = document.getElementById('toast');
       el.textContent = msg;
       el.style.display = 'block';
-      setTimeout(() => { el.style.display = 'none'; }, 3000);
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => { el.style.display = 'none'; }, 3000);
     }
 
     function escHtml(val) {
       return String(val == null ? '' : val)
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;');
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     }
 
-    async function api(path, method = 'GET', body) {
-      const res = await fetch(path, {
+    async function api(url, method = 'GET', body) {
+      const res = await fetch(url, {
         method,
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer ' + getSecret(),
-        },
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + getSecret() },
         body: body ? JSON.stringify(body) : undefined,
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Request failed');
       return data;
+    }
+
+    async function downloadExport(url, fallbackName) {
+      try {
+        const res = await fetch(url, { headers: { 'Authorization': 'Bearer ' + getSecret() } });
+        if (!res.ok) throw new Error('Export failed (HTTP ' + res.status + ')');
+        const blob = await res.blob();
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = fallbackName;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+        showToast('Downloaded ' + fallbackName);
+      } catch (err) {
+        alert(err.message || 'Export failed');
+      }
     }
 
     async function refreshAll() {
@@ -619,13 +843,9 @@ const ADMIN_HTML = `<!doctype html>
 
     async function unlockAdmin() {
       const val = document.getElementById('secretInput').value.trim();
-      if (!val) {
-        document.getElementById('authErr').textContent = 'Please enter your Admin Secret.';
-        return;
-      }
+      if (!val) { document.getElementById('authErr').textContent = 'Please enter your Admin Secret.'; return; }
       const btn = document.getElementById('unlockBtn');
-      btn.disabled = true;
-      btn.textContent = 'Unlocking...';
+      btn.disabled = true; btn.textContent = 'Unlocking...';
       document.getElementById('authErr').textContent = '';
       sessionStorage.setItem('wa_admin_secret', val);
       try {
@@ -635,14 +855,8 @@ const ADMIN_HTML = `<!doctype html>
         sessionStorage.removeItem('wa_admin_secret');
         document.getElementById('authErr').textContent = e.message || 'Sign in failed';
       } finally {
-        btn.disabled = false;
-        btn.textContent = 'Unlock Dashboard';
+        btn.disabled = false; btn.textContent = 'Unlock Control Plane';
       }
-    }
-
-    function logoutAdmin() {
-      sessionStorage.removeItem('wa_admin_secret');
-      location.reload();
     }
 
     async function loadLicenses() {
@@ -652,8 +866,7 @@ const ADMIN_HTML = `<!doctype html>
     }
 
     async function loadTelemetry() {
-      const data = await api('/api/admin/telemetry');
-      telemetryData = data;
+      telemetryData = await api('/api/admin/telemetry');
       renderTelemetry();
     }
 
@@ -667,68 +880,107 @@ const ADMIN_HTML = `<!doctype html>
       document.getElementById('rNotes').value = r.releaseNotes || '';
     }
 
-    function openLimitsModal(key) {
+    function openEditModal(key) {
       const lic = licenses.find((l) => l.key === key);
       if (!lic) return;
-      editingLimitsKey = key;
+      editingKey = key;
       const ent = lic.entitlements || {};
-      document.getElementById('limKeyLabel').textContent = key + ' — ' + (lic.customerName || '');
-      document.getElementById('limSessions').value = ent.maxSessions || 3;
-      document.getElementById('limMsgsDay').value = ent.maxMessagesPerDay || 500;
-      document.getElementById('limSeats').value = lic.maxSeats || 1;
-      document.getElementById('limAi').value = String(ent.allowAiAutoReply !== false);
-      document.getElementById('limGroups').value = String(ent.allowGroupSuite !== false);
-      document.getElementById('limitsModal').classList.remove('hidden');
+      document.getElementById('editKeyLabel').textContent = key;
+      document.getElementById('eName').value = lic.customerName || '';
+      document.getElementById('eEmail').value = lic.customerEmail || '';
+      document.getElementById('ePlan').value = lic.plan || 'pro-monthly';
+      document.getElementById('eStatus').value = lic.status === 'active' ? 'active' : 'revoked';
+      document.getElementById('eExpires').value = String(lic.expiresAt || '').slice(0, 10);
+      document.getElementById('eSeats').value = lic.maxSeats || 1;
+      document.getElementById('eSessions').value = ent.maxSessions || 3;
+      document.getElementById('eMsgsDay').value = ent.maxMessagesPerDay || 500;
+      document.getElementById('eAi').value = String(ent.allowAiAutoReply !== false);
+      document.getElementById('eGroups').value = String(ent.allowGroupSuite !== false);
+      document.getElementById('eNotes').value = lic.notes || '';
+      document.getElementById('editModal').classList.remove('hidden');
     }
 
     function renderTable() {
       const q = (document.getElementById('searchBox').value || '').toLowerCase();
+      const planVal = document.getElementById('planFilter').value;
       const now = Date.now();
-      let activeCount = 0, expiredCount = 0, boundCount = 0;
+      let activeCount = 0, expiringCount = 0, inactiveCount = 0, boundCount = 0, totalMsgsUsed = 0;
 
-      const filtered = licenses.filter((l) => {
+      for (const l of licenses) {
         const expMs = new Date(l.expiresAt).getTime();
-        const isExp = expMs <= now;
-        if (l.status === 'active' && !isExp) activeCount++;
-        if (isExp) expiredCount++;
+        const daysLeft = Math.max(0, Math.ceil((expMs - now) / 86400000));
+        const isRevoked = l.status !== 'active';
+        const isExpired = expMs <= now;
+        if (isRevoked || isExpired) inactiveCount++;
+        else {
+          activeCount++;
+          if (daysLeft <= 7) expiringCount++;
+        }
         boundCount += (l.hwids || []).length;
-        return !q || [l.key, l.customerName, l.customerEmail, l.notes].some((f) => (f || '').toLowerCase().includes(q));
-      });
+        totalMsgsUsed += Number(l.usage?.totalUsed || 0);
+      }
 
       document.getElementById('stTotal').textContent = licenses.length;
       document.getElementById('stActive').textContent = activeCount;
-      document.getElementById('stExpired').textContent = expiredCount;
+      document.getElementById('stExpiring').textContent = expiringCount;
+      document.getElementById('stInactive').textContent = inactiveCount;
       document.getElementById('stBound').textContent = boundCount;
+      document.getElementById('stUsage').textContent = totalMsgsUsed.toLocaleString();
+
+      const filtered = licenses.filter((l) => {
+        const expMs = new Date(l.expiresAt).getTime();
+        const daysLeft = Math.max(0, Math.ceil((expMs - now) / 86400000));
+        const isRevoked = l.status !== 'active';
+        const isExpired = expMs <= now;
+        if (statusFilter === 'active' && (isRevoked || isExpired)) return false;
+        if (statusFilter === 'expiring' && (isRevoked || isExpired || daysLeft > 7)) return false;
+        if (statusFilter === 'expired' && !isExpired) return false;
+        if (statusFilter === 'revoked' && !isRevoked) return false;
+        if (planVal !== 'all' && (l.plan || 'pro-monthly') !== planVal) return false;
+        if (!q) return true;
+        return [l.key, l.customerName, l.customerEmail, l.notes, l.plan].some((f) => (f || '').toLowerCase().includes(q));
+      });
+      lastFiltered = filtered;
 
       document.getElementById('licBody').innerHTML = filtered.map((l) => {
         const expMs = new Date(l.expiresAt).getTime();
         const isExpired = expMs <= now;
+        const isRevoked = l.status !== 'active';
         const daysLeft = Math.max(0, Math.ceil((expMs - now) / 86400000));
-        const badgeClass = l.status !== 'active' ? 'b-revoked' : (isExpired ? 'b-expired' : 'b-active');
-        const badgeText = l.status !== 'active' ? 'REVOKED' : (isExpired ? 'EXPIRED' : daysLeft + 'd left');
+        const badgeClass = isRevoked ? 'b-revoked' : (isExpired ? 'b-expired' : (daysLeft <= 7 ? 'b-expiring' : 'b-active'));
+        const badgeText = isRevoked ? 'REVOKED' : (isExpired ? 'EXPIRED' : daysLeft + 'd left');
         const seats = (l.hwids || []).length + ' / ' + (l.maxSeats || 1);
-        const hwidPreview = (l.hwids || []).map((h) => h.hwid.slice(0, 10) + '...').join(', ') || 'Unbound';
+        const ent = l.entitlements || {};
+        const dailyUsed = Number(l.usage?.dailyUsed || 0);
+        const totalUsed = Number(l.usage?.totalUsed || 0);
+        const maxDay = Number(ent.maxMessagesPerDay || 500);
+        const pct = Math.min(100, Math.round((dailyUsed / Math.max(1, maxDay)) * 100));
         const safeKey = escHtml(l.key);
         const isActive = l.status === 'active';
-        const ent = l.entitlements || {};
-        const termsText = l.termsVersionAccepted ? 'Terms v' + l.termsVersionAccepted : 'Terms pending';
         return '<tr>' +
-          '<td><div class="mono" style="font-weight:700;">' + safeKey + '</div>' +
-          '<div class="sub">' + escHtml(l.plan || 'pro-monthly') + '</div></td>' +
-          '<td><div>' + escHtml(l.customerName || '-') + '</div><div class="sub">' + escHtml(l.customerEmail || '') + ' • ' + escHtml(termsText) + '</div></td>' +
-          '<td><div class="mono">' + (ent.maxSessions || 1) + ' sess • ' + (ent.maxMessagesPerDay || 150) + '/day</div>' +
-          '<div class="sub">' + (ent.allowAiAutoReply !== false ? 'AI On' : 'AI Off') + ' • ' + (ent.allowGroupSuite !== false ? 'Groups On' : 'Groups Off') + '</div></td>' +
-          '<td><span class="badge ' + badgeClass + '">' + badgeText + '</span><div class="sub">' + escHtml(String(l.expiresAt || '').slice(0, 10)) + '</div></td>' +
-          '<td><div>' + seats + '</div><div class="sub mono">' + escHtml(hwidPreview) + '</div></td>' +
+          '<td><div class="mono" style="font-weight:700;">' + safeKey + '</div><div class="sub">' + escHtml(l.plan || 'pro-monthly') + '</div></td>' +
+          '<td><div style="font-weight:600;">' + escHtml(l.customerName || '-') + '</div><div class="sub">' + escHtml(l.customerEmail || '—') + '</div>' + (l.notes ? '<div class="sub" style="margin-top:2px;font-style:italic;">' + escHtml(l.notes) + '</div>' : '') + '</td>' +
+          '<td><div class="mono num">' + (ent.maxSessions || 1) + ' sess · ' + maxDay + '/day</div><div class="usage-mini"><div style="width:' + pct + '%"></div></div><div class="sub num">Today: ' + dailyUsed + ' · Total: ' + totalUsed.toLocaleString() + '</div></td>' +
+          '<td><span class="badge ' + badgeClass + '">' + badgeText + '</span><div class="sub mono num" style="margin-top:3px;">' + escHtml(String(l.expiresAt || '').slice(0, 10)) + '</div></td>' +
+          '<td class="num">' + seats + '</td>' +
           '<td><div class="actions">' +
             '<button class="btn-sm btn-ghost" data-action="copy" data-key="' + safeKey + '">Copy</button>' +
-            '<button class="btn-sm btn-ghost" data-action="limits" data-key="' + safeKey + '">Limits</button>' +
+            '<button class="btn-sm btn-ghost" data-action="edit" data-key="' + safeKey + '">Edit</button>' +
             '<button class="btn-sm btn-ok" data-action="extend" data-key="' + safeKey + '">+30d</button>' +
-            '<button class="btn-sm btn-warn" data-action="reset-hwid" data-key="' + safeKey + '">Reset HWID</button>' +
+            '<button class="btn-sm btn-warn" data-action="reset-hwid" data-key="' + safeKey + '">Reset PC</button>' +
             '<button class="btn-sm ' + (isActive ? 'btn-bad' : 'btn-ok') + '" data-action="toggle-revoke" data-key="' + safeKey + '" data-active="' + isActive + '">' + (isActive ? 'Revoke' : 'Restore') + '</button>' +
             '<button class="btn-sm btn-ghost" data-action="delete" data-key="' + safeKey + '">Delete</button>' +
           '</div></td>' +
         '</tr>';
+      }).join('') || '<tr><td colspan="6" class="sub" style="text-align:center;padding:24px;">No licenses match your current filters.</td></tr>';
+    }
+
+    function renderBars(entries) {
+      if (!entries.length) return '<span class="sub">No data yet.</span>';
+      const maxVal = Math.max(...entries.map(([, v]) => Number(v) || 0), 1);
+      return entries.map(([label, val]) => {
+        const pct = Math.max(2, Math.round(((Number(val) || 0) / maxVal) * 100));
+        return '<div class="bar-row"><span class="mono">' + escHtml(label) + '</span><div class="bar-track"><div class="bar-fill" style="width:' + pct + '%"></div></div><span class="mono num" style="text-align:right;font-weight:600;">' + (Number(val) || 0).toLocaleString() + '</span></div>';
       }).join('');
     }
 
@@ -744,39 +996,42 @@ const ADMIN_HTML = `<!doctype html>
       document.getElementById('tmGroupEx').textContent = (g.groupExtractionsCount || 0).toLocaleString();
       document.getElementById('tmLimitHits').textContent = ((g.sessionLimitHits || 0) + (g.dailyLimitHits || 0)).toLocaleString();
 
-      const stopBuckets = Object.entries(g.stopPctBuckets || {}).map(([k, v]) => '<span class="pill">' + escHtml(k) + '%: <b>' + v + '</b></span>').join('') || 'None';
       const stopReasons = Object.entries(g.stopReasons || {}).map(([k, v]) => '<span class="pill">' + escHtml(k) + ': <b>' + v + '</b></span>').join('') || 'None';
       document.getElementById('tmStopDetail').innerHTML =
-        '<div>Started: <b>' + (g.campaignsStarted || 0) + '</b> • Completed: <b>' + (g.campaignsCompleted || 0) + '</b> • Stopped: <b>' + (g.campaignsStopped || 0) + '</b> • Peak Stop Hour: <b>' + escHtml(g.peakStopHour || '-') + '</b></div>' +
-        '<div style="margin-top:6px;">Spintax Campaigns: <b>' + (g.spintaxCampaigns || 0) + '</b> • Image Campaigns: <b>' + (g.imageCampaigns || 0) + '</b> • Scheduled: <b>' + (g.scheduledCampaigns || 0) + '</b></div>' +
-        '<div style="margin-top:8px;">Stop Progress Buckets: ' + stopBuckets + '</div>' +
-        '<div style="margin-top:6px;">Stop Reasons: ' + stopReasons + '</div>';
+        '<div>Started: <b>' + (g.campaignsStarted || 0) + '</b> · Completed: <b>' + (g.campaignsCompleted || 0) + '</b> · Stopped: <b>' + (g.campaignsStopped || 0) + '</b> · Peak Hour: <b>' + escHtml(g.peakStopHour || '-') + '</b></div>' +
+        '<div style="margin:8px 0 6px;">Stop Progress Buckets:</div>' + renderBars(Object.entries(g.stopPctBuckets || {})) +
+        '<div style="margin-top:8px;">Stop Reasons: ' + stopReasons + '</div>';
 
       const providers = Object.entries(g.aiProviders || {}).map(([k, v]) => '<span class="pill">' + escHtml(k) + ': <b>' + v + '</b></span>').join('') || 'None';
       document.getElementById('tmAiDetail').innerHTML =
-        '<div>AI Replies: <b>' + (g.aiRepliesSent || 0) + '</b> • Zero-Token FAQ Hits: <b>' + (g.aiFaqHits || 0) + '</b> • Tokens: <b>' + (g.aiTokensTotal || 0).toLocaleString() + '</b></div>' +
-        '<div style="margin-top:6px;">Negative Sentiments: <b>' + (g.aiNegativeSentiments || 0) + '</b> • Opt-Outs: <b>' + (g.aiOptOuts || 0) + '</b> • Human Handovers: <b>' + (g.aiHandoverRequests || 0) + '</b> • Manual Takeovers: <b>' + (g.aiManualTakeovers || 0) + '</b></div>' +
-        '<div style="margin-top:6px;">Group Extractions: <b>' + (g.groupExtractionsCount || 0) + '</b> (' + (g.groupMembersExtractedTotal || 0) + ' members, avg ' + (g.avgMembersPerExtraction || 0) + ') • Joins: <b>' + (g.groupJoinsCount || 0) + '</b> • Number Checks: <b>' + (g.numbersCheckedTotal || 0) + '</b> (' + (g.numbersInvalidTotal || 0) + ' invalid)</div>' +
+        '<div>AI Replies: <b>' + (g.aiRepliesSent || 0) + '</b> · FAQ Hits: <b>' + (g.aiFaqHits || 0) + '</b> · Tokens: <b>' + (g.aiTokensTotal || 0).toLocaleString() + '</b></div>' +
+        '<div style="margin-top:6px;">Negative: <b>' + (g.aiNegativeSentiments || 0) + '</b> · Opt-Outs: <b>' + (g.aiOptOuts || 0) + '</b> · Handovers: <b>' + (g.aiHandoverRequests || 0) + '</b> · Takeovers: <b>' + (g.aiManualTakeovers || 0) + '</b></div>' +
+        '<div style="margin-top:6px;">Groups: <b>' + (g.groupExtractionsCount || 0) + '</b> extractions (' + (g.groupMembersExtractedTotal || 0) + ' members) · Checks: <b>' + (g.numbersCheckedTotal || 0) + '</b></div>' +
         '<div style="margin-top:8px;">Providers: ' + providers + '</div>';
 
-      document.getElementById('tmCountryList').innerHTML =
-        (g.topCountries || []).map((c) => '<span class="pill mono">' + escHtml(c.iso) + ': <b>' + c.count + '</b></span>').join('') || 'No countries recorded yet.';
+      document.getElementById('tmCountryList').innerHTML = renderBars((g.topCountries || []).map((c) => [c.iso, c.count]));
 
       const rows = telemetryData.customers || [];
       document.getElementById('tmBody').innerHTML = rows.map((c) => {
         const upHits = (c.sessionLimitHits || 0) + (c.dailyLimitHits || 0);
         return '<tr>' +
-          '<td><div>' + escHtml(c.customerName || '-') + '</div><div class="sub mono">' + escHtml(c.licenseKey) + '</div></td>' +
-          '<td><b>' + (c.messagesSent || 0) + '</b> msgs / <b>' + (c.uniqueContactsCount || 0) + '</b> contacts</td>' +
-          '<td>' + (c.distinctCountriesCount || 0) + ' (' + escHtml((c.topCountries || []).slice(0, 3).map((x) => x.iso).join(', ') || '-') + ')</td>' +
-          '<td>' + (c.avgVariationsPerCampaign || 0) + '</td>' +
-          '<td>' + (c.avgStopAtMessage || 0) + ' msgs (' + escHtml(c.peakStopHour || '-') + ')</td>' +
-          '<td>' + (c.aiFrictionRatePct || 0) + '% (' + (c.aiFrictionEvents || 0) + '/' + (c.aiRepliesSent || 0) + ')</td>' +
-          '<td>' + (c.groupExtractionsCount || 0) + ' (' + (c.groupMembersExtractedTotal || 0) + ' mbrs)</td>' +
-          '<td>' + (upHits > 0 ? '<span class="badge b-expired">' + upHits + ' hits</span>' : '0') + '</td>' +
+          '<td><div style="font-weight:600;">' + escHtml(c.customerName || '-') + '</div><div class="sub mono">' + escHtml(c.licenseKey) + '</div></td>' +
+          '<td class="num"><b>' + (c.messagesSent || 0).toLocaleString() + '</b> / ' + (c.uniqueContactsCount || 0).toLocaleString() + '</td>' +
+          '<td>' + (c.distinctCountriesCount || 0) + ' <span class="sub">(' + escHtml((c.topCountries || []).slice(0, 3).map((x) => x.iso).join(', ') || '-') + ')</span></td>' +
+          '<td class="num">' + (c.avgVariationsPerCampaign || 0) + '</td>' +
+          '<td class="num">' + (c.avgStopAtMessage || 0) + ' msgs (' + escHtml(c.peakStopHour || '-') + ')</td>' +
+          '<td class="num">' + (c.aiFrictionRatePct || 0) + '%</td>' +
+          '<td class="num">' + (c.groupExtractionsCount || 0) + '</td>' +
+          '<td>' + (upHits > 0 ? '<span class="badge b-expiring">' + upHits + ' hits</span>' : '0') + '</td>' +
         '</tr>';
-      }).join('') || '<tr><td colspan="8" class="sub">No customer telemetry yet.</td></tr>';
+      }).join('') || '<tr><td colspan="8" class="sub" style="text-align:center;padding:24px;">No customer telemetry yet.</td></tr>';
     }
+
+    document.getElementById('themeBtn').addEventListener('click', () => {
+      const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      document.documentElement.setAttribute('data-theme', next);
+      localStorage.setItem('wf_admin_theme', next);
+    });
 
     document.querySelectorAll('.tab-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -788,63 +1043,118 @@ const ADMIN_HTML = `<!doctype html>
       });
     });
 
-    document.getElementById('authForm').addEventListener('submit', (e) => {
-      e.preventDefault();
-      unlockAdmin();
+    document.querySelectorAll('.fpill').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.fpill').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        statusFilter = btn.dataset.filter;
+        renderTable();
+      });
     });
+
+    document.getElementById('modeSingleBtn').addEventListener('click', () => {
+      createMode = 'single';
+      document.getElementById('modeSingleBtn').classList.add('active');
+      document.getElementById('modeBulkBtn').classList.remove('active');
+      document.getElementById('bulkCountWrap').classList.add('hidden');
+      document.getElementById('bulkOutput').classList.add('hidden');
+      document.getElementById('createTitle').textContent = 'Issue New License';
+      document.getElementById('cNameLabel').textContent = 'Customer Name';
+      document.getElementById('createSubmitBtn').textContent = '+ Generate License Key';
+    });
+
+    document.getElementById('modeBulkBtn').addEventListener('click', () => {
+      createMode = 'bulk';
+      document.getElementById('modeBulkBtn').classList.add('active');
+      document.getElementById('modeSingleBtn').classList.remove('active');
+      document.getElementById('bulkCountWrap').classList.remove('hidden');
+      document.getElementById('createTitle').textContent = 'Bulk Generate Licenses';
+      document.getElementById('cNameLabel').textContent = 'Batch Label / Prefix';
+      document.getElementById('createSubmitBtn').textContent = '+ Generate Batch';
+    });
+
+    document.getElementById('authForm').addEventListener('submit', (e) => { e.preventDefault(); unlockAdmin(); });
 
     document.getElementById('cPlan').addEventListener('change', (e) => {
       const p = PLAN_PRESETS[e.target.value];
       if (p) {
         document.getElementById('cMaxSessions').value = p.maxSessions;
         document.getElementById('cMaxMsgs').value = p.maxMessagesPerDay;
+        document.getElementById('cDays').value = p.days;
       }
-      if (e.target.value === 'trial-7d') document.getElementById('cDays').value = 7;
-      else if (e.target.value === 'annual') document.getElementById('cDays').value = 365;
-      else document.getElementById('cDays').value = 30;
     });
 
     document.getElementById('createForm').addEventListener('submit', async (e) => {
       e.preventDefault();
+      const payload = {
+        customerName: document.getElementById('cName').value.trim() || 'Customer',
+        customerEmail: document.getElementById('cEmail').value.trim(),
+        durationDays: Number(document.getElementById('cDays').value || 30),
+        maxSeats: Number(document.getElementById('cSeats').value || 1),
+        maxSessions: Number(document.getElementById('cMaxSessions').value || 3),
+        maxMessagesPerDay: Number(document.getElementById('cMaxMsgs').value || 500),
+        plan: document.getElementById('cPlan').value,
+        notes: document.getElementById('cNotes').value.trim(),
+      };
       try {
-        const res = await api('/api/admin/licenses', 'POST', {
-          customerName: document.getElementById('cName').value.trim() || 'Customer',
-          customerEmail: document.getElementById('cEmail').value.trim(),
-          durationDays: Number(document.getElementById('cDays').value || 30),
-          maxSeats: Number(document.getElementById('cSeats').value || 1),
-          maxSessions: Number(document.getElementById('cMaxSessions').value || 3),
-          maxMessagesPerDay: Number(document.getElementById('cMaxMsgs').value || 500),
-          plan: document.getElementById('cPlan').value,
-          notes: document.getElementById('cNotes').value.trim(),
-        });
-        await navigator.clipboard?.writeText(res.license.key).catch(() => {});
-        showToast('Created & copied: ' + res.license.key);
-        document.getElementById('cName').value = '';
-        document.getElementById('cEmail').value = '';
-        document.getElementById('cNotes').value = '';
+        if (createMode === 'bulk') {
+          const count = Math.min(50, Math.max(1, Number(document.getElementById('cCount').value || 5)));
+          const res = await api('/api/admin/licenses/bulk', 'POST', { ...payload, count });
+          const keys = (res.licenses || []).map((l) => l.key);
+          document.getElementById('bulkKeysText').textContent = keys.join('\\n');
+          document.getElementById('bulkOutput').classList.remove('hidden');
+          await navigator.clipboard?.writeText(keys.join('\\n')).catch(() => {});
+          showToast('Generated & copied ' + keys.length + ' keys');
+        } else {
+          const res = await api('/api/admin/licenses', 'POST', payload);
+          await navigator.clipboard?.writeText(res.license.key).catch(() => {});
+          showToast('Created & copied: ' + res.license.key);
+          document.getElementById('cName').value = '';
+          document.getElementById('cEmail').value = '';
+          document.getElementById('cNotes').value = '';
+        }
         await loadLicenses();
       } catch (err) { alert(err.message); }
     });
 
-    document.getElementById('limitsForm').addEventListener('submit', async (e) => {
+    document.getElementById('copyBulkBtn').addEventListener('click', async () => {
+      const text = document.getElementById('bulkKeysText').textContent || '';
+      if (text) { await navigator.clipboard?.writeText(text).catch(() => {}); showToast('Copied generated keys'); }
+    });
+
+    document.getElementById('copyVisibleBtn').addEventListener('click', async () => {
+      const keys = lastFiltered.map((l) => l.key).join('\\n');
+      if (!keys) return showToast('No visible keys to copy');
+      await navigator.clipboard?.writeText(keys).catch(() => {});
+      showToast('Copied ' + lastFiltered.length + ' key(s)');
+    });
+
+    document.getElementById('editForm').addEventListener('submit', async (e) => {
       e.preventDefault();
-      if (!editingLimitsKey) return;
+      if (!editingKey) return;
       try {
-        await api('/api/admin/licenses/' + encodeURIComponent(editingLimitsKey) + '/limits', 'POST', {
-          maxSessions: Number(document.getElementById('limSessions').value || 1),
-          maxMessagesPerDay: Number(document.getElementById('limMsgsDay').value || 150),
-          maxSeats: Number(document.getElementById('limSeats').value || 1),
-          allowAiAutoReply: document.getElementById('limAi').value === 'true',
-          allowGroupSuite: document.getElementById('limGroups').value === 'true',
+        const expDate = document.getElementById('eExpires').value;
+        await api('/api/admin/licenses/' + encodeURIComponent(editingKey) + '/edit', 'POST', {
+          customerName: document.getElementById('eName').value.trim(),
+          customerEmail: document.getElementById('eEmail').value.trim(),
+          plan: document.getElementById('ePlan').value,
+          status: document.getElementById('eStatus').value,
+          expiresAt: expDate ? new Date(expDate + 'T23:59:59.000Z').toISOString() : undefined,
+          maxSeats: Number(document.getElementById('eSeats').value || 1),
+          maxSessions: Number(document.getElementById('eSessions').value || 1),
+          maxMessagesPerDay: Number(document.getElementById('eMsgsDay').value || 150),
+          allowAiAutoReply: document.getElementById('eAi').value === 'true',
+          allowGroupSuite: document.getElementById('eGroups').value === 'true',
+          notes: document.getElementById('eNotes').value.trim(),
         });
-        document.getElementById('limitsModal').classList.add('hidden');
-        showToast('Updated limits for ' + editingLimitsKey);
+        document.getElementById('editModal').classList.add('hidden');
+        showToast('Saved changes for ' + editingKey);
         await loadLicenses();
       } catch (err) { alert(err.message); }
     });
 
-    document.getElementById('cancelLimitsBtn').addEventListener('click', () => {
-      document.getElementById('limitsModal').classList.add('hidden');
+    ['closeEditBtn', 'cancelEditBtn'].forEach((id) => {
+      document.getElementById(id).addEventListener('click', () => document.getElementById('editModal').classList.add('hidden'));
     });
 
     document.getElementById('releaseForm').addEventListener('submit', async (e) => {
@@ -861,9 +1171,15 @@ const ADMIN_HTML = `<!doctype html>
       } catch (err) { alert(err.message); }
     });
 
+    document.getElementById('expLicCsvBtn').addEventListener('click', () => downloadExport('/api/admin/export/licenses?format=csv', 'whatsflow-licenses.csv'));
+    document.getElementById('expLicJsonBtn').addEventListener('click', () => downloadExport('/api/admin/export/licenses?format=json', 'whatsflow-licenses.json'));
+    document.getElementById('expTmCsvBtn').addEventListener('click', () => downloadExport('/api/admin/export/telemetry?format=csv', 'whatsflow-telemetry.csv'));
+    document.getElementById('expTmJsonBtn').addEventListener('click', () => downloadExport('/api/admin/export/telemetry?format=json', 'whatsflow-telemetry.json'));
+
     document.getElementById('searchBox').addEventListener('input', renderTable);
+    document.getElementById('planFilter').addEventListener('change', renderTable);
     document.getElementById('refreshAllBtn').addEventListener('click', () => refreshAll().catch((e) => alert(e.message)));
-    document.getElementById('logoutBtn').addEventListener('click', logoutAdmin);
+    document.getElementById('logoutBtn').addEventListener('click', () => { sessionStorage.removeItem('wa_admin_secret'); location.reload(); });
 
     document.getElementById('licBody').addEventListener('click', async (ev) => {
       const btn = ev.target.closest('button[data-action]');
@@ -875,8 +1191,8 @@ const ADMIN_HTML = `<!doctype html>
         if (action === 'copy') {
           await navigator.clipboard?.writeText(key);
           showToast('Copied ' + key);
-        } else if (action === 'limits') {
-          openLimitsModal(key);
+        } else if (action === 'edit') {
+          openEditModal(key);
         } else if (action === 'extend') {
           await api('/api/admin/licenses/' + encodeURIComponent(key) + '/extend', 'POST', { days: 30 });
           showToast('Extended ' + key + ' by +30 days');
@@ -901,9 +1217,7 @@ const ADMIN_HTML = `<!doctype html>
     });
 
     if (getSecret()) {
-      refreshAll().then(() => {
-        document.getElementById('authModal').classList.add('hidden');
-      }).catch(() => {});
+      refreshAll().then(() => document.getElementById('authModal').classList.add('hidden')).catch(() => {});
     }
   </script>
 </body>
@@ -1227,7 +1541,142 @@ async function handleRequest(req, res) {
         return sendJson(res, 200, { success: true, deleted: key }, req);
       }
 
-      const match = pathname.match(/^\/api\/admin\/licenses\/([^/]+)\/(extend|revoke|reactivate|reset-hwid|limits)$/);
+      if (req.method === 'POST' && pathname === '/api/admin/licenses/bulk') {
+        const body = await readJsonBody(req);
+        const count = Math.min(50, Math.max(1, Math.floor(Number(body.count || 1) || 1)));
+        const plan = String(body.plan || 'pro-monthly').slice(0, 64);
+        const planDef = PLAN_DEFAULTS[plan] || PLAN_DEFAULTS['pro-monthly'];
+        const durationDays = Math.min(3650, Math.max(1, Math.floor(Number(body.durationDays || 30) || 30)));
+        const maxSeats = Math.min(100, Math.max(1, Math.floor(Number(body.maxSeats || 1) || 1)));
+        const baseName = String(body.customerName || 'Batch').slice(0, 100);
+        const now = new Date();
+        const expiresAt = new Date(now.getTime() + durationDays * 86_400_000).toISOString();
+        const entitlements = {
+          maxSessions: Math.max(1, Number(body.maxSessions || planDef.maxSessions)),
+          maxMessagesPerDay: Math.max(1, Number(body.maxMessagesPerDay || planDef.maxMessagesPerDay)),
+          allowAiAutoReply: body.allowAiAutoReply !== undefined ? Boolean(body.allowAiAutoReply) : planDef.allowAiAutoReply,
+          allowGroupSuite: body.allowGroupSuite !== undefined ? Boolean(body.allowGroupSuite) : planDef.allowGroupSuite,
+        };
+        const createdList = [];
+        for (let i = 0; i < count; i++) {
+          const key = generateLicenseKey();
+          const created = await store.create({
+            key,
+            customerName: count > 1 ? `${baseName} #${i + 1}` : baseName,
+            customerEmail: String(body.customerEmail || '').slice(0, 160),
+            plan,
+            status: 'active',
+            maxSeats,
+            entitlements,
+            hwids: [],
+            notes: String(body.notes || '').slice(0, 500),
+            createdAt: now.toISOString(),
+            updatedAt: now.toISOString(),
+            expiresAt,
+          });
+          createdList.push(created);
+        }
+        return sendJson(res, 201, { success: true, licenses: createdList }, req);
+      }
+
+      if (req.method === 'GET' && pathname === '/api/admin/export/licenses') {
+        const format = (reqUrl.searchParams.get('format') || 'csv').toLowerCase();
+        const list = (await store.list()).map((l) => ({
+          ...l,
+          entitlements: resolveEntitlements(l),
+          daysRemaining: computeDaysRemaining(l.expiresAt),
+        }));
+        if (format === 'json') {
+          res.writeHead(200, {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Content-Disposition': 'attachment; filename="whatsflow-licenses.json"',
+            'Cache-Control': 'no-store',
+            ...getCorsHeaders(req),
+          });
+          res.end(JSON.stringify({ exportedAt: new Date().toISOString(), count: list.length, licenses: list }, null, 2));
+          return;
+        }
+        const header = 'key,customerName,customerEmail,plan,status,daysRemaining,expiresAt,seatsUsed,maxSeats,maxSessions,maxMessagesPerDay,dailyUsed,totalUsed,aiAutoReply,groupSuite,notes,createdAt';
+        const rows = list.map((l) => [
+          csvCell(l.key),
+          csvCell(l.customerName),
+          csvCell(l.customerEmail),
+          csvCell(l.plan),
+          csvCell(l.status),
+          l.daysRemaining,
+          csvCell(l.expiresAt),
+          (l.hwids || []).length,
+          l.maxSeats || 1,
+          l.entitlements.maxSessions,
+          l.entitlements.maxMessagesPerDay,
+          Number(l.usage?.dailyUsed || 0),
+          Number(l.usage?.totalUsed || 0),
+          l.entitlements.allowAiAutoReply ? 'true' : 'false',
+          l.entitlements.allowGroupSuite ? 'true' : 'false',
+          csvCell(l.notes),
+          csvCell(l.createdAt),
+        ].join(','));
+        res.writeHead(200, {
+          'Content-Type': 'text/csv; charset=utf-8',
+          'Content-Disposition': 'attachment; filename="whatsflow-licenses.csv"',
+          'Cache-Control': 'no-store',
+          ...getCorsHeaders(req),
+        });
+        res.end([header, ...rows].join('\r\n'));
+        return;
+      }
+
+      if (req.method === 'GET' && pathname === '/api/admin/export/telemetry') {
+        const format = (reqUrl.searchParams.get('format') || 'csv').toLowerCase();
+        const [tm, allLicenses] = await Promise.all([store.getTelemetry(), store.list()]);
+        const licMap = new Map(allLicenses.map((l) => [l.key, l]));
+        const customers = Object.entries(tm.byLicense || {}).map(([licenseKey, bucket]) => {
+          const lic = licMap.get(licenseKey);
+          return {
+            licenseKey,
+            customerName: lic?.customerName || 'Unknown',
+            plan: lic?.plan || '-',
+            ...computeTelemetrySummary(bucket),
+          };
+        });
+        if (format === 'json') {
+          res.writeHead(200, {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Content-Disposition': 'attachment; filename="whatsflow-telemetry.json"',
+            'Cache-Control': 'no-store',
+            ...getCorsHeaders(req),
+          });
+          res.end(JSON.stringify({ exportedAt: new Date().toISOString(), global: computeTelemetrySummary(tm.global), customers }, null, 2));
+          return;
+        }
+        const header = 'licenseKey,customerName,plan,messagesSent,uniqueContacts,distinctCountries,avgVariations,avgStopAtMessage,peakStopHour,aiRepliesSent,aiFrictionRatePct,groupExtractions,numbersChecked,limitHits';
+        const rows = customers.map((c) => [
+          csvCell(c.licenseKey),
+          csvCell(c.customerName),
+          csvCell(c.plan),
+          c.messagesSent || 0,
+          c.uniqueContactsCount || 0,
+          c.distinctCountriesCount || 0,
+          c.avgVariationsPerCampaign || 0,
+          c.avgStopAtMessage || 0,
+          csvCell(c.peakStopHour || ''),
+          c.aiRepliesSent || 0,
+          c.aiFrictionRatePct || 0,
+          c.groupExtractionsCount || 0,
+          c.numbersCheckedTotal || 0,
+          (c.sessionLimitHits || 0) + (c.dailyLimitHits || 0),
+        ].join(','));
+        res.writeHead(200, {
+          'Content-Type': 'text/csv; charset=utf-8',
+          'Content-Disposition': 'attachment; filename="whatsflow-telemetry.csv"',
+          'Cache-Control': 'no-store',
+          ...getCorsHeaders(req),
+        });
+        res.end([header, ...rows].join('\r\n'));
+        return;
+      }
+
+      const match = pathname.match(/^\/api\/admin\/licenses\/([^/]+)\/(extend|revoke|reactivate|reset-hwid|limits|edit)$/);
       if (req.method === 'POST' && match) {
         const key = decodeURIComponent(match[1]).toUpperCase();
         const action = match[2];
@@ -1254,6 +1703,26 @@ async function handleRequest(req, res) {
         } else if (action === 'limits') {
           const curEnt = resolveEntitlements(existing);
           updated = await store.update(key, {
+            maxSeats: body.maxSeats !== undefined ? Math.max(1, Number(body.maxSeats)) : existing.maxSeats,
+            entitlements: {
+              maxSessions: body.maxSessions !== undefined ? Math.max(1, Number(body.maxSessions)) : curEnt.maxSessions,
+              maxMessagesPerDay: body.maxMessagesPerDay !== undefined ? Math.max(1, Number(body.maxMessagesPerDay)) : curEnt.maxMessagesPerDay,
+              allowAiAutoReply: body.allowAiAutoReply !== undefined ? Boolean(body.allowAiAutoReply) : curEnt.allowAiAutoReply,
+              allowGroupSuite: body.allowGroupSuite !== undefined ? Boolean(body.allowGroupSuite) : curEnt.allowGroupSuite,
+            },
+          });
+        } else if (action === 'edit') {
+          const curEnt = resolveEntitlements(existing);
+          const nextExpiresAt = body.expiresAt && !Number.isNaN(new Date(body.expiresAt).getTime())
+            ? new Date(body.expiresAt).toISOString()
+            : existing.expiresAt;
+          updated = await store.update(key, {
+            customerName: body.customerName !== undefined ? String(body.customerName).slice(0, 120) : existing.customerName,
+            customerEmail: body.customerEmail !== undefined ? String(body.customerEmail).slice(0, 160) : existing.customerEmail,
+            plan: body.plan !== undefined ? String(body.plan).slice(0, 64) : existing.plan,
+            status: body.status === 'active' || body.status === 'revoked' ? body.status : existing.status,
+            expiresAt: nextExpiresAt,
+            notes: body.notes !== undefined ? String(body.notes).slice(0, 500) : existing.notes,
             maxSeats: body.maxSeats !== undefined ? Math.max(1, Number(body.maxSeats)) : existing.maxSeats,
             entitlements: {
               maxSessions: body.maxSessions !== undefined ? Math.max(1, Number(body.maxSessions)) : curEnt.maxSessions,

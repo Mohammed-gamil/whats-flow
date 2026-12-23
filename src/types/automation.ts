@@ -40,8 +40,11 @@ export interface VariationStep {
   delayBeforeSeconds?: number; // Wait & simulate typing/recording before sending this step (default 3s)
 }
 
+export type VariationConditionOperator = 'is' | 'is_not';
+
 export interface VariationCondition {
   column: string; // CSV column name, e.g. "entity"
+  operator?: VariationConditionOperator; // Default 'is'
   value: string; // Match value, e.g. "teacher" (case/whitespace-insensitive)
 }
 
@@ -51,7 +54,9 @@ export interface MessageVariation {
   content: string;
   imageUrl?: string; // Optional image URL per variation (sent via OpenWA send-image)
   steps?: VariationStep[]; // Optional ordered follow-up messages (greeting -> offer -> image, etc.)
-  condition?: VariationCondition; // Optional rule: only use this variation when column === value
+  condition?: VariationCondition; // Legacy single rule (backward compat)
+  conditions?: VariationCondition[]; // Optional multi-condition rules
+  conditionMatch?: 'all' | 'any'; // 'all' = AND (default), 'any' = OR
 }
 
 export interface VariableValidationResult {

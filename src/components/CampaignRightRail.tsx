@@ -17,6 +17,11 @@ import {
   MessageVariation,
 } from '@/types/automation';
 import { detectTextDirection, resolvePreviewTextWithSpintax } from '@/lib/bidi';
+import {
+  formatVariationConditionsSummary,
+  getVariationConditions,
+  rowMatchesVariationConditions,
+} from '@/lib/template-engine';
 import { SPRING_PRIMARY } from '@/components/ui/MotionPrimitives';
 
 export interface VariationInsightItem {
@@ -68,17 +73,39 @@ export function CampaignRightRail({
     return () => clearInterval(id);
   }, [executionState.status, executionState.nextSendAt]);
 
-  const safeRowIndex = rows.length > 0 ? Math.min(previewRowIndex, rows.length - 1) : 0;
-  const previewRow = rows[safeRowIndex] || null;
+  const hasActiveRules = getVariationConditions(activeVariation).length > 0;
+  const matchingRowIndices = React.useMemo(() => {
+    if (!hasActiveRules) return rows.map((_, i) => i);
+    const matches: number[] = [];
+    rows.forEach((r, i) => {
+      if (rowMatchesVariationConditions(r, activeVariation)) {
+        matches.push(i);
+      }
+    });
+    return matches;
+  }, [rows, activeVariation, hasActiveRules]);
+
+  const noMatchingRows = hasActiveRules && rows.length > 0 && matchingRowIndices.length === 0;
+  const activeMatchPos = matchingRowIndices.indexOf(previewRowIndex);
+  const safeMatchPos =
+    matchingRowIndices.length > 0
+      ? activeMatchPos >= 0
+        ? activeMatchPos
+        : Math.min(previewRowIndex, matchingRowIndices.length - 1)
+      : 0;
+  const safeRowIndex =
+    matchingRowIndices.length > 0 ? matchingRowIndices[safeMatchPos] : 0;
+  const previewRow = noMatchingRows ? null : rows[safeRowIndex] || null;
   const previewPhone = previewRow ? String(previewRow[recipientColumn] || '').trim() : '';
-  const previewName =
-    previewRow?.name ||
-    previewRow?.Name ||
-    previewRow?.['Agency Name'] ||
-    previewRow?.company ||
-    previewRow?.Company ||
-    previewPhone ||
-    'Sample Contact';
+  const previewName = noMatchingRows
+    ? 'No matching contact'
+    : previewRow?.name ||
+      previewRow?.Name ||
+      previewRow?.['Agency Name'] ||
+      previewRow?.company ||
+      previewRow?.Company ||
+      previewPhone ||
+      'Sample Contact';
 
   const resolvedMessage =
     resolvePreviewTextWithSpintax(activeVariation?.content || '', previewRow, spinSeed) ||
@@ -177,26 +204,32 @@ export function CampaignRightRail({
             </div>
 
             <div className="flex items-center gap-1 shrink-0">
-              {rows.length > 1 && (
+              {matchingRowIndices.length > 1 && (
                 <>
                   <button
                     type="button"
-                    onClick={() =>
-                      onChangePreviewRowIndex((safeRowIndex - 1 + rows.length) % rows.length)
-                    }
+                    onClick={() => {
+                      const prevPos =
+                        (safeMatchPos - 1 + matchingRowIndices.length) %
+                        matchingRowIndices.length;
+                      onChangePreviewRowIndex(matchingRowIndices[prevPos]);
+                    }}
                     className="p-1 rounded-full hover:bg-[var(--wa-hover)] text-[var(--wa-ink-muted)] cursor-pointer"
-                    title="Previous contact"
+                    title={hasActiveRules ? 'Previous matching contact' : 'Previous contact'}
                   >
                     <ChevronLeft className="w-3.5 h-3.5" />
                   </button>
                   <span className="text-[10px] font-mono text-[var(--wa-ink-muted)] tabular-nums">
-                    {safeRowIndex + 1}/{rows.length}
+                    {safeMatchPos + 1}/{matchingRowIndices.length}
                   </span>
                   <button
                     type="button"
-                    onClick={() => onChangePreviewRowIndex((safeRowIndex + 1) % rows.length)}
+                    onClick={() => {
+                      const nextPos = (safeMatchPos + 1) % matchingRowIndices.length;
+                      onChangePreviewRowIndex(matchingRowIndices[nextPos]);
+                    }}
                     className="p-1 rounded-full hover:bg-[var(--wa-hover)] text-[var(--wa-ink-muted)] cursor-pointer"
-                    title="Next contact"
+                    title={hasActiveRules ? 'Next matching contact' : 'Next contact'}
                   >
                     <ChevronRight className="w-3.5 h-3.5" />
                   </button>
@@ -212,6 +245,28 @@ export function CampaignRightRail({
               </button>
             </div>
           </div>
+
+          {/* Rule Filter Status Bar */}
+          {hasActiveRules && (
+            <div
+              className={`px-3.5 py-1.5 text-[10px] font-mono border-b border-[var(--wa-border)] flex items-center justify-between gap-2 ${
+                noMatchingRows
+                  ? 'wa-alert-warn'
+                  : 'bg-[#1D63FF]/8 text-[#1D63FF]'
+              }`}
+            >
+              <span className="truncate" title={formatVariationConditionsSummary(activeVariation)}>
+                {noMatchingRows
+                  ? `No contact matches: ${formatVariationConditionsSummary(activeVariation)}`
+                  : `Rule: ${formatVariationConditionsSummary(activeVariation)}`}
+              </span>
+              {rows.length > 0 && (
+                <span className="tabular-nums shrink-0 font-semibold">
+                  {matchingRowIndices.length}/{rows.length}
+                </span>
+              )}
+            </div>
+          )}
 
           {/* Chat Message Bubble Area */}
           <div className="p-4 min-h-[205px] flex flex-col justify-end gap-2">

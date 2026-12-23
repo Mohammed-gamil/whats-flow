@@ -23,10 +23,23 @@ import {
   Mic,
   FileText,
 } from 'lucide-react';
-import { MessageVariation, VariationStep, VariationStepType, CsvParseResult, CsvRow } from '@/types/automation';
+import {
+  MessageVariation,
+  VariationCondition,
+  VariationConditionOperator,
+  VariationStep,
+  VariationStepType,
+  CsvParseResult,
+  CsvRow,
+} from '@/types/automation';
 import {
   validateVariablesAgainstHeaders,
   renderMessageTemplate,
+  getVariationConditions,
+  getEditableVariationConditions,
+  formatVariationConditionsSummary,
+  getUniqueColumnValues,
+  rowMatchesVariationConditions,
 } from '@/lib/template-engine';
 import { detectTextDirection } from '@/lib/bidi';
 
@@ -351,7 +364,50 @@ export function MessageBuilderSection({
     }
   }, [insertedVariableSignal]);
 
-  const currentPreviewRow: CsvRow | null = rows[previewRowIndex] || rows[0] || null;
+  const currentConditions = getEditableVariationConditions(currentVariation);
+  const activeConditions = getVariationConditions(currentVariation);
+  const conditionMatchMode = currentVariation?.conditionMatch === 'any' ? 'any' : 'all';
+
+  const updateCurrentConditions = (
+    nextConditions: VariationCondition[],
+    nextMatch?: 'all' | 'any'
+  ) => {
+    const updated = [...variations];
+    const target = updated[activeVariationIndex];
+    if (!target) return;
+    updated[activeVariationIndex] = {
+      ...target,
+      condition: undefined, // Migrate legacy singular field to conditions[]
+      conditions: nextConditions.length > 0 ? nextConditions : undefined,
+      conditionMatch: nextMatch ?? (target.conditionMatch === 'any' ? 'any' : 'all'),
+    };
+    onUpdateVariations(updated);
+  };
+
+  const handleToggleRuleEditor = () => {
+    if (!showRuleEditor && currentConditions.length === 0) {
+      updateCurrentConditions([
+        {
+          column: csvHeaders[0] || '',
+          operator: 'is',
+          value: '',
+        },
+      ]);
+      setShowRuleEditor(true);
+      return;
+    }
+    setShowRuleEditor((v) => !v);
+  };
+
+  const matchingRowsForInline = React.useMemo(() => {
+    if (activeConditions.length === 0) return rows;
+    return rows.filter((r) => rowMatchesVariationConditions(r, currentVariation));
+  }, [rows, currentVariation, activeConditions.length]);
+
+  const currentPreviewRow: CsvRow | null =
+    matchingRowsForInline.length > 0
+      ? matchingRowsForInline[Math.min(previewRowIndex, matchingRowsForInline.length - 1)]
+      : null;
   const renderedPreviewText = currentPreviewRow
     ? renderPreviewWithSpintax(currentVariation?.content || '', currentPreviewRow, spinSeed)
     : resolveSpintaxWithSeed(currentVariation?.content || '', spinSeed) ||
@@ -438,10 +494,10 @@ export function MessageBuilderSection({
             >
               <Layers className="w-3.5 h-3.5" />
               <span>{varObj.title}</span>
-              {varObj.condition?.column && varObj.condition?.value && (
+              {getVariationConditions(varObj).length > 0 && (
                 <span
                   className="w-1.5 h-1.5 rounded-full bg-[#1D63FF] shrink-0"
-                  title={`Only when ${varObj.condition.column} = ${varObj.condition.value}`}
+                  title={`Only when ${formatVariationConditionsSummary(varObj)}`}
                 />
               )}
               {variations.length > 1 && (
@@ -509,102 +565,215 @@ export function MessageBuilderSection({
               </span>
               <button
                 type="button"
-                onClick={() => setShowRuleEditor((v) => !v)}
+                onClick={handleToggleRuleEditor}
                 className={`px-2 py-0.5 rounded-full text-[10px] font-mono border cursor-pointer transition-colors whitespace-nowrap ${
-                  currentVariation?.condition?.column && currentVariation?.condition?.value
+                  activeConditions.length > 0
                     ? 'bg-[#1D63FF]/10 text-[#1D63FF] border-[#1D63FF]/40 font-semibold'
                     : 'bg-[var(--wa-panel-alt)] text-[var(--wa-ink-muted)] border-[var(--wa-border-strong)] hover:text-[var(--wa-ink)]'
                 }`}
-                title="Optional: only send this variation when a CSV column equals a value"
+                title="Optional: only send this variation when column rule(s) match"
               >
-                {currentVariation?.condition?.column && currentVariation?.condition?.value
-                  ? `If ${currentVariation.condition.column}=${currentVariation.condition.value}`
+                {activeConditions.length === 1
+                  ? `If ${formatVariationConditionsSummary(currentVariation)}`
+                  : activeConditions.length > 1
+                  ? `${activeConditions.length} rules (${conditionMatchMode.toUpperCase()})`
                   : '+ Rule'}
               </button>
             </div>
           </div>
 
-          {(showRuleEditor ||
-            (currentVariation?.condition?.column && currentVariation?.condition?.value)) && (
-            <div className="flex items-center gap-2 flex-wrap px-3 py-2 rounded-xl bg-[var(--wa-panel-alt)] border border-[var(--wa-border)] text-[11px] text-[var(--wa-ink-muted)]">
-              <span className="font-medium text-[var(--wa-ink)] whitespace-nowrap">Only send if</span>
-              {csvHeaders.length > 0 ? (
-                <select
-                  value={currentVariation?.condition?.column || ''}
-                  onChange={(e) => {
-                    const updated = [...variations];
-                    updated[activeVariationIndex] = {
-                      ...updated[activeVariationIndex],
-                      condition: {
-                        column: e.target.value,
-                        value: currentVariation?.condition?.value || '',
-                      },
-                    };
-                    onUpdateVariations(updated);
-                  }}
-                  className="bg-[var(--wa-input-bg)] border border-[var(--wa-border-strong)] rounded-lg px-2 py-1 text-[11px] text-[var(--wa-ink)] font-mono"
+          {(showRuleEditor || activeConditions.length > 0) && (
+            <div className="px-3 py-2.5 rounded-xl bg-[var(--wa-panel-alt)] border border-[var(--wa-border)] text-[11px] text-[var(--wa-ink-muted)] space-y-2">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="font-medium text-[var(--wa-ink)] whitespace-nowrap">
+                    Only send if
+                  </span>
+                  {currentConditions.length > 1 && (
+                    <div className="inline-flex items-center rounded-full bg-[var(--wa-input-bg)] border border-[var(--wa-border-strong)] p-0.5 text-[10px] font-mono">
+                      {(['all', 'any'] as const).map((mode) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          onClick={() => updateCurrentConditions(currentConditions, mode)}
+                          className={`px-2 py-0.5 rounded-full uppercase cursor-pointer transition-colors ${
+                            conditionMatchMode === mode
+                              ? 'bg-[#1D63FF] text-white font-semibold'
+                              : 'text-[var(--wa-ink-muted)] hover:text-[var(--wa-ink)]'
+                          }`}
+                        >
+                          {mode === 'all' ? 'ALL (AND)' : 'ANY (OR)'}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {activeConditions.length > 0 && rows.length > 0 && (
+                  <span
+                    className={`text-[10px] font-mono tabular-nums px-2 py-0.5 rounded-full border ${
+                      matchingRowsForInline.length > 0
+                        ? 'bg-[#1D63FF]/10 text-[#1D63FF] border-[#1D63FF]/30'
+                        : 'wa-alert-warn'
+                    }`}
+                  >
+                    {matchingRowsForInline.length} / {rows.length} match
+                  </span>
+                )}
+              </div>
+
+              <div className="space-y-1.5">
+                {(currentConditions.length > 0
+                  ? currentConditions
+                  : [{ column: csvHeaders[0] || '', operator: 'is' as VariationConditionOperator, value: '' }]
+                ).map((cond, condIdx) => {
+                  const uniqueValues = getUniqueColumnValues(rows, cond.column || '');
+                  const op: VariationConditionOperator =
+                    cond.operator === 'is_not' ? 'is_not' : 'is';
+                  const hasSavedValueNotInList =
+                    Boolean(cond.value?.trim()) &&
+                    uniqueValues.length > 0 &&
+                    !uniqueValues.some(
+                      (v) => v.trim().toLowerCase() === cond.value.trim().toLowerCase()
+                    );
+
+                  const updateRow = (patch: Partial<VariationCondition>) => {
+                    const base =
+                      currentConditions.length > 0
+                        ? [...currentConditions]
+                        : [{ column: csvHeaders[0] || '', operator: 'is' as VariationConditionOperator, value: '' }];
+                    base[condIdx] = { ...base[condIdx], ...patch };
+                    updateCurrentConditions(base);
+                  };
+
+                  return (
+                    <div key={condIdx} className="flex items-center gap-1.5 flex-wrap">
+                      {condIdx > 0 && (
+                        <span className="text-[10px] font-mono uppercase text-[var(--wa-ink-muted)] w-8 shrink-0">
+                          {conditionMatchMode === 'any' ? 'OR' : 'AND'}
+                        </span>
+                      )}
+
+                      {csvHeaders.length > 0 ? (
+                        <select
+                          value={cond.column || ''}
+                          onChange={(e) => {
+                            const nextCol = e.target.value;
+                            const nextVals = getUniqueColumnValues(rows, nextCol);
+                            const keepValue =
+                              cond.value &&
+                              nextVals.some(
+                                (v) => v.trim().toLowerCase() === cond.value.trim().toLowerCase()
+                              );
+                            updateRow({ column: nextCol, value: keepValue ? cond.value : '' });
+                          }}
+                          className="bg-[var(--wa-input-bg)] border border-[var(--wa-border-strong)] rounded-lg px-2 py-1 text-[11px] text-[var(--wa-ink)] font-mono max-w-[160px]"
+                        >
+                          <option value="">Column…</option>
+                          {csvHeaders.map((h) => (
+                            <option key={h} value={h}>
+                              {h}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <input
+                          type="text"
+                          value={cond.column || ''}
+                          onChange={(e) => updateRow({ column: e.target.value })}
+                          placeholder="column (e.g. entity)"
+                          className="w-32 bg-[var(--wa-input-bg)] border border-[var(--wa-border-strong)] rounded-lg px-2 py-1 text-[11px] text-[var(--wa-ink)] font-mono"
+                        />
+                      )}
+
+                      <select
+                        value={op}
+                        onChange={(e) =>
+                          updateRow({ operator: e.target.value as VariationConditionOperator })
+                        }
+                        className="bg-[var(--wa-input-bg)] border border-[var(--wa-border-strong)] rounded-lg px-2 py-1 text-[11px] text-[var(--wa-ink)] font-medium"
+                      >
+                        <option value="is">is</option>
+                        <option value="is_not">is not</option>
+                      </select>
+
+                      {uniqueValues.length > 0 ? (
+                        <select
+                          dir="auto"
+                          value={cond.value || ''}
+                          onChange={(e) => updateRow({ value: e.target.value })}
+                          className="flex-1 min-w-[120px] bg-[var(--wa-input-bg)] border border-[var(--wa-border-strong)] rounded-lg px-2 py-1 text-[11px] text-[var(--wa-ink)]"
+                        >
+                          <option value="">Select value…</option>
+                          {hasSavedValueNotInList && (
+                            <option value={cond.value}>{cond.value}</option>
+                          )}
+                          {uniqueValues.map((val) => (
+                            <option key={val} value={val}>
+                              {val}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <input
+                          type="text"
+                          dir="auto"
+                          value={cond.value || ''}
+                          onChange={(e) => updateRow({ value: e.target.value })}
+                          placeholder={
+                            cond.column
+                              ? 'value (load sheet for dropdown)'
+                              : 'value (e.g. teacher)'
+                          }
+                          className="flex-1 min-w-[120px] bg-[var(--wa-input-bg)] border border-[var(--wa-border-strong)] rounded-lg px-2 py-1 text-[11px] text-[var(--wa-ink)]"
+                        />
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = currentConditions.filter((_, i) => i !== condIdx);
+                          updateCurrentConditions(next);
+                          if (next.length === 0) setShowRuleEditor(false);
+                        }}
+                        className="p-1 rounded-full hover:bg-[var(--wa-hover)] text-[var(--wa-ink-muted)] hover:text-[var(--wa-ink)] cursor-pointer shrink-0"
+                        title="Remove condition"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="flex items-center justify-between gap-2 pt-0.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateCurrentConditions([
+                      ...currentConditions,
+                      { column: csvHeaders[0] || '', operator: 'is', value: '' },
+                    ])
+                  }
+                  className="inline-flex items-center gap-1 text-[10px] font-mono font-medium text-[#1D63FF] hover:underline cursor-pointer"
                 >
-                  <option value="">Column…</option>
-                  {csvHeaders.map((h) => (
-                    <option key={h} value={h}>
-                      {h}
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <input
-                  type="text"
-                  value={currentVariation?.condition?.column || ''}
-                  onChange={(e) => {
-                    const updated = [...variations];
-                    updated[activeVariationIndex] = {
-                      ...updated[activeVariationIndex],
-                      condition: {
-                        column: e.target.value,
-                        value: currentVariation?.condition?.value || '',
-                      },
-                    };
-                    onUpdateVariations(updated);
-                  }}
-                  placeholder="column (e.g. entity)"
-                  className="w-32 bg-[var(--wa-input-bg)] border border-[var(--wa-border-strong)] rounded-lg px-2 py-1 text-[11px] text-[var(--wa-ink)] font-mono"
-                />
-              )}
-              <span className="whitespace-nowrap">is</span>
-              <input
-                type="text"
-                dir="auto"
-                value={currentVariation?.condition?.value || ''}
-                onChange={(e) => {
-                  const updated = [...variations];
-                  updated[activeVariationIndex] = {
-                    ...updated[activeVariationIndex],
-                    condition: {
-                      column: currentVariation?.condition?.column || csvHeaders[0] || '',
-                      value: e.target.value,
-                    },
-                  };
-                  onUpdateVariations(updated);
-                }}
-                placeholder="value (e.g. teacher)"
-                className="flex-1 min-w-[110px] bg-[var(--wa-input-bg)] border border-[var(--wa-border-strong)] rounded-lg px-2 py-1 text-[11px] text-[var(--wa-ink)]"
-              />
-              <button
-                type="button"
-                onClick={() => {
-                  const updated = [...variations];
-                  updated[activeVariationIndex] = {
-                    ...updated[activeVariationIndex],
-                    condition: undefined,
-                  };
-                  onUpdateVariations(updated);
-                  setShowRuleEditor(false);
-                }}
-                className="p-1 rounded-full hover:bg-[var(--wa-hover)] text-[var(--wa-ink-muted)] hover:text-[var(--wa-ink)] cursor-pointer"
-                title="Remove condition rule"
-              >
-                <X className="w-3 h-3" />
-              </button>
+                  <Plus className="w-3 h-3" />
+                  <span>Add condition</span>
+                </button>
+
+                {currentConditions.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      updateCurrentConditions([]);
+                      setShowRuleEditor(false);
+                    }}
+                    className="text-[10px] font-mono text-[var(--wa-ink-muted)] hover:text-[var(--wa-ink)] cursor-pointer"
+                  >
+                    Clear all
+                  </button>
+                )}
+              </div>
             </div>
           )}
 

@@ -3,6 +3,7 @@ import {
   MessageVariation,
   RecipientQueueItem,
   VariableValidationResult,
+  VariationCondition,
 } from '@/types/automation';
 import { formatWhatsAppPhone } from './phone-formatter';
 
@@ -200,6 +201,98 @@ export function renderMessageTemplate(
 }
 
 /**
+ * Returns the active (fully populated) conditions for a variation.
+ * Supports both the new `conditions[]` array and the legacy single `condition`.
+ */
+export function getVariationConditions(variation?: MessageVariation | null): VariationCondition[] {
+  if (!variation) return [];
+  if (Array.isArray(variation.conditions) && variation.conditions.length > 0) {
+    return variation.conditions.filter((c) => c && c.column?.trim() && c.value?.trim());
+  }
+  if (variation.condition && variation.condition.column?.trim() && variation.condition.value?.trim()) {
+    return [variation.condition];
+  }
+  return [];
+}
+
+/**
+ * Returns all raw condition rows (including partially filled ones) for editing UI.
+ */
+export function getEditableVariationConditions(variation?: MessageVariation | null): VariationCondition[] {
+  if (!variation) return [];
+  if (Array.isArray(variation.conditions)) {
+    return variation.conditions;
+  }
+  if (variation.condition) {
+    return [variation.condition];
+  }
+  return [];
+}
+
+/**
+ * Checks whether a single CSV row satisfies all (or any) active conditions of a variation.
+ * Returns true when the variation has no active conditions.
+ */
+export function rowMatchesVariationConditions(
+  row: CsvRow,
+  variation?: MessageVariation | null
+): boolean {
+  const active = getVariationConditions(variation);
+  if (active.length === 0) return true;
+
+  const rowKeys = Object.keys(row).filter((k) => !k.startsWith('__'));
+  const evalOne = (cond: VariationCondition): boolean => {
+    const col = cond.column.trim();
+    const expected = cond.value.trim();
+    const op = cond.operator === 'is_not' ? 'is_not' : 'is';
+    const targetColNorm = normalizeKey(col);
+    const actualKey =
+      row[col] !== undefined ? col : rowKeys.find((k) => normalizeKey(k) === targetColNorm);
+    const actualValue = actualKey ? String(row[actualKey] ?? '') : '';
+    const equals = normalizeKey(actualValue) === normalizeKey(expected);
+    return op === 'is_not' ? !equals : equals;
+  };
+
+  return variation?.conditionMatch === 'any' ? active.some(evalOne) : active.every(evalOne);
+}
+
+/**
+ * Formats a concise human-readable summary of a variation's active conditions.
+ */
+export function formatVariationConditionsSummary(variation?: MessageVariation | null): string {
+  const active = getVariationConditions(variation);
+  if (active.length === 0) return '';
+  const joiner = variation?.conditionMatch === 'any' ? ' OR ' : ' AND ';
+  return active
+    .map((c) => `${c.column.trim()} ${c.operator === 'is_not' ? 'is not' : 'is'} ${c.value.trim()}`)
+    .join(joiner);
+}
+
+/**
+ * Collects unique, trimmed, non-empty values for a column across loaded CSV rows.
+ */
+export function getUniqueColumnValues(rows: CsvRow[], column: string): string[] {
+  const col = column.trim();
+  if (!col || !rows || rows.length === 0) return [];
+  const targetColNorm = normalizeKey(col);
+  const seen = new Map<string, string>();
+  for (const row of rows) {
+    const actualKey =
+      row[col] !== undefined
+        ? col
+        : Object.keys(row).find((k) => !k.startsWith('__') && normalizeKey(k) === targetColNorm);
+    if (!actualKey) continue;
+    const raw = String(row[actualKey] ?? '').trim();
+    if (!raw) continue;
+    const norm = normalizeKey(raw);
+    if (!seen.has(norm)) {
+      seen.set(norm, raw);
+    }
+  }
+  return Array.from(seen.values()).sort((a, b) => a.localeCompare(b));
+}
+
+/**
  * Builds the recipient queue by assigning exactly ONE randomly selected variation to each recipient.
  * Formats phone numbers automatically with +20 Egypt / international prefix.
  */
@@ -229,23 +322,14 @@ export function buildRecipientQueue(
   if (validVariations.length === 0) return [];
 
   const unconditionalVariations = validVariations.filter(
-    (v) => !v.condition || !v.condition.column?.trim() || !v.condition.value?.trim()
+    (v) => getVariationConditions(v).length === 0
   );
 
   return rows.map((row, index) => {
-    const rowKeys = Object.keys(row).filter((k) => !k.startsWith('__'));
-
-    // Match optional per-variation rule (e.g. if column "entity" === "teacher")
-    const matchingConditional = validVariations.filter((v) => {
-      const col = v.condition?.column?.trim();
-      const expected = v.condition?.value?.trim();
-      if (!col || !expected) return false;
-      const targetColNorm = normalizeKey(col);
-      const actualKey =
-        row[col] !== undefined ? col : rowKeys.find((k) => normalizeKey(k) === targetColNorm);
-      if (!actualKey) return false;
-      return normalizeKey(String(row[actualKey] ?? '')) === normalizeKey(expected);
-    });
+    // Match optional per-variation rule(s) (e.g. if entity is teacher AND city is not Cairo)
+    const matchingConditional = validVariations.filter(
+      (v) => getVariationConditions(v).length > 0 && rowMatchesVariationConditions(row, v)
+    );
 
     const pool =
       matchingConditional.length > 0

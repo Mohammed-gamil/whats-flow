@@ -79,15 +79,15 @@ export const DEFAULT_SAVED_TEMPLATES: SavedTemplate[] = [
  */
 export async function fetchServerTemplates(): Promise<SavedTemplate[]> {
   try {
-    const res = await fetch('/api/whatsapp/templates');
+    const res = await fetch('/api/whatsapp/templates', { cache: 'no-store' });
     const data = await res.json();
-    if (data.success && Array.isArray(data.templates) && data.templates.length > 0) {
+    if (data.success && Array.isArray(data.templates)) {
       if (typeof window !== 'undefined') {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(data.templates));
       }
       return data.templates;
     }
-  } catch (e) {
+  } catch {
     // Fallback to localStorage
   }
   return getSavedTemplates();
@@ -108,8 +108,8 @@ export function getSavedTemplates(): SavedTemplate[] {
       return DEFAULT_SAVED_TEMPLATES;
     }
     const parsed: SavedTemplate[] = JSON.parse(raw);
-    return Array.isArray(parsed) && parsed.length > 0 ? parsed : DEFAULT_SAVED_TEMPLATES;
-  } catch (err) {
+    return Array.isArray(parsed) ? parsed : DEFAULT_SAVED_TEMPLATES;
+  } catch {
     return DEFAULT_SAVED_TEMPLATES;
   }
 }
@@ -196,6 +196,59 @@ export function deleteTemplate(id: string): SavedTemplate[] {
   }
 
   return filtered;
+}
+
+/**
+ * Awaits the server write so the UI refreshes only after durable persistence to userData.
+ */
+export async function saveTemplateAsync(
+  name: string,
+  variations: MessageVariation[],
+  description?: string,
+  existingId?: string
+): Promise<SavedTemplate[]> {
+  const saved = saveTemplate(name, variations, description, existingId);
+  try {
+    const res = await fetch('/api/whatsapp/templates', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'save', template: saved }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (data.success && Array.isArray(data.templates)) {
+      if (typeof window !== 'undefined') {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(data.templates));
+      }
+      return data.templates;
+    }
+  } catch {
+    // Fallback to localStorage copy
+  }
+  return getSavedTemplates();
+}
+
+/**
+ * Awaits the server delete so deleted templates never reappear on next refresh.
+ */
+export async function deleteTemplateAsync(id: string): Promise<SavedTemplate[]> {
+  const local = deleteTemplate(id);
+  try {
+    const res = await fetch('/api/whatsapp/templates', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'delete', id }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (data.success && Array.isArray(data.templates)) {
+      if (typeof window !== 'undefined') {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(data.templates));
+      }
+      return data.templates;
+    }
+  } catch {
+    // Fallback to localStorage copy
+  }
+  return local;
 }
 
 export interface TemplateCompatibility {

@@ -8,13 +8,13 @@ import {
   Save,
   Check,
   ArrowRight,
+  Plus,
 } from 'lucide-react';
 import { SavedTemplate, MessageVariation } from '@/types/automation';
 import {
-  getSavedTemplates,
   fetchServerTemplates,
-  saveTemplate,
-  deleteTemplate,
+  saveTemplateAsync,
+  deleteTemplateAsync,
   findCompatibleTemplates,
   TemplateCompatibility,
 } from '@/lib/template-store';
@@ -22,12 +22,14 @@ import {
 interface SavedTemplatesSectionProps {
   csvHeaders: string[];
   onApplyTemplate: (template: SavedTemplate) => void;
+  onStartNewTemplate?: () => void;
   currentVariations: MessageVariation[];
 }
 
 export function SavedTemplatesSection({
   csvHeaders,
   onApplyTemplate,
+  onStartNewTemplate,
   currentVariations,
 }: SavedTemplatesSectionProps) {
   const [templates, setTemplates] = useState<SavedTemplate[]>([]);
@@ -48,20 +50,22 @@ export function SavedTemplatesSection({
     loadTemplates();
   }, [csvHeaders]);
 
-  const handleSaveCurrentBuilder = () => {
+  const handleSaveCurrentBuilder = async () => {
     if (!newTemplateName.trim()) return;
-    saveTemplate(newTemplateName.trim(), currentVariations, newTemplateDesc.trim());
+    const nextList = await saveTemplateAsync(newTemplateName.trim(), currentVariations, newTemplateDesc.trim());
+    setTemplates(nextList);
+    setCompatibilities(findCompatibleTemplates(csvHeaders, nextList));
     setNewTemplateName('');
     setNewTemplateDesc('');
     setIsSaveModalOpen(false);
-    loadTemplates();
   };
 
-  const handleDeleteTemplate = (id: string, e: React.MouseEvent) => {
+  const handleDeleteTemplate = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
     if (confirm('Are you sure you want to delete this template?')) {
-      deleteTemplate(id);
-      loadTemplates();
+      const nextList = await deleteTemplateAsync(id);
+      setTemplates(nextList);
+      setCompatibilities(findCompatibleTemplates(csvHeaders, nextList));
     }
   };
 
@@ -102,14 +106,28 @@ export function SavedTemplatesSection({
           </div>
         </div>
 
-        <button
-          onClick={() => setIsSaveModalOpen(true)}
-          disabled={currentVariations.every((v) => !v.content.trim())}
-          className="px-4 py-2 text-xs wa-pill-secondary disabled:opacity-40 flex items-center gap-2 cursor-pointer"
-        >
-          <Save className="w-3.5 h-3.5 text-[#008069]" />
-          <span>Save current as template</span>
-        </button>
+        <div className="flex items-center gap-2 flex-wrap">
+          {onStartNewTemplate && (
+            <button
+              type="button"
+              onClick={onStartNewTemplate}
+              className="px-4 py-2 text-xs wa-pill-primary flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              title="Clear composer and start a fresh blank template"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>New template</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setIsSaveModalOpen(true)}
+            disabled={currentVariations.every((v) => !v.content.trim())}
+            className="px-4 py-2 text-xs wa-pill-secondary disabled:opacity-40 flex items-center gap-2 cursor-pointer whitespace-nowrap"
+          >
+            <Save className="w-3.5 h-3.5 text-[#008069]" />
+            <span>Save current as template</span>
+          </button>
+        </div>
       </div>
 
       {/* Compatible Templates List */}
@@ -256,22 +274,24 @@ export function SavedTemplatesSection({
                   onChange={(e) => setNewTemplateDesc(e.target.value)}
                   placeholder="e.g., Requires name, result, and course columns"
                   rows={3}
-                  className="w-full bg-[#0b141a] border border-white/10 rounded-xl p-2.5 text-xs text-white focus:outline-none focus:border-[#00a884]"
+                  className="w-full bg-[var(--wa-input-bg)] border border-[var(--wa-border-strong)] rounded-xl p-2.5 text-xs text-[var(--wa-ink)] placeholder:text-[var(--wa-ink-muted)] focus:outline-none focus:border-[var(--quart-accent)]"
                 />
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-white/10">
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-[var(--wa-border)]">
               <button
+                type="button"
                 onClick={() => setIsSaveModalOpen(false)}
-                className="px-4 py-2 text-xs font-medium text-white/50 hover:text-white"
+                className="px-4 py-2 text-xs font-medium text-[var(--wa-ink-muted)] hover:text-[var(--wa-ink)] cursor-pointer"
               >
                 Cancel
               </button>
               <button
+                type="button"
                 onClick={handleSaveCurrentBuilder}
                 disabled={!newTemplateName.trim()}
-                className="px-4 py-2 text-xs font-semibold rounded-xl bg-brand-gradient hover:opacity-90 text-white font-bold disabled:opacity-50 transition-all shadow-md"
+                className="px-5 py-2 text-xs font-semibold rounded-full bg-[var(--quart-cta-bg)] text-[var(--quart-cta-ink)] disabled:opacity-40 transition-all cursor-pointer"
               >
                 Save Template
               </button>

@@ -334,6 +334,20 @@ export function CsvAutomationAgent({
 
   const handleApplyTemplate = (template: SavedTemplate) => {
     setVariations(template.variations);
+    setActiveVariationIndex(0);
+  };
+
+  const handleStartNewTemplate = () => {
+    setVariations([
+      {
+        id: `var_${Date.now()}`,
+        title: 'Variation 1',
+        content: '',
+      },
+    ]);
+    setActiveVariationIndex(0);
+    setShowTemplatesPanel(false);
+    document.getElementById('step-message-builder')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
   const handleVerifyNumbers = async () => {
@@ -694,6 +708,7 @@ export function CsvAutomationAgent({
                 <SavedTemplatesSection
                   csvHeaders={parseResult?.headers || []}
                   onApplyTemplate={handleApplyTemplate}
+                  onStartNewTemplate={handleStartNewTemplate}
                   currentVariations={variations}
                 />
               </div>

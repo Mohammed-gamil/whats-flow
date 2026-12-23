@@ -228,10 +228,35 @@ export function buildRecipientQueue(
   );
   if (validVariations.length === 0) return [];
 
+  const unconditionalVariations = validVariations.filter(
+    (v) => !v.condition || !v.condition.column?.trim() || !v.condition.value?.trim()
+  );
+
   return rows.map((row, index) => {
-    // Select variation
-    const randomIndex = Math.floor(Math.random() * validVariations.length);
-    const assignedVariation = validVariations[randomIndex];
+    const rowKeys = Object.keys(row).filter((k) => !k.startsWith('__'));
+
+    // Match optional per-variation rule (e.g. if column "entity" === "teacher")
+    const matchingConditional = validVariations.filter((v) => {
+      const col = v.condition?.column?.trim();
+      const expected = v.condition?.value?.trim();
+      if (!col || !expected) return false;
+      const targetColNorm = normalizeKey(col);
+      const actualKey =
+        row[col] !== undefined ? col : rowKeys.find((k) => normalizeKey(k) === targetColNorm);
+      if (!actualKey) return false;
+      return normalizeKey(String(row[actualKey] ?? '')) === normalizeKey(expected);
+    });
+
+    const pool =
+      matchingConditional.length > 0
+        ? matchingConditional
+        : unconditionalVariations.length > 0
+        ? unconditionalVariations
+        : validVariations;
+
+    // Select variation from matching pool
+    const randomIndex = Math.floor(Math.random() * pool.length);
+    const assignedVariation = pool[randomIndex];
 
     // Determine raw contact string
     const rawContact = String(row[recipientColumn] || row.__id || `Recipient #${index + 1}`);

@@ -40,12 +40,18 @@ export interface VariationStep {
   delayBeforeSeconds?: number; // Wait & simulate typing/recording before sending this step (default 3s)
 }
 
+export interface VariationCondition {
+  column: string; // CSV column name, e.g. "entity"
+  value: string; // Match value, e.g. "teacher" (case/whitespace-insensitive)
+}
+
 export interface MessageVariation {
   id: string;
   title: string;
   content: string;
   imageUrl?: string; // Optional image URL per variation (sent via OpenWA send-image)
   steps?: VariationStep[]; // Optional ordered follow-up messages (greeting -> offer -> image, etc.)
+  condition?: VariationCondition; // Optional rule: only use this variation when column === value
 }
 
 export interface VariableValidationResult {

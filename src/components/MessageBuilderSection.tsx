@@ -101,6 +101,7 @@ export function MessageBuilderSection({
   const [spinSeed, setSpinSeed] = useState(0);
   const [selectedText, setSelectedText] = useState('');
   const [stepSelectedText, setStepSelectedText] = useState<Record<string, string>>({});
+  const [showRuleEditor, setShowRuleEditor] = useState(false);
   const [dirMode, setDirMode] = useState<'auto' | 'rtl' | 'ltr'>('auto');
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const stepTextareaRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
@@ -437,6 +438,12 @@ export function MessageBuilderSection({
             >
               <Layers className="w-3.5 h-3.5" />
               <span>{varObj.title}</span>
+              {varObj.condition?.column && varObj.condition?.value && (
+                <span
+                  className="w-1.5 h-1.5 rounded-full bg-[#1D63FF] shrink-0"
+                  title={`Only when ${varObj.condition.column} = ${varObj.condition.value}`}
+                />
+              )}
               {variations.length > 1 && (
                 <button
                   onClick={(e) => handleDeleteVariation(idx, e)}
@@ -500,8 +507,106 @@ export function MessageBuilderSection({
               <span className="text-[11px] text-[var(--wa-ink-muted)] font-mono tabular-nums">
                 {currentVariation?.content.length || 0} chars
               </span>
+              <button
+                type="button"
+                onClick={() => setShowRuleEditor((v) => !v)}
+                className={`px-2 py-0.5 rounded-full text-[10px] font-mono border cursor-pointer transition-colors whitespace-nowrap ${
+                  currentVariation?.condition?.column && currentVariation?.condition?.value
+                    ? 'bg-[#1D63FF]/10 text-[#1D63FF] border-[#1D63FF]/40 font-semibold'
+                    : 'bg-[var(--wa-panel-alt)] text-[var(--wa-ink-muted)] border-[var(--wa-border-strong)] hover:text-[var(--wa-ink)]'
+                }`}
+                title="Optional: only send this variation when a CSV column equals a value"
+              >
+                {currentVariation?.condition?.column && currentVariation?.condition?.value
+                  ? `If ${currentVariation.condition.column}=${currentVariation.condition.value}`
+                  : '+ Rule'}
+              </button>
             </div>
           </div>
+
+          {(showRuleEditor ||
+            (currentVariation?.condition?.column && currentVariation?.condition?.value)) && (
+            <div className="flex items-center gap-2 flex-wrap px-3 py-2 rounded-xl bg-[var(--wa-panel-alt)] border border-[var(--wa-border)] text-[11px] text-[var(--wa-ink-muted)]">
+              <span className="font-medium text-[var(--wa-ink)] whitespace-nowrap">Only send if</span>
+              {csvHeaders.length > 0 ? (
+                <select
+                  value={currentVariation?.condition?.column || ''}
+                  onChange={(e) => {
+                    const updated = [...variations];
+                    updated[activeVariationIndex] = {
+                      ...updated[activeVariationIndex],
+                      condition: {
+                        column: e.target.value,
+                        value: currentVariation?.condition?.value || '',
+                      },
+                    };
+                    onUpdateVariations(updated);
+                  }}
+                  className="bg-[var(--wa-input-bg)] border border-[var(--wa-border-strong)] rounded-lg px-2 py-1 text-[11px] text-[var(--wa-ink)] font-mono"
+                >
+                  <option value="">Column…</option>
+                  {csvHeaders.map((h) => (
+                    <option key={h} value={h}>
+                      {h}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  type="text"
+                  value={currentVariation?.condition?.column || ''}
+                  onChange={(e) => {
+                    const updated = [...variations];
+                    updated[activeVariationIndex] = {
+                      ...updated[activeVariationIndex],
+                      condition: {
+                        column: e.target.value,
+                        value: currentVariation?.condition?.value || '',
+                      },
+                    };
+                    onUpdateVariations(updated);
+                  }}
+                  placeholder="column (e.g. entity)"
+                  className="w-32 bg-[var(--wa-input-bg)] border border-[var(--wa-border-strong)] rounded-lg px-2 py-1 text-[11px] text-[var(--wa-ink)] font-mono"
+                />
+              )}
+              <span className="whitespace-nowrap">is</span>
+              <input
+                type="text"
+                dir="auto"
+                value={currentVariation?.condition?.value || ''}
+                onChange={(e) => {
+                  const updated = [...variations];
+                  updated[activeVariationIndex] = {
+                    ...updated[activeVariationIndex],
+                    condition: {
+                      column: currentVariation?.condition?.column || csvHeaders[0] || '',
+                      value: e.target.value,
+                    },
+                  };
+                  onUpdateVariations(updated);
+                }}
+                placeholder="value (e.g. teacher)"
+                className="flex-1 min-w-[110px] bg-[var(--wa-input-bg)] border border-[var(--wa-border-strong)] rounded-lg px-2 py-1 text-[11px] text-[var(--wa-ink)]"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  const updated = [...variations];
+                  updated[activeVariationIndex] = {
+                    ...updated[activeVariationIndex],
+                    condition: undefined,
+                  };
+                  onUpdateVariations(updated);
+                  setShowRuleEditor(false);
+                }}
+                className="p-1 rounded-full hover:bg-[var(--wa-hover)] text-[var(--wa-ink-muted)] hover:text-[var(--wa-ink)] cursor-pointer"
+                title="Remove condition rule"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </div>
+          )}
 
           <textarea
             ref={textareaRef}

@@ -652,6 +652,66 @@ export async function getVariationStats(campaignId?: string): Promise<{
   };
 }
 
+/**
+ * Aggregates lifetime A/B variation reply rates strictly for a specific list of variation IDs
+ * (so Reply Insights remembers each template's own variations instead of mixing templates).
+ */
+export async function getVariationStatsByIds(variationIds: string[]): Promise<{
+  campaignId: string | null;
+  campaignName: string | null;
+  variations: VariationStatItem[];
+}> {
+  const cleanIds = Array.from(new Set(variationIds.map((id) => String(id).trim()).filter(Boolean)));
+  if (cleanIds.length === 0) {
+    return { campaignId: null, campaignName: null, variations: [] };
+  }
+
+  const logs = await prisma.campaignSendLog.findMany({
+    where: { variationId: { in: cleanIds }, status: 'sent' },
+    select: {
+      variationId: true,
+      variationTitle: true,
+      repliedAt: true,
+    },
+  });
+
+  if (logs.length === 0) {
+    return { campaignId: null, campaignName: null, variations: [] };
+  }
+
+  const groups = new Map<
+    string,
+    { variationId: string; variationTitle: string; sentCount: number; repliedCount: number }
+  >();
+
+  for (const log of logs) {
+    const key = log.variationId || log.variationTitle;
+    const cur = groups.get(key) || {
+      variationId: log.variationId,
+      variationTitle: log.variationTitle,
+      sentCount: 0,
+      repliedCount: 0,
+    };
+    cur.sentCount += 1;
+    if (log.repliedAt) cur.repliedCount += 1;
+    groups.set(key, cur);
+  }
+
+  const orderMap = new Map(cleanIds.map((id, idx) => [id, idx]));
+  const variations: VariationStatItem[] = Array.from(groups.values())
+    .sort((a, b) => (orderMap.get(a.variationId) ?? 999) - (orderMap.get(b.variationId) ?? 999))
+    .map((g) => ({
+      ...g,
+      replyRatePct: g.sentCount > 0 ? Math.round((g.repliedCount / g.sentCount) * 1000) / 10 : 0,
+    }));
+
+  return {
+    campaignId: null,
+    campaignName: null,
+    variations,
+  };
+}
+
 function formatHourLabel(hour24: number): string {
   const h = ((hour24 % 24) + 24) % 24;
   const suffix = h >= 12 ? 'PM' : 'AM';

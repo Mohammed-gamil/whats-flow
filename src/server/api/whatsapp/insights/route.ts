@@ -1,13 +1,25 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getBestTimeToSendInsights, getVariationStats } from '@/lib/lead-profile-store';
+import {
+  getBestTimeToSendInsights,
+  getVariationStats,
+  getVariationStatsByIds,
+} from '@/lib/lead-profile-store';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
   try {
     const campaignId = req.nextUrl.searchParams.get('campaignId') || undefined;
+    const variationIdsRaw = req.nextUrl.searchParams.get('variationIds') || '';
+    const variationIds = variationIdsRaw
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+
     const [variationStats, bestTimeToSend] = await Promise.all([
-      getVariationStats(campaignId),
+      variationIds.length > 0
+        ? getVariationStatsByIds(variationIds)
+        : getVariationStats(campaignId),
       getBestTimeToSendInsights(),
     ]);
 

@@ -112,6 +112,7 @@ export function CsvAutomationAgent({
     logs: [],
   });
   const [liveVariationStats, setLiveVariationStats] = useState<VariationInsightItem[]>([]);
+  const [templateVariationStats, setTemplateVariationStats] = useState<VariationInsightItem[] | null>(null);
   const [liveBestTimeLabel, setLiveBestTimeLabel] = useState<string | null>(null);
 
   const [variations, setVariations] = useState<MessageVariation[]>(DEFAULT_VARIATIONS);
@@ -134,6 +135,41 @@ export function CsvAutomationAgent({
   const [countryDetection, setCountryDetection] = useState<ListCountryDetectionResult | null>(null);
   const [scheduledAt, setScheduledAt] = useState<string>('');
   const [isMounted, setIsMounted] = useState(false);
+
+  const activeVariationIdsKey = React.useMemo(
+    () => variations.map((v) => v.id).filter(Boolean).join(','),
+    [variations]
+  );
+
+  // Fetch remembered A/B reply stats strictly for the currently loaded template's variations
+  React.useEffect(() => {
+    if (!isMounted || !activeVariationIdsKey) {
+      setTemplateVariationStats([]);
+      return;
+    }
+    let cancelled = false;
+    fetch(`/api/whatsapp/insights?variationIds=${encodeURIComponent(activeVariationIdsKey)}`, {
+      cache: 'no-store',
+    })
+      .then((r) => r.json())
+      .then((data) => {
+        if (cancelled) return;
+        if (data?.success) {
+          setTemplateVariationStats(
+            Array.isArray(data.variationStats?.variations) ? data.variationStats.variations : []
+          );
+          if (data.bestTimeToSend?.peakWindowLabel) {
+            setLiveBestTimeLabel(data.bestTimeToSend.peakWindowLabel);
+          }
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setTemplateVariationStats([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isMounted, activeVariationIdsKey]);
 
   // Number verification state
   const [verifyingNumbers, setVerifyingNumbers] = useState<boolean>(false);
@@ -853,7 +889,7 @@ export function CsvAutomationAgent({
           directionOverride={dirOverride}
           executionState={liveExecutionState}
           delaySettings={delaySettings}
-          variationStats={liveVariationStats}
+          variationStats={templateVariationStats !== null ? templateVariationStats : liveVariationStats}
           bestTimeLabel={liveBestTimeLabel}
           gatewayStatus={gatewayStatus}
         />

@@ -1,9 +1,24 @@
 const fs = require('fs');
 const path = require('path');
+const {
+  PLAN_DEFAULTS,
+  getPlanPricing,
+  generateLicenseKey,
+  generateOrderId,
+} = require('./crypto');
 
 const LICENSES_KEY = 'licenses.json';
 const RELEASES_KEY = 'releases.json';
 const TELEMETRY_KEY = 'telemetry.json';
+const ORDERS_KEY = 'orders.json';
+const TRIALS_KEY = 'trials.json';
+
+const VALID_ORDER_PROVIDERS = new Set([
+  'manual_instapay',
+  'manual_vf_cash',
+  'lemonsqueezy',
+  'local_webhook',
+]);
 
 const DEFAULT_RELEASES = {
   latestVersion: '1.1.0',
@@ -110,12 +125,22 @@ class LicenseStore {
   constructor(dataDir) {
     this.dataDir = dataDir || path.join(__dirname, 'data');
     this.filePath = path.join(this.dataDir, LICENSES_KEY);
+    this._lock = Promise.resolve();
     if (!this._useBlob()) {
       fs.mkdirSync(this.dataDir, { recursive: true });
       if (!fs.existsSync(this.filePath)) {
         this._writeLocalFile(LICENSES_KEY, { licenses: {} });
       }
     }
+  }
+
+  _withLock(fn) {
+    const run = this._lock.then(() => fn());
+    this._lock = run.then(
+      () => undefined,
+      () => undefined
+    );
+    return run;
   }
 
   _useBlob() {
@@ -338,6 +363,431 @@ class LicenseStore {
     await this._writeJson(TELEMETRY_KEY, db);
     return db;
   }
+
+  // ---- Idempotent Orders Ledger ----
+  async _readOrders() {
+    const parsed = await this._readJson(ORDERS_KEY, { orders: {} });
+    return parsed && parsed.orders && typeof parsed.orders === 'object' ? parsed : { orders: {} };
+  }
+
+  async _writeOrders(data) {
+    await this._writeJson(ORDERS_KEY, data);
+  }
+
+  async listOrders() {
+    const db = await this._readOrders();
+    return Object.values(db.orders).sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+  }
+
+  async getOrder(orderId) {
+    if (!orderId) return null;
+    const normalized = String(orderId).trim().toUpperCase();
+    const db = await this._readOrders();
+    return db.orders[normalized] || null;
+  }
+
+  async createOrder(fields = {}) {
+    const provider = String(fields.provider || '').trim();
+    if (!VALID_ORDER_PROVIDERS.has(provider)) {
+      const err = new Error(`Invalid order provider: ${provider}`);
+      err.code = 'INVALID_PROVIDER';
+      throw err;
+    }
+    const plan = String(fields.plan || '').trim();
+    const pricing = getPlanPricing(plan);
+    if (!pricing) {
+      const err = new Error(`Invalid or non-purchasable plan: ${plan}`);
+      err.code = 'INVALID_PLAN';
+      throw err;
+    }
+
+    const nowIso = new Date().toISOString();
+    const orderId = String(fields.orderId || generateOrderId()).trim().toUpperCase();
+    const amountRaw = Number(fields.amountEgp);
+    const amountEgp = Number.isFinite(amountRaw) && amountRaw >= 0 ? Math.floor(amountRaw) : pricing.priceEgp;
+
+    const record = {
+      orderId,
+      provider,
+      providerEventId: String(fields.providerEventId || '').trim().slice(0, 160),
+      providerOrderRef: String(fields.providerOrderRef || '').trim().slice(0, 160),
+      status: 'pending',
+      plan,
+      amountEgp,
+      customerName: String(fields.customerName || 'Customer').trim().slice(0, 120),
+      customerPhone: String(fields.customerPhone || '').trim().slice(0, 32),
+      customerEmail: String(fields.customerEmail || '').trim().slice(0, 160),
+      transferRef: String(fields.transferRef || '').trim().slice(0, 64),
+      existingLicenseKey: fields.existingLicenseKey
+        ? String(fields.existingLicenseKey).trim().toUpperCase().slice(0, 64)
+        : '',
+      issuedLicenseKey: '',
+      hwid: String(fields.hwid || '').trim().slice(0, 128),
+      subscriptionId: String(fields.subscriptionId || '').trim().slice(0, 128),
+      isRenewal: false,
+      createdAt: fields.createdAt || nowIso,
+      paidAt: null,
+      updatedAt: nowIso,
+    };
+
+    const db = await this._readOrders();
+    db.orders[orderId] = record;
+    await this._writeOrders(db);
+    return record;
+  }
+
+  async updateOrder(orderId, updater) {
+    const normalized = String(orderId || '').trim().toUpperCase();
+    if (!normalized) return null;
+    const db = await this._readOrders();
+    const existing = db.orders[normalized];
+    if (!existing) return null;
+    const next = typeof updater === 'function' ? updater(existing) : { ...existing, ...updater };
+    next.updatedAt = new Date().toISOString();
+    db.orders[normalized] = next;
+    await this._writeOrders(db);
+    return next;
+  }
+
+  async findOrderByProviderEventId(providerEventId) {
+    const clean = String(providerEventId || '').trim();
+    if (!clean) return null;
+    const db = await this._readOrders();
+    return Object.values(db.orders).find((o) => o.providerEventId && o.providerEventId === clean) || null;
+  }
+
+  async findOrderByProviderRef(provider, providerOrderRef) {
+    const cleanRef = String(providerOrderRef || '').trim();
+    if (!cleanRef) return null;
+    const cleanProvider = String(provider || '').trim();
+    const db = await this._readOrders();
+    return (
+      Object.values(db.orders).find(
+        (o) =>
+          o.providerOrderRef &&
+          o.providerOrderRef === cleanRef &&
+          (!cleanProvider || o.provider === cleanProvider)
+      ) || null
+    );
+  }
+
+  /**
+   * Single-source-of-truth idempotent fulfillment for paid orders (new purchases & renewals).
+   */
+  async fulfillPaidOrder(orderOrId, nowMs = Date.now()) {
+    return this._withLock(async () => {
+      const orderId =
+        typeof orderOrId === 'string'
+          ? String(orderOrId).trim().toUpperCase()
+          : String(orderOrId?.orderId || '').trim().toUpperCase();
+      if (!orderId) {
+        return { ok: false, code: 'ORDER_NOT_FOUND', error: 'Order ID is required.' };
+      }
+
+      const order = await this.getOrder(orderId);
+      if (!order) {
+        return { ok: false, code: 'ORDER_NOT_FOUND', error: 'Order not found.' };
+      }
+
+      if (order.status === 'paid') {
+        const existingLicense = order.issuedLicenseKey ? await this.get(order.issuedLicenseKey) : null;
+        return {
+          ok: true,
+          alreadyProcessed: true,
+          isRenewal: Boolean(order.isRenewal),
+          order,
+          license: existingLicense,
+        };
+      }
+
+      if (order.status === 'rejected' || order.status === 'refunded') {
+        return {
+          ok: false,
+          code: 'ORDER_NOT_PAYABLE',
+          error: `Order cannot be fulfilled from status "${order.status}".`,
+        };
+      }
+
+      if (order.providerEventId) {
+        const allOrders = await this.listOrders();
+        const dup = allOrders.find(
+          (o) => o.orderId !== order.orderId && o.status === 'paid' && o.providerEventId === order.providerEventId
+        );
+        if (dup) {
+          const dupLicense = dup.issuedLicenseKey ? await this.get(dup.issuedLicenseKey) : null;
+          return {
+            ok: true,
+            alreadyProcessed: true,
+            isRenewal: Boolean(dup.isRenewal),
+            order: dup,
+            license: dupLicense,
+          };
+        }
+      }
+
+      const pricing = getPlanPricing(order.plan);
+      if (!pricing) {
+        return { ok: false, code: 'INVALID_PLAN', error: `Invalid plan: ${order.plan}` };
+      }
+      const durationDays = pricing.durationDays;
+      const nowIso = new Date(nowMs).toISOString();
+
+      let license = null;
+      let isRenewal = false;
+      const existingTarget = order.existingLicenseKey ? await this.get(order.existingLicenseKey) : null;
+
+      if (existingTarget) {
+        isRenewal = true;
+        // Crash safety: if the license was already extended by this orderId before a crash, do not extend twice
+        if (existingTarget.lastOrderId === order.orderId) {
+          license = existingTarget;
+        } else {
+          const currentExpMs = Date.parse(existingTarget.expiresAt) || 0;
+          const baseMs = Math.max(nowMs, currentExpMs);
+          const nextExpiresAt = new Date(baseMs + durationDays * 86_400_000).toISOString();
+          const planChanged = existingTarget.plan !== order.plan;
+          const planDefaults = PLAN_DEFAULTS[order.plan] || PLAN_DEFAULTS['pro-monthly'];
+
+          license = await this.update(existingTarget.key, (cur) => ({
+            ...cur,
+            status: 'active',
+            expiresAt: nextExpiresAt,
+            ...(planChanged ? { plan: order.plan, entitlements: { ...planDefaults } } : {}),
+            provider: order.provider,
+            lastOrderId: order.orderId,
+            ...(order.customerEmail ? { billingEmail: order.customerEmail } : {}),
+            ...(order.customerPhone ? { billingPhone: order.customerPhone } : {}),
+            subscriptionId: order.subscriptionId || cur.subscriptionId || '',
+            cancelAtPeriodEnd: false,
+          }));
+        }
+      } else {
+        const planDefaults = PLAN_DEFAULTS[order.plan] || PLAN_DEFAULTS['pro-monthly'];
+        let newKey = generateLicenseKey();
+        let guard = 0;
+        while ((await this.get(newKey)) && guard < 20) {
+          newKey = generateLicenseKey();
+          guard += 1;
+        }
+        const expiresAt = new Date(nowMs + durationDays * 86_400_000).toISOString();
+        const noteParts = [`Order ${order.orderId} via ${order.provider}`];
+        if (order.transferRef) noteParts.push(`ref ${order.transferRef}`);
+
+        license = await this.create({
+          key: newKey,
+          customerName: order.customerName || 'Customer',
+          customerEmail: order.customerEmail || '',
+          plan: order.plan,
+          status: 'active',
+          maxSeats: 1,
+          entitlements: { ...planDefaults },
+          hwids: [],
+          notes: noteParts.join(' '),
+          provider: order.provider,
+          lastOrderId: order.orderId,
+          billingEmail: order.customerEmail || '',
+          billingPhone: order.customerPhone || '',
+          subscriptionId: order.subscriptionId || '',
+          cancelAtPeriodEnd: false,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+          expiresAt,
+        });
+      }
+
+      const updatedOrder = await this.updateOrder(order.orderId, {
+        status: 'paid',
+        paidAt: nowIso,
+        issuedLicenseKey: license.key,
+        isRenewal,
+      });
+
+      return {
+        ok: true,
+        alreadyProcessed: false,
+        isRenewal,
+        order: updatedOrder,
+        license,
+      };
+    });
+  }
+
+  async rejectOrder(orderId, reason = '') {
+    return this._withLock(async () => {
+      const order = await this.getOrder(orderId);
+      if (!order) {
+        return { ok: false, code: 'ORDER_NOT_FOUND', error: 'Order not found.' };
+      }
+      if (order.status !== 'pending') {
+        return {
+          ok: false,
+          code: 'ORDER_NOT_PENDING',
+          error: `Only pending orders can be rejected (current status: "${order.status}").`,
+        };
+      }
+      const updated = await this.updateOrder(order.orderId, {
+        status: 'rejected',
+        rejectReason: String(reason || '').trim().slice(0, 300),
+      });
+      return { ok: true, order: updated };
+    });
+  }
+
+  /**
+   * Marks a paid order as refunded and revokes the linked license so the next /sync locks the app.
+   * Note: revoking a renewal order revokes the entire linked license key.
+   */
+  async revokeOrder(orderId, nowMs = Date.now()) {
+    return this._withLock(async () => {
+      const order = await this.getOrder(orderId);
+      if (!order) {
+        return { ok: false, code: 'ORDER_NOT_FOUND', error: 'Order not found.' };
+      }
+      if (order.status === 'refunded') {
+        const existingLicense = order.issuedLicenseKey ? await this.get(order.issuedLicenseKey) : null;
+        return { ok: true, alreadyProcessed: true, order, license: existingLicense };
+      }
+      if (order.status !== 'paid') {
+        return {
+          ok: false,
+          code: 'ORDER_NOT_PAID',
+          error: `Only paid orders can be refunded/revoked (current status: "${order.status}").`,
+        };
+      }
+
+      let revokedLicense = null;
+      if (order.issuedLicenseKey) {
+        revokedLicense = await this.update(order.issuedLicenseKey, {
+          status: 'revoked',
+        });
+      }
+      const updatedOrder = await this.updateOrder(order.orderId, {
+        status: 'refunded',
+        refundedAt: new Date(nowMs).toISOString(),
+      });
+
+      return { ok: true, alreadyProcessed: false, order: updatedOrder, license: revokedLicense };
+    });
+  }
+
+  // ---- 1-PC-1-Trial Enforcement ----
+  async getTrials() {
+    const raw = await this._readJson(TRIALS_KEY, { hwids: {} });
+    return {
+      hwids: raw && raw.hwids && typeof raw.hwids === 'object' ? raw.hwids : {},
+    };
+  }
+
+  async _writeTrials(data) {
+    await this._writeJson(TRIALS_KEY, data);
+  }
+
+  async startTrial(
+    {
+      hwid,
+      customerName = '',
+      customerPhone = '',
+      customerEmail = '',
+      trialDays = 3,
+      deviceName = '',
+      appVersion = '',
+      termsVersionAccepted = '',
+    },
+    nowMs = Date.now()
+  ) {
+    return this._withLock(async () => {
+      const cleanHwid = String(hwid || '').trim();
+      if (!cleanHwid) {
+        return { ok: false, code: 'BAD_REQUEST', error: 'Valid HWID is required.' };
+      }
+
+      const trials = await this.getTrials();
+      if (trials.hwids[cleanHwid]) {
+        return {
+          ok: false,
+          code: 'TRIAL_ALREADY_USED',
+          error: 'A free trial was already used on this PC. Please purchase a license.',
+        };
+      }
+
+      const allLicenses = await this.list();
+      const priorTrial = allLicenses.find(
+        (l) =>
+          String(l.plan || '').toLowerCase().startsWith('trial') &&
+          Array.isArray(l.hwids) &&
+          l.hwids.some((entry) => entry && entry.hwid === cleanHwid)
+      );
+      if (priorTrial) {
+        return {
+          ok: false,
+          code: 'TRIAL_ALREADY_USED',
+          error: 'A free trial was already used on this PC. Please purchase a license.',
+        };
+      }
+
+      const days = Math.min(30, Math.max(1, Math.floor(Number(trialDays) || 3)));
+      const nowIso = new Date(nowMs).toISOString();
+      const expiresAt = new Date(nowMs + days * 86_400_000).toISOString();
+      const planDefaults = PLAN_DEFAULTS['trial-3d'] || PLAN_DEFAULTS['trial-7d'];
+
+      let newKey = generateLicenseKey();
+      let guard = 0;
+      while ((await this.get(newKey)) && guard < 20) {
+        newKey = generateLicenseKey();
+        guard += 1;
+      }
+
+      const license = await this.create({
+        key: newKey,
+        customerName: String(customerName || 'Trial User').trim().slice(0, 120) || 'Trial User',
+        customerEmail: String(customerEmail || '').trim().slice(0, 160),
+        plan: 'trial-3d',
+        status: 'active',
+        maxSeats: 1,
+        entitlements: { ...planDefaults },
+        hwids: [
+          {
+            hwid: cleanHwid,
+            deviceName: String(deviceName || 'Windows PC').slice(0, 100),
+            appVersion: String(appVersion || '').slice(0, 32),
+            boundAt: nowIso,
+            lastSeenAt: nowIso,
+          },
+        ],
+        notes: 'Self-serve trial',
+        provider: 'trial',
+        lastOrderId: '',
+        billingEmail: String(customerEmail || '').trim().slice(0, 160),
+        billingPhone: String(customerPhone || '').trim().slice(0, 32),
+        subscriptionId: '',
+        cancelAtPeriodEnd: false,
+        ...(termsVersionAccepted
+          ? { termsVersionAccepted: String(termsVersionAccepted).slice(0, 32), termsAcceptedAt: nowIso }
+          : {}),
+        lastVerifiedAt: nowIso,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+        expiresAt,
+      });
+
+      trials.hwids[cleanHwid] = {
+        licenseKey: newKey,
+        customerPhone: String(customerPhone || '').trim().slice(0, 32),
+        createdAt: nowIso,
+      };
+      await this._writeTrials(trials);
+
+      return { ok: true, license };
+    });
+  }
 }
 
-module.exports = { LicenseStore, emptyTelemetryBucket, NUMERIC_COUNTERS, MAP_FIELDS };
+module.exports = {
+  LicenseStore,
+  emptyTelemetryBucket,
+  NUMERIC_COUNTERS,
+  MAP_FIELDS,
+  VALID_ORDER_PROVIDERS,
+};

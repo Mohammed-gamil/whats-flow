@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import axios from 'axios';
 import { requireValidLicense } from '@/lib/license/guard';
+import { getEffectiveEntitlements } from '@/lib/license/entitlements';
 import { formatWhatsAppPhone } from '@/lib/phone-formatter';
 import { WhatsAppService } from '@/services/whatsapp-service';
 import { filterOutDnc } from '@/lib/dnc-store';
@@ -76,6 +77,23 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         { success: false, error: 'phones array is required and must not be empty.' },
         { status: 400 }
+      );
+    }
+
+    const ent = getEffectiveEntitlements().entitlements;
+    const trialLimit = typeof ent.maxNumberCheckLimit === 'number' && ent.maxNumberCheckLimit > 0
+      ? ent.maxNumberCheckLimit
+      : null;
+    if (trialLimit !== null && phones.length > trialLimit) {
+      return NextResponse.json(
+        {
+          success: false,
+          limitReached: true,
+          maxAllowed: trialLimit,
+          upgradeRequired: true,
+          error: `Trial limit reached (${trialLimit} numbers). Upgrade to verify full lists.`,
+        },
+        { status: 403 }
       );
     }
 

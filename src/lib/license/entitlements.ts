@@ -371,7 +371,9 @@ export async function enforceDailyMessageQuota(): Promise<{
   };
 }
 
-export function enforceFeatureEntitlement(feature: 'ai' | 'groups'): {
+export function enforceFeatureEntitlement(
+  feature: 'ai' | 'groups' | 'duplicates' | 'hot_lead_alerts' | 'intent_radar'
+): {
   allowed: boolean;
   code?: string;
   error?: string;
@@ -381,7 +383,7 @@ export function enforceFeatureEntitlement(feature: 'ai' | 'groups'): {
     return {
       allowed: false,
       code: 'FEATURE_DISABLED',
-      error: 'AI Auto-Reply is not enabled on your current license plan.',
+      error: 'AI Auto-Reply is locked on your current plan. Upgrade to unlock.',
     };
   }
   if (feature === 'groups' && !entitlements.allowGroupSuite) {
@@ -389,6 +391,27 @@ export function enforceFeatureEntitlement(feature: 'ai' | 'groups'): {
       allowed: false,
       code: 'FEATURE_DISABLED',
       error: 'Group Suite tools are not enabled on your current license plan.',
+    };
+  }
+  if (feature === 'duplicates' && entitlements.allowDuplicateCheck === false) {
+    return {
+      allowed: false,
+      code: 'TRIAL_FEATURE_LOCKED',
+      error: 'Duplicate-Send Protection is locked in Free Trial. Upgrade to unlock.',
+    };
+  }
+  if (feature === 'hot_lead_alerts' && entitlements.allowHotLeadAlerts === false) {
+    return {
+      allowed: false,
+      code: 'TRIAL_FEATURE_LOCKED',
+      error: 'Hot Lead Alerts are locked in Free Trial. Upgrade to unlock.',
+    };
+  }
+  if (feature === 'intent_radar' && entitlements.allowIntentRadar !== true) {
+    return {
+      allowed: false,
+      code: 'TRIAL_FEATURE_LOCKED',
+      error: 'Lead reply details and bulk retargeting are locked in Free Trial. Upgrade to unlock.',
     };
   }
   return { allowed: true };

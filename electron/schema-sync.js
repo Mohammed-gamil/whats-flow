@@ -33,8 +33,13 @@ function quoteSqlIdent(name) {
 function defaultSqlForType(type) {
   const t = String(type || '').toUpperCase();
   if (t.includes('INT') || t.includes('REAL') || t.includes('NUM') || t.includes('DEC') || t.includes('BOOL')) return '0';
-  if (t.includes('DATE') || t.includes('TIME')) return 'CURRENT_TIMESTAMP';
+  if (t.includes('DATE') || t.includes('TIME')) return "'1970-01-01 00:00:00'";
   return "''";
+}
+
+function isNonConstantSqliteDefault(dflt) {
+  if (dflt == null) return false;
+  return /^\s*(CURRENT_TIMESTAMP|CURRENT_DATE|CURRENT_TIME)\s*$/i.test(String(dflt));
 }
 
 function syncSqliteFromTemplate(dbPath, templatePath) {
@@ -71,9 +76,19 @@ function syncSqliteFromTemplate(dbPath, templatePath) {
       for (const column of columnsOf(template, table.name)) {
         if (liveColumns.has(column.name)) continue;
         let ddl = `ALTER TABLE ${quoteSqlIdent(table.name)} ADD COLUMN ${quoteSqlIdent(column.name)} ${column.type || 'TEXT'}`;
-        if (column.dflt_value != null) ddl += ` DEFAULT ${column.dflt_value}`;
-        else if (column.notnull) ddl += ` NOT NULL DEFAULT ${defaultSqlForType(column.type)}`;
+        if (column.dflt_value != null && !isNonConstantSqliteDefault(column.dflt_value)) {
+          ddl += ` DEFAULT ${column.dflt_value}`;
+        } else if (column.notnull) {
+          ddl += ` NOT NULL DEFAULT ${defaultSqlForType(column.type)}`;
+        }
         db.exec(ddl);
+        if (isNonConstantSqliteDefault(column.dflt_value)) {
+          try {
+            db.exec(
+              `UPDATE ${quoteSqlIdent(table.name)} SET ${quoteSqlIdent(column.name)} = ${column.dflt_value} WHERE ${quoteSqlIdent(column.name)} IS NULL OR ${quoteSqlIdent(column.name)} = '1970-01-01 00:00:00'`
+            );
+          } catch { /* best-effort backfill */ }
+        }
         addedColumns.push(`${table.name}.${column.name}`);
       }
     }

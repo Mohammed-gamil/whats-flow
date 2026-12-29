@@ -137,6 +137,13 @@ model SystemSetting {
   defaultCountryCode    String  @default("20")
   dncOptOutKeywords     String  @default("stop,unsubscribe,cancel,opt out,remove me,وقف,ايقاف,إيقاف,لا ترسل,ماترسلش,غير مهتم,بلوك,حظر")
 
+  // --- Hot Lead WhatsApp Reference Number Alerts ---
+  hotLeadAlertEnabled               Boolean @default(false)
+  hotLeadAlertTargetMode            String  @default("same_session") /// "same_session" | "custom_number"
+  hotLeadAlertCustomPhone           String  @default("")
+  hotLeadAlertIncludeActionRequired Boolean @default(true)
+  hotLeadAlertCooldownMinutes       Int     @default(30) /// 0 = once per lead
+
   // --- Legal Consent & Appearance ---
   termsAcceptedVersion  String    @default("")
   termsAcceptedAt       DateTime?
@@ -267,6 +274,19 @@ model OutreachLead {
   lastMessageBody    String?
   totalSentCount     Int               @default(0)
   totalReplyCount    Int               @default(0)
+  campaignsCount     Int               @default(0)
+  lastReplySnippet   String?
+  leadOrigin         String            @default("campaign") /// "campaign" | "organic_inbound"
+  lastHotAlertAt     DateTime?
+  lastHotAlertIntent String?
+  lastIntent         String?
+  lastIntentConfidence Float?
+  lastIntentLayer    String?
+  lastIntentTop2Json String?
+  lastGateWeightsJson String?
+  lastActionLane     String?           /// "CLOSE_NOW" | "ACTION_REQUIRED" | "NURTURE_LATER" | "NEEDS_EYES" | "DNC_SHIELD"
+  userVerifiedIntent String?
+  detectedDialect    String?           /// "arabic" | "franco" | "code_switch" | "global"
   isDnc              Boolean           @default(false)
   dncReason          String?
   dncSource          String?
@@ -280,32 +300,47 @@ model OutreachLead {
   @@index([lastSentAt])
   @@index([isDnc])
   @@index([lastCampaignId])
+  @@index([lastActionLane])
+  @@index([lastIntent])
+  @@index([detectedDialect])
+  @@index([leadOrigin])
 }
 
 /// Per-Send Outreach & A/B Variation History
 model CampaignSendLog {
-  id              String       @id @default(cuid())
-  campaignId      String
-  campaignName    String
-  leadId          String
-  lead            OutreachLead @relation(fields: [leadId], references: [id], onDelete: Cascade)
-  phone           String
-  variationId     String
-  variationTitle  String
-  resolvedMessage String
-  variablesJson   String       @default("{}")
-  waMessageId     String?
-  status          String       @default("sent") /// "sent" | "failed"
-  sentAt          DateTime     @default(now())
-  repliedAt       DateTime?
-  replyDelaySec   Int?
-  replyHour       Int?
-  replySnippet    String?
+  id                   String       @id @default(cuid())
+  campaignId           String
+  campaignName         String
+  leadId               String
+  lead                 OutreachLead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  phone                String
+  variationId          String
+  variationTitle       String
+  resolvedMessage      String
+  variablesJson        String       @default("{}")
+  waMessageId          String?
+  status               String       @default("sent") /// "sent" | "failed"
+  sentAt               DateTime     @default(now())
+  repliedAt            DateTime?
+  replyDelaySec        Int?
+  replyHour            Int?
+  replySnippet         String?
+  replyIntent          String?
+  replyConfidence      Float?
+  replyIntentLayer     String?
+  replyTop2Json        String?
+  replyGateWeightsJson String?
+  replyActionLane      String?
+  userVerifiedIntent   String?
+  detectedDialect      String?
 
   @@index([campaignId])
   @@index([phone, sentAt])
   @@index([variationId])
   @@index([replyHour])
+  @@index([replyActionLane])
+  @@index([replyIntent])
+  @@index([detectedDialect])
 }
 
 /// Server-Synced Subscription & Daily Quota State

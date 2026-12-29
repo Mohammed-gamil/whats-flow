@@ -5,11 +5,21 @@ const { URL } = require('url');
 const { LicenseStore } = require('./store');
 const {
   PLAN_DEFAULTS,
+  PLAN_CATALOG,
+  getPlanPricing,
+  listPurchasablePlans,
   resolveEntitlements,
   generateLicenseKey,
+  verifyHmacSignature,
   signLease,
   timingSafeBearerMatch,
 } = require('./crypto');
+const {
+  buildWhatsAppDeliveryUrl,
+  sendLicenseEmail,
+  normalizeWebhookPayload,
+} = require('./billing');
+const { renderCheckoutPage, renderStatusPage } = require('./checkout-pages');
 
 function loadEnvFile(filePath) {
   if (!fs.existsSync(filePath)) return;
@@ -44,6 +54,20 @@ const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || '')
 const PRIVATE_KEY_PEM = process.env.LICENSE_PRIVATE_KEY_B64
   ? Buffer.from(process.env.LICENSE_PRIVATE_KEY_B64, 'base64').toString('utf8')
   : (process.env.LICENSE_PRIVATE_KEY || '').replace(/\\n/g, '\n');
+
+const TRIAL_DAYS = Math.min(30, Math.max(1, parseInt(process.env.TRIAL_DAYS || '3', 10) || 3));
+const INSTAPAY_HANDLE = String(process.env.INSTAPAY_HANDLE || '').trim();
+const VFCASH_NUMBER = String(process.env.VFCASH_NUMBER || '').trim();
+const SUPPORT_WHATSAPP = String(process.env.SUPPORT_WHATSAPP || '').trim();
+const WEBHOOK_SECRET = String(process.env.WEBHOOK_SECRET || '').trim();
+const RESEND_API_KEY = String(process.env.RESEND_API_KEY || '').trim();
+const RESEND_FROM = String(process.env.RESEND_FROM || 'Whats-Flow <onboarding@resend.dev>').trim();
+const PUBLIC_BASE_URL = String(process.env.PUBLIC_BASE_URL || '').trim();
+
+const HWID_REGEX = /^[a-zA-Z0-9_-]{8,128}$/;
+const ORDER_ID_REGEX = /^ORD-[A-F0-9]{24}$/;
+const LICENSE_KEY_REGEX = /^[A-Z0-9-]{6,64}$/;
+const ALLOWED_WEBHOOK_PROVIDERS = new Set(['lemonsqueezy', 'local_webhook']);
 
 const store = new LicenseStore(process.env.LICENSE_DATA_DIR || path.join(__dirname, 'data'));
 
@@ -134,6 +158,47 @@ function sendJson(res, statusCode, body, req = null) {
     ...getCorsHeaders(req),
   });
   res.end(payload);
+}
+
+function sendHtml(res, html) {
+  res.writeHead(200, {
+    'Content-Type': 'text/html; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'no-referrer',
+    'Permissions-Policy': 'geolocation=(), microphone=(), camera=()',
+    'Content-Security-Policy': "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'",
+  });
+  res.end(html);
+}
+
+function readRawBody(req, maxBytes = 256 * 1024) {
+  if (Buffer.isBuffer(req.rawBody)) {
+    return Promise.resolve(req.rawBody);
+  }
+  if (req.readableEnded) {
+    if (Buffer.isBuffer(req.body)) return Promise.resolve(req.body);
+    if (typeof req.body === 'string') return Promise.resolve(Buffer.from(req.body, 'utf8'));
+    if (req.body && typeof req.body === 'object') return Promise.resolve(Buffer.from(JSON.stringify(req.body), 'utf8'));
+    return Promise.resolve(Buffer.alloc(0));
+  }
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on('data', (chunk) => {
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      size += buf.length;
+      if (size > maxBytes) {
+        reject(new Error('Payload too large'));
+        req.destroy();
+        return;
+      }
+      chunks.push(buf);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
+    req.on('error', reject);
+  });
 }
 
 function readJsonBody(req, maxBytes = 64 * 1024) {
@@ -625,6 +690,7 @@ const ADMIN_HTML = `<!doctype html>
     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
       <div class="tabs">
         <button class="tab-btn active" data-tab="licenses">Licenses &amp; Quotas</button>
+        <button class="tab-btn" data-tab="orders">Orders</button>
         <button class="tab-btn" data-tab="telemetry">Behavioral Telemetry</button>
         <button class="tab-btn" data-tab="releases">App Updates</button>
       </div>
@@ -739,7 +805,44 @@ const ADMIN_HTML = `<!doctype html>
       </div>
     </div>
 
-    <!-- TAB 2: BEHAVIORAL TELEMETRY -->
+    <!-- TAB 2: ORDERS -->
+    <div id="tab-orders" class="hidden">
+      <div class="stats">
+        <div class="stat"><div class="v" id="ordPending" style="color:var(--warn-ink);">0</div><div class="k">Pending Orders</div></div>
+        <div class="stat"><div class="v" id="ordPaidToday" style="color:var(--ok-ink);">0</div><div class="k">Paid Today</div></div>
+        <div class="stat"><div class="v" id="ordRevenue" style="color:var(--accent);">0 EGP</div><div class="k">Revenue (Paid)</div></div>
+      </div>
+
+      <div class="card" style="overflow-x:auto;">
+        <div class="filter-bar">
+          <div class="filter-pills">
+            <button type="button" class="fpill opill active" data-ofilter="all">All</button>
+            <button type="button" class="fpill opill" data-ofilter="pending">Pending</button>
+            <button type="button" class="fpill opill" data-ofilter="paid">Paid</button>
+            <button type="button" class="fpill opill" data-ofilter="rejected">Rejected</button>
+            <button type="button" class="fpill opill" data-ofilter="refunded">Refunded</button>
+          </div>
+          <button type="button" id="refreshOrdersBtn" class="btn-sm btn-ghost">Refresh Orders</button>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>Created</th>
+              <th>Customer</th>
+              <th>Plan / Amount</th>
+              <th>Method / Ref</th>
+              <th>Renewal Key</th>
+              <th>Status</th>
+              <th>Issued Key</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="ordBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- TAB 3: BEHAVIORAL TELEMETRY -->
     <div id="tab-telemetry" class="hidden">
       <div class="stats">
         <div class="stat"><div class="v" id="tmMsgsSent">0</div><div class="k">Messages Sent</div></div>
@@ -818,17 +921,20 @@ const ADMIN_HTML = `<!doctype html>
 
   <script>
     let licenses = [];
+    let orders = [];
     let lastFiltered = [];
     let telemetryData = null;
     let editingKey = '';
     let statusFilter = 'all';
+    let orderFilter = 'all';
     let createMode = 'single';
 
     const PLAN_PRESETS = {
       'starter-monthly': { maxSessions: 1, maxMessagesPerDay: 150, days: 30 },
       'pro-monthly': { maxSessions: 3, maxMessagesPerDay: 500, days: 30 },
       'agency-monthly': { maxSessions: 10, maxMessagesPerDay: 2500, days: 30 },
-      'trial-7d': { maxSessions: 1, maxMessagesPerDay: 50, days: 7 },
+      'trial-3d': { maxSessions: 1, maxMessagesPerDay: 30, days: 3 },
+      'trial-7d': { maxSessions: 1, maxMessagesPerDay: 30, days: 3 },
       annual: { maxSessions: 5, maxMessagesPerDay: 1500, days: 365 },
     };
 
@@ -880,7 +986,7 @@ const ADMIN_HTML = `<!doctype html>
     }
 
     async function refreshAll() {
-      await Promise.all([loadLicenses(), loadTelemetry(), loadReleases()]);
+      await Promise.all([loadLicenses(), loadOrders(), loadTelemetry(), loadReleases()]);
     }
 
     async function unlockAdmin() {
@@ -905,6 +1011,61 @@ const ADMIN_HTML = `<!doctype html>
       const data = await api('/api/admin/licenses');
       licenses = data.licenses || [];
       renderTable();
+    }
+
+    async function loadOrders() {
+      const data = await api('/api/admin/orders');
+      orders = data.orders || [];
+      renderOrders();
+    }
+
+    function renderOrders() {
+      const today = new Date().toISOString().slice(0, 10);
+      let pendingCount = 0;
+      let paidTodayCount = 0;
+      let revenue = 0;
+      for (const o of orders) {
+        if (o.status === 'pending') pendingCount++;
+        if (o.status === 'paid') {
+          revenue += Number(o.amountEgp || 0);
+          if (String(o.paidAt || '').slice(0, 10) === today) paidTodayCount++;
+        }
+      }
+      document.getElementById('ordPending').textContent = pendingCount;
+      document.getElementById('ordPaidToday').textContent = paidTodayCount;
+      document.getElementById('ordRevenue').textContent = revenue.toLocaleString() + ' EGP';
+
+      const filtered = orders.filter((o) => orderFilter === 'all' || o.status === orderFilter);
+      document.getElementById('ordBody').innerHTML = filtered.map((o) => {
+        const badgeCls = o.status === 'paid' ? 'b-active' : (o.status === 'pending' ? 'b-expiring' : 'b-revoked');
+        const createdShort = escHtml(String(o.createdAt || '').slice(0, 16).replace('T', ' '));
+        const oid = escHtml(o.orderId || '');
+        const issued = escHtml(o.issuedLicenseKey || '');
+        const waUrl = o.whatsappUrl ? escHtml(o.whatsappUrl) : '';
+        let actionHtml = '';
+        if (o.status === 'pending') {
+          actionHtml =
+            '<button class="btn-sm btn-ok" data-order-action="approve" data-order-id="' + oid + '">Approve</button>' +
+            '<button class="btn-sm btn-bad" data-order-action="reject" data-order-id="' + oid + '">Reject</button>';
+        } else if (o.status === 'paid') {
+          actionHtml =
+            (issued ? '<button class="btn-sm btn-ghost" data-order-action="copy-key" data-key="' + issued + '">Copy Key</button>' : '') +
+            (waUrl ? '<a class="btn-sm btn-ok" style="text-decoration:none;display:inline-block;" target="_blank" rel="noopener noreferrer" href="' + waUrl + '">Send on WhatsApp</a>' : '') +
+            '<button class="btn-sm btn-bad" data-order-action="refund" data-order-id="' + oid + '">Refund / Revoke</button>';
+        } else {
+          actionHtml = o.rejectReason ? '<span class="sub">' + escHtml(o.rejectReason) + '</span>' : '<span class="sub">-</span>';
+        }
+        return '<tr>' +
+          '<td><div class="mono num" style="font-size:11px;">' + createdShort + '</div><div class="sub mono" style="font-size:10px;">' + oid + '</div></td>' +
+          '<td><div style="font-weight:600;">' + escHtml(o.customerName || '-') + '</div><div class="sub mono">' + escHtml(o.customerPhone || '-') + '</div>' + (o.customerEmail ? '<div class="sub">' + escHtml(o.customerEmail) + '</div>' : '') + '</td>' +
+          '<td><div style="font-weight:600;">' + escHtml(o.plan || '-') + '</div><div class="sub mono num">' + Number(o.amountEgp || 0).toLocaleString() + ' EGP</div></td>' +
+          '<td><div>' + escHtml(o.provider || '-') + '</div><div class="sub mono">' + escHtml(o.transferRef || o.providerOrderRef || '-') + '</div></td>' +
+          '<td class="mono" style="font-size:11px;">' + escHtml(o.existingLicenseKey || '-') + '</td>' +
+          '<td><span class="badge ' + badgeCls + '">' + escHtml(o.status || '-') + '</span>' + (o.isRenewal ? '<div class="sub">renewal</div>' : '') + '</td>' +
+          '<td class="mono" style="font-size:11px;font-weight:700;">' + (issued || '-') + '</td>' +
+          '<td><div class="actions">' + actionHtml + '</div></td>' +
+        '</tr>';
+      }).join('') || '<tr><td colspan="8" class="sub" style="text-align:center;padding:24px;">No orders match your filter.</td></tr>';
     }
 
     async function loadTelemetry() {
@@ -1085,19 +1246,64 @@ const ADMIN_HTML = `<!doctype html>
       btn.addEventListener('click', () => {
         document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
         btn.classList.add('active');
-        ['licenses', 'telemetry', 'releases'].forEach((t) => {
+        ['licenses', 'orders', 'telemetry', 'releases'].forEach((t) => {
           document.getElementById('tab-' + t).classList.toggle('hidden', btn.dataset.tab !== t);
         });
       });
     });
 
-    document.querySelectorAll('.fpill').forEach((btn) => {
+    document.querySelectorAll('.fpill:not(.opill)').forEach((btn) => {
       btn.addEventListener('click', () => {
-        document.querySelectorAll('.fpill').forEach((b) => b.classList.remove('active'));
+        document.querySelectorAll('.fpill:not(.opill)').forEach((b) => b.classList.remove('active'));
         btn.classList.add('active');
         statusFilter = btn.dataset.filter;
         renderTable();
       });
+    });
+
+    document.querySelectorAll('.opill').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.opill').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        orderFilter = btn.dataset.ofilter;
+        renderOrders();
+      });
+    });
+
+    document.getElementById('refreshOrdersBtn').addEventListener('click', () => {
+      loadOrders().catch((e) => alert(e.message));
+    });
+
+    document.getElementById('ordBody').addEventListener('click', async (ev) => {
+      const btn = ev.target.closest('button[data-order-action]');
+      if (!btn) return;
+      const action = btn.dataset.orderAction;
+      const orderId = btn.dataset.orderId;
+      try {
+        if (action === 'copy-key') {
+          const key = btn.dataset.key || '';
+          if (key) {
+            await navigator.clipboard?.writeText(key);
+            showToast('Copied ' + key);
+          }
+        } else if (action === 'approve') {
+          const res = await api('/api/admin/orders/' + encodeURIComponent(orderId) + '/approve', 'POST', {});
+          const issuedKey = res.license && res.license.key ? res.license.key : '';
+          showToast(res.isRenewal ? ('Renewed ' + issuedKey) : ('Approved and issued ' + issuedKey));
+          await Promise.all([loadOrders(), loadLicenses()]);
+        } else if (action === 'reject') {
+          const reason = prompt('Reason for rejecting order ' + orderId + ' (optional):');
+          if (reason === null) return;
+          await api('/api/admin/orders/' + encodeURIComponent(orderId) + '/reject', 'POST', { reason });
+          showToast('Rejected order ' + orderId);
+          await loadOrders();
+        } else if (action === 'refund') {
+          if (!confirm('Mark order ' + orderId + ' refunded and revoke its linked license?')) return;
+          await api('/api/admin/orders/' + encodeURIComponent(orderId) + '/refund', 'POST', {});
+          showToast('Refunded and revoked ' + orderId);
+          await Promise.all([loadOrders(), loadLicenses()]);
+        }
+      } catch (err) { alert(err.message); }
     });
 
     document.getElementById('modeSingleBtn').addEventListener('click', () => {
@@ -1336,6 +1542,371 @@ async function handleRequest(req, res) {
       return sendJson(res, 200, { success: true });
     }
 
+    // ---- Hosted Checkout Pages & Public Order Flow ----
+    if (req.method === 'GET' && pathname === '/checkout') {
+      if (isRateLimited(clientIp, 60, 60_000)) {
+        return sendJson(res, 429, { success: false, code: 'RATE_LIMITED', error: 'Too many requests.' }, req);
+      }
+      const plans = listPurchasablePlans(process.env);
+      const rawPlan = String(reqUrl.searchParams.get('plan') || '').trim();
+      const preselectedPlan = PLAN_CATALOG[rawPlan] ? rawPlan : (plans[0] ? plans[0].plan : 'starter-monthly');
+      const rawKey = String(reqUrl.searchParams.get('licenseKey') || '').trim().toUpperCase();
+      const licenseKey = LICENSE_KEY_REGEX.test(rawKey) ? rawKey : '';
+      const rawHwid = String(reqUrl.searchParams.get('hwid') || '').trim();
+      const hwid = HWID_REGEX.test(rawHwid) ? rawHwid : '';
+      return sendHtml(
+        res,
+        renderCheckoutPage({
+          plans,
+          preselectedPlan,
+          licenseKey,
+          hwid,
+          instapayHandle: INSTAPAY_HANDLE,
+          vfcashNumber: VFCASH_NUMBER,
+          supportWhatsapp: SUPPORT_WHATSAPP,
+          publicBaseUrl: PUBLIC_BASE_URL,
+        })
+      );
+    }
+
+    if (req.method === 'GET' && pathname === '/checkout/status') {
+      const rawOrderId = String(reqUrl.searchParams.get('orderId') || '').trim().toUpperCase();
+      const orderId = ORDER_ID_REGEX.test(rawOrderId) ? rawOrderId : '';
+      return sendHtml(
+        res,
+        renderStatusPage({
+          orderId,
+          supportWhatsapp: SUPPORT_WHATSAPP,
+        })
+      );
+    }
+
+    if (req.method === 'POST' && pathname === '/api/checkout/orders') {
+      if (isRateLimited(`order:${clientIp}`, 10, 10 * 60_000)) {
+        return sendJson(res, 429, { success: false, code: 'RATE_LIMITED', error: 'Too many order submissions. Try again later.' }, req);
+      }
+      const body = await readJsonBody(req);
+      const plan = String(body.plan || '').trim();
+      const pricing = getPlanPricing(plan, process.env);
+      if (!pricing || pricing.priceEgp <= 0) {
+        return sendJson(res, 400, { success: false, code: 'INVALID_PLAN', error: 'Please select a valid plan.' }, req);
+      }
+      const paymentMethod = String(body.paymentMethod || '').trim().toLowerCase();
+      const provider =
+        paymentMethod === 'instapay'
+          ? 'manual_instapay'
+          : paymentMethod === 'vf_cash'
+            ? 'manual_vf_cash'
+            : '';
+      if (!provider) {
+        return sendJson(res, 400, { success: false, code: 'INVALID_PAYMENT_METHOD', error: 'Invalid payment method.' }, req);
+      }
+      const customerName = String(body.customerName || '').trim();
+      if (customerName.length < 2 || customerName.length > 120) {
+        return sendJson(res, 400, { success: false, code: 'INVALID_NAME', error: 'Please enter your full name (2-120 characters).' }, req);
+      }
+      const customerPhone = String(body.customerPhone || '').trim();
+      const phoneDigits = customerPhone.replace(/[+\s-]/g, '');
+      if (!/^\d{8,15}$/.test(phoneDigits)) {
+        return sendJson(res, 400, { success: false, code: 'INVALID_PHONE', error: 'Please enter a valid WhatsApp phone number.' }, req);
+      }
+      const customerEmail = String(body.customerEmail || '').trim().slice(0, 160);
+      if (customerEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail)) {
+        return sendJson(res, 400, { success: false, code: 'INVALID_EMAIL', error: 'Please enter a valid email address.' }, req);
+      }
+      const transferRef = String(body.transferRef || '').trim();
+      if (transferRef.length < 3 || transferRef.length > 64) {
+        return sendJson(res, 400, { success: false, code: 'INVALID_REF', error: 'Please enter your transfer reference or sender number (3-64 characters).' }, req);
+      }
+      const rawExistingKey = String(body.licenseKey || '').trim().toUpperCase();
+      let existingLicenseKey = '';
+      if (rawExistingKey) {
+        if (!LICENSE_KEY_REGEX.test(rawExistingKey)) {
+          return sendJson(res, 400, { success: false, code: 'LICENSE_NOT_FOUND', error: 'Existing license key format is invalid.' }, req);
+        }
+        const existingLic = await store.get(rawExistingKey);
+        if (!existingLic) {
+          return sendJson(res, 400, { success: false, code: 'LICENSE_NOT_FOUND', error: 'Existing license key not found for renewal.' }, req);
+        }
+        existingLicenseKey = existingLic.key;
+      }
+      const rawHwid = String(body.hwid || '').trim();
+      const hwid = HWID_REGEX.test(rawHwid) ? rawHwid : '';
+
+      const order = await store.createOrder({
+        provider,
+        plan,
+        amountEgp: pricing.priceEgp,
+        customerName,
+        customerPhone,
+        customerEmail,
+        transferRef,
+        existingLicenseKey,
+        hwid,
+      });
+
+      return sendJson(res, 201, { success: true, orderId: order.orderId, status: order.status }, req);
+    }
+
+    if (req.method === 'GET' && pathname === '/api/checkout/status') {
+      if (isRateLimited(clientIp, 120, 60_000)) {
+        return sendJson(res, 429, { success: false, code: 'RATE_LIMITED', error: 'Too many requests.' }, req);
+      }
+      const orderId = String(reqUrl.searchParams.get('orderId') || '').trim().toUpperCase();
+      if (!ORDER_ID_REGEX.test(orderId)) {
+        return sendJson(res, 400, { success: false, code: 'BAD_ORDER_ID', error: 'Invalid order ID.' }, req);
+      }
+      const order = await store.getOrder(orderId);
+      if (!order) {
+        return sendJson(res, 404, { success: false, code: 'ORDER_NOT_FOUND', error: 'Order not found.' }, req);
+      }
+      let expiresAt = null;
+      if (order.status === 'paid' && order.issuedLicenseKey) {
+        const lic = await store.get(order.issuedLicenseKey);
+        expiresAt = lic ? lic.expiresAt : null;
+      }
+      return sendJson(
+        res,
+        200,
+        {
+          success: true,
+          orderId: order.orderId,
+          status: order.status,
+          plan: order.plan,
+          amountEgp: order.amountEgp,
+          isRenewal: Boolean(order.isRenewal),
+          ...(order.status === 'paid' ? { issuedLicenseKey: order.issuedLicenseKey || '' } : {}),
+          expiresAt,
+          rejectReason: order.rejectReason || '',
+        },
+        req
+      );
+    }
+
+    // ---- Future-Proof Payment Webhook Endpoint ----
+    const webhookMatch = pathname.match(/^\/api\/webhooks\/payment\/([a-z_]+)$/);
+    if (req.method === 'POST' && webhookMatch) {
+      const provider = webhookMatch[1];
+      if (!ALLOWED_WEBHOOK_PROVIDERS.has(provider)) {
+        return sendJson(res, 404, { success: false, error: 'Unsupported payment provider.' }, req);
+      }
+      const providerSecret = process.env[`WEBHOOK_SECRET_${provider.toUpperCase()}`] || WEBHOOK_SECRET;
+      if (!providerSecret) {
+        return sendJson(res, 503, { success: false, code: 'WEBHOOK_DISABLED', error: 'Webhook secret not configured.' }, req);
+      }
+      const rawBody = await readRawBody(req);
+      const signature = req.headers['x-signature'] || req.headers['x-webhook-signature'] || '';
+      if (!verifyHmacSignature(rawBody, String(signature), providerSecret)) {
+        return sendJson(res, 401, { success: false, code: 'INVALID_SIGNATURE', error: 'Invalid webhook signature.' }, req);
+      }
+
+      let parsedBody;
+      try {
+        parsedBody = JSON.parse(rawBody.toString('utf8') || '{}');
+      } catch {
+        return sendJson(res, 400, { success: false, code: 'BAD_JSON', error: 'Invalid JSON payload.' }, req);
+      }
+
+      const evt = normalizeWebhookPayload(provider, parsedBody, process.env);
+      if (!evt || evt.type === 'ignored') {
+        return sendJson(res, 200, { success: true, ignored: true }, req);
+      }
+
+      if (evt.type === 'paid') {
+        if (evt.eventId) {
+          const existingEvt = await store.findOrderByProviderEventId(evt.eventId);
+          if (existingEvt && existingEvt.status === 'paid') {
+            return sendJson(
+              res,
+              200,
+              {
+                success: true,
+                duplicate: true,
+                alreadyProcessed: true,
+                orderId: existingEvt.orderId,
+                licenseKey: existingEvt.issuedLicenseKey || '',
+                isRenewal: Boolean(existingEvt.isRenewal),
+              },
+              req
+            );
+          }
+        }
+
+        let targetOrder = null;
+        if (evt.orderId) {
+          const maybePending = await store.getOrder(evt.orderId);
+          if (maybePending && maybePending.status === 'pending') {
+            targetOrder = await store.updateOrder(maybePending.orderId, {
+              ...(evt.eventId ? { providerEventId: evt.eventId } : {}),
+              ...(evt.providerOrderRef ? { providerOrderRef: evt.providerOrderRef } : {}),
+              ...(evt.subscriptionId ? { subscriptionId: evt.subscriptionId } : {}),
+            });
+          } else if (maybePending && maybePending.status === 'paid') {
+            return sendJson(
+              res,
+              200,
+              {
+                success: true,
+                duplicate: true,
+                alreadyProcessed: true,
+                orderId: maybePending.orderId,
+                licenseKey: maybePending.issuedLicenseKey || '',
+                isRenewal: Boolean(maybePending.isRenewal),
+              },
+              req
+            );
+          }
+        }
+
+        if (!targetOrder) {
+          try {
+            targetOrder = await store.createOrder({
+              provider,
+              providerEventId: evt.eventId,
+              providerOrderRef: evt.providerOrderRef,
+              plan: evt.plan,
+              amountEgp: evt.amountEgp,
+              customerName: evt.customerName,
+              customerPhone: evt.customerPhone,
+              customerEmail: evt.customerEmail,
+              existingLicenseKey: evt.existingLicenseKey,
+              hwid: evt.hwid,
+              subscriptionId: evt.subscriptionId,
+            });
+          } catch (err) {
+            return sendJson(
+              res,
+              400,
+              { success: false, code: err.code || 'INVALID_ORDER', error: err.message || 'Invalid order payload.' },
+              req
+            );
+          }
+        }
+
+        const fulfilled = await store.fulfillPaidOrder(targetOrder.orderId);
+        if (!fulfilled.ok) {
+          return sendJson(
+            res,
+            fulfilled.code === 'ORDER_NOT_FOUND' ? 404 : 400,
+            { success: false, code: fulfilled.code, error: fulfilled.error },
+            req
+          );
+        }
+        if (!fulfilled.alreadyProcessed) {
+          await sendLicenseEmail({
+            order: fulfilled.order,
+            license: fulfilled.license,
+            env: { RESEND_API_KEY, RESEND_FROM },
+          });
+        }
+        return sendJson(
+          res,
+          200,
+          {
+            success: true,
+            orderId: fulfilled.order.orderId,
+            licenseKey: fulfilled.license ? fulfilled.license.key : '',
+            isRenewal: Boolean(fulfilled.isRenewal),
+            alreadyProcessed: Boolean(fulfilled.alreadyProcessed),
+            ...(fulfilled.alreadyProcessed ? { duplicate: true } : {}),
+          },
+          req
+        );
+      }
+
+      if (evt.type === 'refunded') {
+        let target = evt.orderId ? await store.getOrder(evt.orderId) : null;
+        if (!target && evt.providerOrderRef) {
+          target = await store.findOrderByProviderRef(provider, evt.providerOrderRef);
+        }
+        if (!target) {
+          return sendJson(res, 404, { success: false, code: 'ORDER_NOT_FOUND', error: 'Order not found for refund.' }, req);
+        }
+        const revoked = await store.revokeOrder(target.orderId);
+        if (!revoked.ok) {
+          return sendJson(res, 400, { success: false, code: revoked.code, error: revoked.error }, req);
+        }
+        return sendJson(
+          res,
+          200,
+          {
+            success: true,
+            orderId: revoked.order.orderId,
+            status: revoked.order.status,
+            alreadyProcessed: Boolean(revoked.alreadyProcessed),
+          },
+          req
+        );
+      }
+    }
+
+    // ---- Campaign Self-Serve Free Trial (1 PC = 1 Trial) ----
+    if (req.method === 'POST' && pathname === '/api/license/start-trial') {
+      if (isRateLimited(`trial:${clientIp}`, 5, 10 * 60_000)) {
+        return sendJson(res, 429, { success: false, code: 'RATE_LIMITED', error: 'Too many trial requests. Try again later.' }, req);
+      }
+      if (!PRIVATE_KEY_PEM) {
+        return sendJson(res, 500, { success: false, code: 'SERVER_MISCONFIGURED', error: 'Signing key not configured.' }, req);
+      }
+      const body = await readJsonBody(req);
+      const hwid = String(body.hwid || '').trim().slice(0, 128);
+      if (!hwid || !HWID_REGEX.test(hwid)) {
+        return sendJson(res, 400, { success: false, code: 'BAD_REQUEST', error: 'Valid hwid is required.' }, req);
+      }
+      const trialRes = await store.startTrial({
+        hwid,
+        customerName: String(body.customerName || '').trim().slice(0, 120),
+        customerPhone: String(body.customerPhone || '').trim().slice(0, 32),
+        customerEmail: String(body.customerEmail || '').trim().slice(0, 160),
+        trialDays: TRIAL_DAYS,
+        deviceName: String(body.deviceName || '').slice(0, 100),
+        appVersion: String(body.appVersion || '').slice(0, 32),
+        termsVersionAccepted: String(body.termsVersionAccepted || '').slice(0, 32),
+      });
+      if (!trialRes.ok) {
+        return sendJson(
+          res,
+          403,
+          {
+            success: false,
+            code: trialRes.code,
+            error: 'A free trial was already used on this PC. Please purchase a license.',
+          },
+          req
+        );
+      }
+      const serverNow = Date.now();
+      const entitlements = resolveEntitlements(trialRes.license);
+      const usage = store.computeUsageSnapshot(trialRes.license, entitlements, serverNow);
+      const daysRemaining = computeDaysRemaining(trialRes.license.expiresAt);
+      const leaseToken = signLease(trialRes.license, hwid, PRIVATE_KEY_PEM, serverNow);
+      const update = await store.getReleases();
+      return sendJson(
+        res,
+        200,
+        {
+          success: true,
+          licenseKey: trialRes.license.key,
+          leaseToken,
+          lease: leaseToken,
+          serverTime: serverNow,
+          daysRemaining,
+          usage,
+          update,
+          license: {
+            plan: trialRes.license.plan,
+            customerName: trialRes.license.customerName,
+            expiresAt: trialRes.license.expiresAt,
+            daysRemaining,
+            maxSeats: trialRes.license.maxSeats,
+            entitlements,
+            termsVersionAccepted: trialRes.license.termsVersionAccepted || '',
+          },
+        },
+        req
+      );
+    }
+
     // ---- Public Client License Endpoints ----
     if (pathname.startsWith('/api/license/')) {
       if (isRateLimited(clientIp, 60, 60_000)) {
@@ -1510,6 +2081,96 @@ async function handleRequest(req, res) {
         return sendJson(res, 401, { success: false, error: 'Unauthorized' }, req);
       }
       clearAdminFailure(clientIp);
+
+      if (req.method === 'GET' && pathname === '/api/admin/orders') {
+        const list = await store.listOrders();
+        const enriched = await Promise.all(
+          list.map(async (o) => {
+            if (o.status === 'paid' && o.issuedLicenseKey) {
+              const lic = await store.get(o.issuedLicenseKey);
+              return { ...o, whatsappUrl: buildWhatsAppDeliveryUrl(o, lic || { key: o.issuedLicenseKey, plan: o.plan }) };
+            }
+            return { ...o, whatsappUrl: '' };
+          })
+        );
+        return sendJson(res, 200, { success: true, orders: enriched }, req);
+      }
+
+      const orderActionMatch = pathname.match(/^\/api\/admin\/orders\/([^/]+)\/(approve|reject|refund)$/);
+      if (req.method === 'POST' && orderActionMatch) {
+        const orderId = decodeURIComponent(orderActionMatch[1]).toUpperCase();
+        const action = orderActionMatch[2];
+        const body = await readJsonBody(req);
+
+        if (action === 'approve') {
+          const result = await store.fulfillPaidOrder(orderId);
+          if (!result.ok) {
+            return sendJson(
+              res,
+              result.code === 'ORDER_NOT_FOUND' ? 404 : 400,
+              { success: false, code: result.code, error: result.error },
+              req
+            );
+          }
+          if (!result.alreadyProcessed) {
+            await sendLicenseEmail({
+              order: result.order,
+              license: result.license,
+              env: { RESEND_API_KEY, RESEND_FROM },
+            });
+          }
+          const whatsappUrl = buildWhatsAppDeliveryUrl(result.order, result.license);
+          return sendJson(
+            res,
+            200,
+            {
+              success: true,
+              order: result.order,
+              license: result.license ? { ...result.license, entitlements: resolveEntitlements(result.license) } : null,
+              alreadyProcessed: Boolean(result.alreadyProcessed),
+              isRenewal: Boolean(result.isRenewal),
+              whatsappUrl,
+            },
+            req
+          );
+        }
+
+        if (action === 'reject') {
+          const result = await store.rejectOrder(orderId, body.reason || '');
+          if (!result.ok) {
+            return sendJson(
+              res,
+              result.code === 'ORDER_NOT_FOUND' ? 404 : 400,
+              { success: false, code: result.code, error: result.error },
+              req
+            );
+          }
+          return sendJson(res, 200, { success: true, order: result.order }, req);
+        }
+
+        if (action === 'refund') {
+          const result = await store.revokeOrder(orderId);
+          if (!result.ok) {
+            return sendJson(
+              res,
+              result.code === 'ORDER_NOT_FOUND' ? 404 : 400,
+              { success: false, code: result.code, error: result.error },
+              req
+            );
+          }
+          return sendJson(
+            res,
+            200,
+            {
+              success: true,
+              order: result.order,
+              license: result.license,
+              alreadyProcessed: Boolean(result.alreadyProcessed),
+            },
+            req
+          );
+        }
+      }
 
       if (req.method === 'GET' && pathname === '/api/admin/licenses') {
         const list = (await store.list()).map((l) => ({

@@ -14,6 +14,9 @@ import {
   ExternalLink,
   Sun,
   Moon,
+  Sparkles,
+  ShoppingCart,
+  RotateCw,
 } from 'lucide-react';
 import { TermsModal } from './TermsModal';
 
@@ -34,8 +37,15 @@ export interface ClientLicenseUsage {
 export interface ClientLicenseEntitlements {
   maxSessions: number;
   maxMessagesPerDay: number;
+  maxNumberCheckLimit?: number | null;
+  allowDuplicateCheck?: boolean;
   allowAiAutoReply: boolean;
+  allowHotLeadAlerts?: boolean;
+  allowIntentRadar?: boolean | 'teaser';
   allowGroupSuite: boolean;
+  maxVariations?: number | null;
+  maxFollowUpSteps?: number | null;
+  maxFollowUps?: number | null;
 }
 
 export interface ClientLicenseStatus {
@@ -65,6 +75,9 @@ export function LicenseGate({ children }: LicenseGateProps) {
   const [status, setStatus] = useState<ClientLicenseStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [activating, setActivating] = useState(false);
+  const [trialBusy, setTrialBusy] = useState(false);
+  const [trialPhone, setTrialPhone] = useState('');
+  const [checkingRenewal, setCheckingRenewal] = useState(false);
   const [licenseKey, setLicenseKey] = useState('');
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [termsModalOpen, setTermsModalOpen] = useState(false);
@@ -187,6 +200,72 @@ export function LicenseGate({ children }: LicenseGateProps) {
     await navigator.clipboard?.writeText(status.hwid).catch(() => {});
     setCopiedHwid(true);
     setTimeout(() => setCopiedHwid(false), 1800);
+  };
+
+  const openCheckout = async (renew: boolean) => {
+    setErrorMsg('');
+    try {
+      const res = await fetch('/api/license', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'checkout-url', renew }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.url) {
+        setErrorMsg(data?.error || 'Could not open checkout page.');
+        return;
+      }
+      window.open(data.url, '_blank', 'noopener,noreferrer');
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not open checkout page.');
+    }
+  };
+
+  const handleStartTrial = async () => {
+    if (!termsAccepted) {
+      setErrorMsg('Please accept the Terms of Service and Privacy Policy first.');
+      return;
+    }
+    setTrialBusy(true);
+    setErrorMsg('');
+    try {
+      const res = await fetch('/api/license', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'start-trial',
+          termsAccepted: true,
+          customerPhone: trialPhone.trim(),
+        }),
+      });
+      const data = await res.json();
+      setStatus(data);
+      if (!data.valid) {
+        setErrorMsg(data.error || 'Could not start free trial.');
+      }
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not start free trial.');
+    } finally {
+      setTrialBusy(false);
+    }
+  };
+
+  const handleCheckRenewal = async () => {
+    setCheckingRenewal(true);
+    setErrorMsg('');
+    try {
+      const res = await fetch('/api/license?sync=1', { cache: 'no-store' });
+      const data = await res.json();
+      setStatus(data);
+      applyThemeFromStatus(data.uiTheme);
+      if (!data.valid) {
+        setErrorMsg('Payment not confirmed yet. Please try again in a minute.');
+      }
+    } catch {
+      setErrorMsg('Unable to reach local license service.');
+    } finally {
+      setCheckingRenewal(false);
+    }
   };
 
   if (loading) {
@@ -351,7 +430,7 @@ export function LicenseGate({ children }: LicenseGateProps) {
                     1
                   </span>
                   <span className="pt-0.5">
-                    Enter the monthly <strong>License Key</strong> you received after purchase
+                    Enter your <strong>License Key</strong>, start a free trial, or buy a license
                   </span>
                 </li>
                 <li className="relative flex items-start gap-3.5">
@@ -385,88 +464,165 @@ export function LicenseGate({ children }: LicenseGateProps) {
             </div>
 
             {/* Right Column: License Form */}
-            <form onSubmit={handleActivate} className="md:col-span-6 space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-[var(--wa-ink)] mb-1.5">
-                  License Key
-                </label>
-                <div className="relative">
-                  <KeyRound className="w-4 h-4 text-[var(--wa-ink-muted)] absolute left-3.5 top-3.5" />
-                  <input
-                    type="text"
-                    value={licenseKey}
-                    onChange={(e) => setLicenseKey(e.target.value)}
-                    placeholder="WA-XXXX-XXXX-XXXX"
-                    className="w-full bg-[var(--wa-panel-alt)] border border-[var(--wa-border-strong)] rounded-xl pl-10 pr-3.5 py-2.5 text-sm font-mono uppercase text-[var(--wa-ink)] placeholder:text-[var(--wa-ink-muted)] focus:outline-none focus:border-[var(--quart-accent)]"
-                    required
-                  />
-                </div>
-              </div>
-
-              <label className="flex items-start gap-2.5 cursor-pointer select-none pt-1">
-                <input
-                  type="checkbox"
-                  checked={termsAccepted}
-                  onChange={(e) => setTermsAccepted(e.target.checked)}
-                  className="mt-0.5 w-4 h-4 accent-[#008069] rounded cursor-pointer"
-                />
-                <span className="text-xs text-[var(--wa-ink-muted)] leading-relaxed">
-                  I agree to the{' '}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTermsTab('terms');
-                      setTermsModalOpen(true);
-                    }}
-                    className="text-[#008069] font-semibold underline cursor-pointer"
-                  >
-                    Terms of Service
-                  </button>{' '}
-                  &amp;{' '}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTermsTab('privacy');
-                      setTermsModalOpen(true);
-                    }}
-                    className="text-[#008069] font-semibold underline cursor-pointer"
-                  >
-                    Privacy Policy
-                  </button>
-                  .
-                </span>
-              </label>
-
-              {(() => {
-                const displayError =
-                  errorMsg || (status?.error && status.code !== 'UNACTIVATED' ? status.error : '');
-                if (!displayError) return null;
-                return (
-                  <div className="p-3 rounded-xl wa-alert-error text-xs flex items-start gap-2">
-                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-                    <span>{displayError}</span>
+            <div className="md:col-span-6 space-y-4">
+              {status?.code === 'EXPIRED' && (
+                <div className="p-4 rounded-xl wa-alert-warn space-y-3">
+                  <div className="space-y-1">
+                    <p className="text-xs font-semibold">Your license has expired</p>
+                    <p className="text-[11px] opacity-90">
+                      Renew online via InstaPay or Vodafone Cash to extend your existing key immediately after confirmation.
+                    </p>
                   </div>
-                );
-              })()}
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void openCheckout(true)}
+                      className="flex-1 py-2 px-4 rounded-full bg-[#25D366] hover:bg-[#1EBE5D] text-[#111B21] border border-[#111B21] text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <ShoppingCart className="w-3.5 h-3.5" />
+                      <span>Renew License Now</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={checkingRenewal}
+                      onClick={() => void handleCheckRenewal()}
+                      className="flex-1 py-2 px-4 rounded-full bg-[var(--wa-panel)] hover:bg-[var(--wa-panel-alt)] text-[var(--wa-ink)] border border-[var(--wa-border-strong)] text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      <RotateCw className={`w-3.5 h-3.5 ${checkingRenewal ? 'animate-spin' : ''}`} />
+                      <span>Refresh / Check Renewal</span>
+                    </button>
+                  </div>
+                </div>
+              )}
 
-              <button
-                type="submit"
-                disabled={activating || !licenseKey.trim()}
-                className="w-full py-2.5 px-5 rounded-full bg-[#25D366] hover:bg-[#1EBE5D] text-[#111B21] border border-[#111B21] text-sm font-semibold flex items-center justify-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
-              >
-                {activating ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    Activating...
-                  </>
-                ) : (
-                  <>
-                    <ShieldCheck className="w-4 h-4" />
-                    Activate License
-                  </>
-                )}
-              </button>
-            </form>
+              <form onSubmit={handleActivate} className="space-y-4">
+                <div>
+                  <label className="block text-xs font-semibold text-[var(--wa-ink)] mb-1.5">
+                    License Key
+                  </label>
+                  <div className="relative">
+                    <KeyRound className="w-4 h-4 text-[var(--wa-ink-muted)] absolute left-3.5 top-3.5" />
+                    <input
+                      type="text"
+                      value={licenseKey}
+                      onChange={(e) => setLicenseKey(e.target.value)}
+                      placeholder="WA-XXXX-XXXX-XXXX"
+                      className="w-full bg-[var(--wa-panel-alt)] border border-[var(--wa-border-strong)] rounded-xl pl-10 pr-3.5 py-2.5 text-sm font-mono uppercase text-[var(--wa-ink)] placeholder:text-[var(--wa-ink-muted)] focus:outline-none focus:border-[var(--quart-accent)]"
+                      required
+                    />
+                  </div>
+                </div>
+
+                <label className="flex items-start gap-2.5 cursor-pointer select-none pt-1">
+                  <input
+                    type="checkbox"
+                    checked={termsAccepted}
+                    onChange={(e) => setTermsAccepted(e.target.checked)}
+                    className="mt-0.5 w-4 h-4 accent-[#008069] rounded cursor-pointer"
+                  />
+                  <span className="text-xs text-[var(--wa-ink-muted)] leading-relaxed">
+                    I agree to the{' '}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTermsTab('terms');
+                        setTermsModalOpen(true);
+                      }}
+                      className="text-[#008069] font-semibold underline cursor-pointer"
+                    >
+                      Terms of Service
+                    </button>{' '}
+                    &amp;{' '}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTermsTab('privacy');
+                        setTermsModalOpen(true);
+                      }}
+                      className="text-[#008069] font-semibold underline cursor-pointer"
+                    >
+                      Privacy Policy
+                    </button>
+                    .
+                  </span>
+                </label>
+
+                {(() => {
+                  const displayError =
+                    errorMsg || (status?.error && status.code !== 'UNACTIVATED' ? status.error : '');
+                  if (!displayError) return null;
+                  return (
+                    <div className="p-3 rounded-xl wa-alert-error text-xs flex items-start gap-2">
+                      <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                      <span>{displayError}</span>
+                    </div>
+                  );
+                })()}
+
+                <button
+                  type="submit"
+                  disabled={activating || !licenseKey.trim()}
+                  className="w-full py-2.5 px-5 rounded-full bg-[#25D366] hover:bg-[#1EBE5D] text-[#111B21] border border-[#111B21] text-sm font-semibold flex items-center justify-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
+                >
+                  {activating ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      Activating...
+                    </>
+                  ) : (
+                    <>
+                      <ShieldCheck className="w-4 h-4" />
+                      Activate License
+                    </>
+                  )}
+                </button>
+              </form>
+
+              {status?.code !== 'EXPIRED' && (
+                <div className="space-y-3 pt-1">
+                  <div className="flex items-center gap-3">
+                    <div className="h-[1px] flex-1 bg-[var(--wa-border-strong)]" />
+                    <span className="text-[11px] uppercase tracking-wider text-[var(--wa-ink-muted)] font-medium">
+                      or
+                    </span>
+                    <div className="h-[1px] flex-1 bg-[var(--wa-border-strong)]" />
+                  </div>
+
+                  <input
+                    type="tel"
+                    value={trialPhone}
+                    onChange={(e) => setTrialPhone(e.target.value)}
+                    placeholder="WhatsApp number (optional)"
+                    className="w-full bg-[var(--wa-panel-alt)] border border-[var(--wa-border-strong)] rounded-xl px-3.5 py-2 text-xs text-[var(--wa-ink)] placeholder:text-[var(--wa-ink-muted)] focus:outline-none focus:border-[var(--quart-accent)]"
+                  />
+
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <button
+                      type="button"
+                      disabled={trialBusy}
+                      onClick={() => void handleStartTrial()}
+                      className="flex-1 py-2.5 px-4 rounded-full bg-[#111B21] hover:bg-[#222e35] text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
+                    >
+                      {trialBusy ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Sparkles className="w-3.5 h-3.5" />
+                      )}
+                      <span>Start Free Trial</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => void openCheckout(false)}
+                      className="flex-1 py-2.5 px-4 rounded-full bg-[var(--wa-panel-alt)] hover:bg-[var(--wa-active)] text-[var(--wa-ink)] border border-[var(--wa-border-strong)] text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <ShoppingCart className="w-3.5 h-3.5" />
+                      <span>Buy License</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         )}
       </div>

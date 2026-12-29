@@ -22,7 +22,9 @@ import {
   Clock,
   Mic,
   FileText,
+  Lock,
 } from 'lucide-react';
+import { openLicenseUpgradeCheckout } from '@/components/TrialFeatureLock';
 import {
   MessageVariation,
   VariationCondition,
@@ -98,6 +100,8 @@ interface MessageBuilderSectionProps {
   hideInlinePreview?: boolean;
   onActiveVariationChange?: (index: number) => void;
   onDirectionModeChange?: (dir: 'auto' | 'rtl' | 'ltr') => void;
+  maxVariations?: number | null;
+  maxFollowUpSteps?: number | null;
 }
 
 export function MessageBuilderSection({
@@ -108,6 +112,8 @@ export function MessageBuilderSection({
   hideInlinePreview = false,
   onActiveVariationChange,
   onDirectionModeChange,
+  maxVariations = null,
+  maxFollowUpSteps = null,
 }: MessageBuilderSectionProps) {
   const [activeVariationIndex, setActiveVariationIndex] = useState(0);
   const [previewRowIndex, setPreviewRowIndex] = useState(0);
@@ -117,6 +123,7 @@ export function MessageBuilderSection({
   const [showRuleEditor, setShowRuleEditor] = useState(false);
   const [dirMode, setDirMode] = useState<'auto' | 'rtl' | 'ltr'>('auto');
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const variationNameInputRef = useRef<HTMLInputElement>(null);
   const stepTextareaRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
 
   const selectVariationIndex = (idx: number) => {
@@ -146,6 +153,24 @@ export function MessageBuilderSection({
   const spintaxBlocks = extractSpintaxBlocks(currentVariation?.content || '');
   const spintaxVariantCount = spintaxBlocks.reduce((acc, opts) => acc * opts.length, 1);
 
+  const handleVariationTitleChange = (title: string) => {
+    const updated = [...variations];
+    if (updated[activeVariationIndex]) {
+      updated[activeVariationIndex] = {
+        ...updated[activeVariationIndex],
+        title,
+      };
+      onUpdateVariations(updated);
+    }
+  };
+
+  const handleVariationTitleBlur = () => {
+    const current = variations[activeVariationIndex];
+    if (current && !current.title.trim()) {
+      handleVariationTitleChange(`Variation ${activeVariationIndex + 1}`);
+    }
+  };
+
   const handleTextareaChange = (val: string) => {
     const updated = [...variations];
     if (updated[activeVariationIndex]) {
@@ -157,7 +182,14 @@ export function MessageBuilderSection({
     }
   };
 
+  const variationsLocked =
+    typeof maxVariations === 'number' && maxVariations > 0 && variations.length >= maxVariations;
+
   const handleAddVariation = () => {
+    if (variationsLocked) {
+      void openLicenseUpgradeCheckout(true);
+      return;
+    }
     const nextNum = variations.length + 1;
     const newVar: MessageVariation = {
       id: `var_${Date.now()}_${Math.random().toString(36).substring(2, 5)}`,
@@ -281,7 +313,14 @@ export function MessageBuilderSection({
     }
   };
 
+  const followUpsLocked =
+    typeof maxFollowUpSteps === 'number' && maxFollowUpSteps >= 0 && currentSteps.length >= maxFollowUpSteps;
+
   const handleAddStep = () => {
+    if (followUpsLocked) {
+      void openLicenseUpgradeCheckout(true);
+      return;
+    }
     const nextStep: VariationStep = {
       id: `step_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       content: '',
@@ -435,10 +474,13 @@ export function MessageBuilderSection({
         <button
           type="button"
           onClick={handleAddVariation}
-          className="px-4 py-1.5 text-xs wa-pill-secondary flex items-center gap-1.5 cursor-pointer self-start sm:self-auto"
+          className={`px-4 py-1.5 text-xs wa-pill-secondary flex items-center gap-1.5 cursor-pointer self-start sm:self-auto ${
+            variationsLocked ? 'opacity-80' : ''
+          }`}
+          title={variationsLocked ? `Free Trial limit: ${maxVariations} variation. Upgrade to unlock A/B variations.` : 'Add message variation'}
         >
-          <Plus className="w-3.5 h-3.5" />
-          <span>Add variation</span>
+          {variationsLocked ? <Lock className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
+          <span>{variationsLocked ? 'Add variation (Locked — Upgrade)' : 'Add variation'}</span>
         </button>
       </div>
 
@@ -486,6 +528,11 @@ export function MessageBuilderSection({
             <div
               key={varObj.id}
               onClick={() => selectVariationIndex(idx)}
+              onDoubleClick={() => {
+                selectVariationIndex(idx);
+                setTimeout(() => variationNameInputRef.current?.select(), 30);
+              }}
+              title="Click to edit, double-click to rename"
               className={`px-3.5 py-1.5 rounded-full text-xs font-medium cursor-pointer border transition-all flex items-center gap-2 whitespace-nowrap ${
                 isActive
                   ? 'bg-[var(--quart-cta-bg)] text-[var(--quart-cta-ink)] border-[var(--quart-cta-bg)] font-semibold'
@@ -518,9 +565,30 @@ export function MessageBuilderSection({
       <div className={`grid grid-cols-1 ${hideInlinePreview ? '' : 'lg:grid-cols-2'} gap-6`}>
         {/* Left Column: Textarea & Variable Inserter */}
         <div className="space-y-3">
+          {/* Editable Variation Name (used in Campaign X-Ray A/B Winner stats) */}
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2 p-2.5 rounded-xl bg-[var(--wa-panel-alt)] border border-[var(--wa-border)]">
+            <label
+              htmlFor="variation-name-input"
+              className="text-[11px] font-mono uppercase tracking-wider font-semibold text-[var(--wa-ink-muted)] shrink-0"
+            >
+              Variation Name
+            </label>
+            <input
+              id="variation-name-input"
+              ref={variationNameInputRef}
+              type="text"
+              dir="auto"
+              value={currentVariation?.title || ''}
+              onChange={(e) => handleVariationTitleChange(e.target.value)}
+              onBlur={handleVariationTitleBlur}
+              placeholder="e.g. Direct Price Offer, Short Curiosity Hook, Gulf Formal"
+              className="flex-1 min-w-0 px-3 py-1.5 rounded-lg bg-[var(--wa-input-bg)] border border-[var(--wa-border-strong)] text-xs font-semibold text-[var(--wa-ink)] placeholder:text-[var(--wa-ink-muted)] placeholder:font-normal focus:border-[var(--quart-accent)] bidi-plaintext"
+            />
+          </div>
+
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <label className="text-xs font-semibold text-[var(--wa-ink)]">
-              Message content ({currentVariation?.title})
+              Message content ({currentVariation?.title || `Variation ${activeVariationIndex + 1}`})
             </label>
             <div className="flex items-center gap-2 flex-wrap">
               {selectedText.trim().length > 0 && (
@@ -936,10 +1004,13 @@ export function MessageBuilderSection({
               <button
                 type="button"
                 onClick={handleAddStep}
-                className="px-3 py-1.5 rounded-full wa-pill-secondary text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                className={`px-3 py-1.5 rounded-full wa-pill-secondary text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+                  followUpsLocked ? 'opacity-80' : ''
+                }`}
+                title={followUpsLocked ? `Free Trial limit: ${maxFollowUpSteps} follow-up message. Upgrade for multi-step sequences.` : 'Add follow-up message'}
               >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Add follow-up message</span>
+                {followUpsLocked ? <Lock className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
+                <span>{followUpsLocked ? 'Add follow-up (Locked — Upgrade)' : 'Add follow-up message'}</span>
               </button>
             </div>
 

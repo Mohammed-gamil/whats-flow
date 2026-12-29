@@ -24,13 +24,18 @@ export function isMasterLicenseKey(key: string): boolean {
 export interface LicenseEntitlements {
   maxSessions: number;
   maxMessagesPerDay: number;
+  maxNumberCheckLimit?: number | null;
+  allowDuplicateCheck?: boolean;
   allowAiAutoReply: boolean;
+  allowHotLeadAlerts?: boolean;
+  allowIntentRadar?: boolean | 'teaser';
   allowGroupSuite: boolean;
   allowMultiSessionCampaign?: boolean;
   allowAutoReact?: boolean;
   allowReadReceipts?: boolean;
-  maxVariations?: number;
-  maxFollowUpSteps?: number;
+  maxVariations?: number | null;
+  maxFollowUpSteps?: number | null;
+  maxFollowUps?: number | null;
   allowMediaSteps?: boolean;
 }
 
@@ -46,47 +51,74 @@ export interface UpdateManifest {
 export const DEFAULT_ENTITLEMENTS: LicenseEntitlements = {
   maxSessions: 3,
   maxMessagesPerDay: 500,
+  maxNumberCheckLimit: null,
+  allowDuplicateCheck: true,
   allowAiAutoReply: true,
+  allowHotLeadAlerts: true,
+  allowIntentRadar: true,
   allowGroupSuite: true,
   allowMultiSessionCampaign: true,
   allowAutoReact: true,
   allowReadReceipts: true,
-  maxVariations: 10,
-  maxFollowUpSteps: 5,
+  maxVariations: null,
+  maxFollowUpSteps: null,
+  maxFollowUps: null,
   allowMediaSteps: true,
 };
 
 const UNLIMITED_ENTITLEMENTS: LicenseEntitlements = {
   maxSessions: 50,
   maxMessagesPerDay: 50000,
+  maxNumberCheckLimit: null,
+  allowDuplicateCheck: true,
   allowAiAutoReply: true,
+  allowHotLeadAlerts: true,
+  allowIntentRadar: true,
   allowGroupSuite: true,
   allowMultiSessionCampaign: true,
   allowAutoReact: true,
   allowReadReceipts: true,
-  maxVariations: 50,
-  maxFollowUpSteps: 20,
+  maxVariations: null,
+  maxFollowUpSteps: null,
+  maxFollowUps: null,
   allowMediaSteps: true,
 };
 
 function normalizeEntitlements(raw: any): LicenseEntitlements {
   if (!raw || typeof raw !== 'object') return { ...DEFAULT_ENTITLEMENTS };
-  const clampInt = (val: any, fallback: number, min: number, max: number) => {
+  const clampNullableInt = (val: any, fallback: number | null, min: number, max: number): number | null => {
+    if (val === null) return null;
+    if (val === undefined) return fallback;
     const n = Number(val);
     if (!Number.isFinite(n)) return fallback;
     return Math.min(max, Math.max(min, Math.floor(n)));
   };
+  const resolvedFollowUps = clampNullableInt(
+    raw.maxFollowUpSteps !== undefined ? raw.maxFollowUpSteps : raw.maxFollowUps,
+    null,
+    0,
+    20
+  );
+  const resolvedIntentRadar: boolean | 'teaser' =
+    raw.allowIntentRadar === 'teaser' || typeof raw.allowIntentRadar === 'boolean'
+      ? raw.allowIntentRadar
+      : true;
   return {
     maxSessions: Math.max(1, Math.floor(Number(raw.maxSessions) || DEFAULT_ENTITLEMENTS.maxSessions)),
     maxMessagesPerDay: Math.max(1, Math.floor(Number(raw.maxMessagesPerDay) || DEFAULT_ENTITLEMENTS.maxMessagesPerDay)),
+    maxNumberCheckLimit: clampNullableInt(raw.maxNumberCheckLimit, null, 1, 10000),
+    allowDuplicateCheck: raw.allowDuplicateCheck !== undefined ? Boolean(raw.allowDuplicateCheck) : true,
     allowAiAutoReply: raw.allowAiAutoReply !== undefined ? Boolean(raw.allowAiAutoReply) : true,
+    allowHotLeadAlerts: raw.allowHotLeadAlerts !== undefined ? Boolean(raw.allowHotLeadAlerts) : true,
+    allowIntentRadar: resolvedIntentRadar,
     allowGroupSuite: raw.allowGroupSuite !== undefined ? Boolean(raw.allowGroupSuite) : true,
     allowMultiSessionCampaign:
       raw.allowMultiSessionCampaign !== undefined ? Boolean(raw.allowMultiSessionCampaign) : true,
     allowAutoReact: raw.allowAutoReact !== undefined ? Boolean(raw.allowAutoReact) : true,
     allowReadReceipts: raw.allowReadReceipts !== undefined ? Boolean(raw.allowReadReceipts) : true,
-    maxVariations: clampInt(raw.maxVariations, DEFAULT_ENTITLEMENTS.maxVariations || 10, 1, 50),
-    maxFollowUpSteps: clampInt(raw.maxFollowUpSteps, DEFAULT_ENTITLEMENTS.maxFollowUpSteps || 5, 0, 20),
+    maxVariations: clampNullableInt(raw.maxVariations, null, 1, 50),
+    maxFollowUpSteps: resolvedFollowUps,
+    maxFollowUps: resolvedFollowUps,
     allowMediaSteps: raw.allowMediaSteps !== undefined ? Boolean(raw.allowMediaSteps) : true,
   };
 }
@@ -686,6 +718,79 @@ export async function syncLicenseOnlineWithUsage(
     usage: local.usage,
     hardStopReason: local.valid ? null : local.code,
   };
+}
+
+export function buildCheckoutUrl(opts: { renew: boolean; plan?: string }): string {
+  const creds = getRawActiveCredentials();
+  const serverUrl = (creds?.serverUrl || DEFAULT_LICENSE_SERVER_URL).trim().replace(/\/+$/, '');
+  const hwid = getHardwareId();
+  const params = new URLSearchParams();
+  params.set('hwid', hwid);
+  if (opts?.renew && creds?.licenseKey && !creds.isMaster) {
+    params.set('licenseKey', creds.licenseKey);
+  }
+  if (opts?.plan) {
+    params.set('plan', opts.plan);
+  }
+  return `${serverUrl}/checkout?${params.toString()}`;
+}
+
+export async function startTrialOnline(
+  details: { customerName?: string; customerPhone?: string; customerEmail?: string },
+  termsVersionAccepted?: string
+): Promise<LicenseStatus> {
+  const hwid = getHardwareId();
+  const serverUrl = DEFAULT_LICENSE_SERVER_URL.trim().replace(/\/+$/, '');
+
+  try {
+    const res = await axios.post(
+      `${serverUrl}/api/license/start-trial`,
+      {
+        hwid,
+        deviceName: os.hostname(),
+        appVersion: getAppVersion(),
+        termsVersionAccepted: termsVersionAccepted || '',
+        customerName: details?.customerName || '',
+        customerPhone: details?.customerPhone || '',
+        customerEmail: details?.customerEmail || '',
+      },
+      { timeout: 10000, validateStatus: () => true }
+    );
+
+    if (res.status >= 400 || !res.data?.success || !res.data?.leaseToken || !res.data?.licenseKey) {
+      return {
+        valid: false,
+        code: res.data?.code || 'TRIAL_FAILED',
+        error: res.data?.error || 'Could not start free trial on this PC.',
+        hwid,
+        serverUrl,
+      };
+    }
+
+    const check = verifyLeaseToken(res.data.leaseToken, hwid, LICENSE_PUBLIC_KEY_PEM, res.data.serverTime || 0);
+    if (!check.valid) {
+      return { valid: false, code: check.code, error: check.error, hwid, serverUrl };
+    }
+
+    writeStored({
+      licenseKey: String(res.data.licenseKey).trim().toUpperCase(),
+      leaseToken: res.data.leaseToken,
+      serverUrl,
+      lastSeenServerTime: res.data.serverTime || Date.now(),
+      updatedAt: Date.now(),
+      update: res.data.update || undefined,
+    });
+
+    return getLocalLicenseStatus();
+  } catch (err: any) {
+    return {
+      valid: false,
+      code: 'SERVER_UNREACHABLE',
+      error: err?.message || 'Could not reach the license server.',
+      hwid,
+      serverUrl,
+    };
+  }
 }
 
 export async function deactivateLicenseOnline(): Promise<LicenseStatus> {

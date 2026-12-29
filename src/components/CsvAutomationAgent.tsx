@@ -25,7 +25,9 @@ import { SavedTemplatesSection } from './SavedTemplatesSection';
 import { MessageBuilderSection } from './MessageBuilderSection';
 import { DelaySettingsSection } from './DelaySettingsSection';
 import { AutomationMonitorSection } from './AutomationMonitorSection';
-import { CampaignOverlapPanel } from './CampaignOverlapPanel';
+import { CampaignOverlapPanel, OverlapFilterMode } from './CampaignOverlapPanel';
+import { TrialFeatureLock } from './TrialFeatureLock';
+import type { ClientLicenseEntitlements } from './LicenseGate';
 import { CampaignRightRail, VariationInsightItem } from './CampaignRightRail';
 import { SmoothAccordion } from './ui/MotionPrimitives';
 import { parseCsv, SAMPLE_CSV_DATASETS } from '@/lib/csv-core';
@@ -78,21 +80,27 @@ interface NumberVerifySummary {
 
 interface CsvAutomationAgentProps {
   initialFollowUpDraft?: CsvParseResult | null;
+  initialFollowUpMeta?: { isFollowUp?: boolean; segmentLabel?: string } | null;
   onClearFollowUpDraft?: () => void;
   gatewayStatus?: 'connected' | 'reconnecting' | 'disconnected';
+  entitlements?: ClientLicenseEntitlements;
 }
 
 export function CsvAutomationAgent({
   initialFollowUpDraft,
+  initialFollowUpMeta,
   onClearFollowUpDraft,
   gatewayStatus = 'connected',
+  entitlements,
 }: CsvAutomationAgentProps = {}) {
   const initialParse = parseCsv(DEFAULT_B2B_CSV, 'b2b_outreach_sample.csv');
 
   const [parseResult, setParseResult] = useState<CsvParseResult | null>(initialParse);
   const [campaignTitle, setCampaignTitle] = useState<string>('');
   const [followUpBanner, setFollowUpBanner] = useState<string | null>(null);
-  const [overlapEnabled, setOverlapEnabled] = useState<boolean>(false);
+  const [overlapEnabled, setOverlapEnabled] = useState<boolean>(true);
+  const [overlapMode, setOverlapMode] = useState<OverlapFilterMode>('exclude_all');
+  const [overlapCooldownDays, setOverlapCooldownDays] = useState<number>(7);
   const [overlapSkippedPhones, setOverlapSkippedPhones] = useState<Set<string>>(new Set());
   const [showDataSourcePanel, setShowDataSourcePanel] = useState<boolean>(false);
   const [showTemplatesPanel, setShowTemplatesPanel] = useState<boolean>(false);
@@ -174,6 +182,7 @@ export function CsvAutomationAgent({
   // Number verification state
   const [verifyingNumbers, setVerifyingNumbers] = useState<boolean>(false);
   const [verifyError, setVerifyError] = useState<string | null>(null);
+  const [verifyLimitReached, setVerifyLimitReached] = useState<number | null>(null);
   const [verifySummary, setVerifySummary] = useState<NumberVerifySummary | null>(null);
   const [verifyResults, setVerifyResults] = useState<NumberVerifyResultItem[]>([]);
 
@@ -331,7 +340,7 @@ export function CsvAutomationAgent({
     }
   }, []);
 
-  // Apply follow-up draft passed from "My Leads" one-click flow
+  // Apply follow-up draft passed from "My Leads" or "Campaign X-Ray" one-click retarget flow
   React.useEffect(() => {
     if (!initialFollowUpDraft || !initialFollowUpDraft.rows?.length) return;
     setParseResult(initialFollowUpDraft);
@@ -339,18 +348,25 @@ export function CsvAutomationAgent({
     setVerifyResults([]);
     setVerifyError(null);
     setOverlapSkippedPhones(new Set());
+    setOverlapEnabled(true);
+    setOverlapMode('allow_followup');
+    const segLabel = initialFollowUpMeta?.segmentLabel
+      ? ` (${initialFollowUpMeta.segmentLabel})`
+      : '';
     setFollowUpBanner(
-      `Loaded ${initialFollowUpDraft.rows.length} follow-up lead(s) with saved variables from My Leads.`
+      `Loaded ${initialFollowUpDraft.rows.length} retarget lead(s)${segLabel}. Follow-up Mode is enabled automatically while DNC remains strictly blocked.`
     );
     applyCountryAutoDetection(initialFollowUpDraft);
     onClearFollowUpDraft?.();
-  }, [initialFollowUpDraft, onClearFollowUpDraft, applyCountryAutoDetection]);
+  }, [initialFollowUpDraft, initialFollowUpMeta, onClearFollowUpDraft, applyCountryAutoDetection]);
 
   const handleCsvParsed = (next: CsvParseResult) => {
     setParseResult(next);
     setVerifySummary(null);
     setVerifyResults([]);
     setVerifyError(null);
+    setOverlapEnabled(true);
+    setOverlapMode('exclude_all');
     setPreviewRowIndex(0);
     applyCountryAutoDetection(next);
   };
@@ -393,8 +409,19 @@ export function CsvAutomationAgent({
 
     setVerifyingNumbers(true);
     setVerifyError(null);
+    setVerifyLimitReached(null);
 
     try {
+      const trialCap =
+        typeof entitlements?.maxNumberCheckLimit === 'number' && entitlements.maxNumberCheckLimit > 0
+          ? entitlements.maxNumberCheckLimit
+          : null;
+      if (trialCap !== null && phones.length > trialCap) {
+        setVerifyLimitReached(trialCap);
+        setVerifyError(`Trial limit reached (${trialCap} numbers). Upgrade to verify full lists.`);
+        return;
+      }
+
       const allResults: NumberVerifyResultItem[] = [];
       const CHUNK_SIZE = 500;
       for (let i = 0; i < phones.length; i += CHUNK_SIZE) {
@@ -410,6 +437,9 @@ export function CsvAutomationAgent({
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok || !data.success) {
+          if (data.limitReached && data.upgradeRequired) {
+            setVerifyLimitReached(Number(data.maxAllowed || 10));
+          }
           throw new Error(data.error || `Number verification failed (Status ${res.status})`);
         }
         if (Array.isArray(data.results)) {
@@ -471,7 +501,7 @@ export function CsvAutomationAgent({
   const recipientColName = parseResult?.recipientColumn || 'phone';
   const effectiveParseResult = React.useMemo(() => {
     if (!parseResult) return null;
-    if (!overlapEnabled || overlapSkippedPhones.size === 0) return parseResult;
+    if (overlapSkippedPhones.size === 0) return parseResult;
     const filteredRows = parseResult.rows.filter((row) => {
       const raw = String(row[recipientColName] || '').trim();
       const norm = formatWhatsAppPhone(raw, defaultCountryCode) || raw.replace(/[^\d]/g, '');
@@ -482,7 +512,7 @@ export function CsvAutomationAgent({
       rows: filteredRows,
       validRowsCount: filteredRows.length,
     };
-  }, [parseResult, overlapEnabled, overlapSkippedPhones, recipientColName, defaultCountryCode]);
+  }, [parseResult, overlapSkippedPhones, recipientColName, defaultCountryCode]);
 
   const activeRecipientsCount = effectiveParseResult?.validRowsCount || 0;
   const detectedHeadersCount = parseResult?.headers.length || 0;
@@ -575,7 +605,7 @@ export function CsvAutomationAgent({
             label: 'Overlap & Pacing',
             targetId: 'step-overlap-filter',
             done: (delaySettings.minDelaySeconds ?? delaySettings.delaySeconds ?? 15) >= 5,
-            meta: overlapEnabled ? 'Overlap ON' : `${delaySettings.minDelaySeconds ?? 15}–${delaySettings.maxDelaySeconds ?? 35}s`,
+            meta: overlapEnabled ? (overlapMode === 'allow_followup' ? 'Follow-up' : 'Dedup ON') : `${delaySettings.minDelaySeconds ?? 15}–${delaySettings.maxDelaySeconds ?? 35}s`,
           },
           {
             num: '4',
@@ -782,12 +812,18 @@ export function CsvAutomationAgent({
                     </button>
                   </div>
                 </div>
-                {verifyError && (
+                {verifyLimitReached !== null ? (
+                  <TrialFeatureLock
+                    compact
+                    title={`Trial limit reached (${verifyLimitReached} numbers).`}
+                    description="Upgrade to verify full lists."
+                  />
+                ) : verifyError ? (
                   <div className="p-3 rounded-xl wa-alert-error text-xs flex items-center gap-2">
                     <AlertTriangle className="w-4 h-4 shrink-0" />
                     <span>{verifyError}</span>
                   </div>
-                )}
+                ) : null}
                 {verifySummary && (
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                     <div className="p-2.5 rounded-xl wa-card-soft flex items-center justify-between text-xs font-mono tabular-nums">
@@ -824,18 +860,25 @@ export function CsvAutomationAgent({
               hideInlinePreview
               onActiveVariationChange={setActiveVariationIndex}
               onDirectionModeChange={setDirOverride}
+              maxVariations={entitlements?.maxVariations ?? null}
+              maxFollowUpSteps={entitlements?.maxFollowUpSteps ?? entitlements?.maxFollowUps ?? null}
             />
           </section>
 
-          {/* 3. Campaign Overlap Check */}
+          {/* 3. Duplicate-Send & DNC Protection */}
           <section id="step-overlap-filter" className="scroll-mt-4">
             <CampaignOverlapPanel
               parseResult={parseResult}
               defaultCountryCode={defaultCountryCode}
               enabled={overlapEnabled}
               onToggleEnabled={setOverlapEnabled}
+              mode={overlapMode}
+              onChangeMode={setOverlapMode}
+              cooldownDays={overlapCooldownDays}
+              onChangeCooldownDays={setOverlapCooldownDays}
               skippedPhones={overlapSkippedPhones}
               onChangeSkippedPhones={setOverlapSkippedPhones}
+              allowDuplicateCheck={entitlements?.allowDuplicateCheck !== false}
             />
           </section>
 

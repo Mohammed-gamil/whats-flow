@@ -9,8 +9,9 @@ export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
   try {
-    const campaignId = req.nextUrl.searchParams.get('campaignId') || undefined;
-    const variationIdsRaw = req.nextUrl.searchParams.get('variationIds') || '';
+    const sp = req.nextUrl.searchParams;
+    const campaignId = sp.get('campaignId') || undefined;
+    const variationIdsRaw = sp.get('variationIds') || '';
     const variationIds = variationIdsRaw
       .split(',')
       .map((s) => s.trim())

@@ -2,9 +2,11 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import {
   activateLicenseOnline,
+  buildCheckoutUrl,
   deactivateLicenseOnline,
   getLocalLicenseStatus,
   refreshLicenseOnline,
+  startTrialOnline,
 } from '@/lib/license/license-verifier';
 import { getDailyUsageSnapshot, syncLicenseAndUsageWithServer } from '@/lib/license/entitlements';
 import { TERMS_VERSION } from '@/lib/terms';
@@ -30,7 +32,10 @@ async function getSettingMeta() {
 export async function GET(req: NextRequest) {
   const forceSync = req?.nextUrl?.searchParams?.get('sync') === '1';
   let status = getLocalLicenseStatus();
-  if (!status.valid && (status.code === 'LEASE_EXPIRED' || status.code === 'NO_LEASE')) {
+  if (
+    !status.valid &&
+    (status.code === 'LEASE_EXPIRED' || status.code === 'NO_LEASE' || (forceSync && status.code === 'EXPIRED'))
+  ) {
     status = await refreshLicenseOnline();
   }
   if (status.valid) {
@@ -99,6 +104,58 @@ export async function POST(req: NextRequest) {
         },
         { status: status.valid ? 200 : 403 }
       );
+    }
+
+    if (action === 'start-trial') {
+      if (body.termsAccepted !== true) {
+        return NextResponse.json(
+          {
+            success: false,
+            code: 'TERMS_REQUIRED',
+            error: 'Please accept the Terms & Conditions and Privacy Policy before starting your trial.',
+          },
+          { status: 400 }
+        );
+      }
+
+      const status = await startTrialOnline(
+        {
+          customerName: String(body.customerName || '').trim().slice(0, 120),
+          customerPhone: String(body.customerPhone || '').trim().slice(0, 32),
+          customerEmail: String(body.customerEmail || '').trim().slice(0, 160),
+        },
+        TERMS_VERSION
+      );
+
+      if (status.valid) {
+        await prisma.systemSetting.upsert({
+          where: { id: 'default' },
+          update: { termsAcceptedVersion: TERMS_VERSION, termsAcceptedAt: new Date() },
+          create: { id: 'default', termsAcceptedVersion: TERMS_VERSION, termsAcceptedAt: new Date() },
+        });
+        await syncLicenseAndUsageWithServer({ force: true });
+      }
+
+      const [usage, meta] = await Promise.all([getDailyUsageSnapshot(), getSettingMeta()]);
+      return NextResponse.json(
+        {
+          success: status.valid,
+          ...status,
+          usage,
+          ...meta,
+          requiredTermsVersion: TERMS_VERSION,
+          needsTermsAcceptance: Boolean(status.valid && meta.termsAcceptedVersion !== TERMS_VERSION),
+        },
+        { status: status.valid ? 200 : 403 }
+      );
+    }
+
+    if (action === 'checkout-url') {
+      const url = buildCheckoutUrl({
+        renew: Boolean(body.renew),
+        plan: body.plan ? String(body.plan).trim().slice(0, 64) : undefined,
+      });
+      return NextResponse.json({ success: true, url });
     }
 
     if (action === 'accept-terms') {

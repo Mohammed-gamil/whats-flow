@@ -15,6 +15,13 @@ export async function register() {
     } catch (err) {
       console.warn("[Instrumentation] Could not start OpenWA health monitor:", err);
     }
+
+    try {
+      const { startPassiveRadarLoop } = await import("@/services/openwa-sync-service");
+      startPassiveRadarLoop();
+    } catch (err) {
+      console.warn("[Instrumentation] Could not start passive radar loop:", err);
+    }
   }
 }
 

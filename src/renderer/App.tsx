@@ -60,7 +60,7 @@ const NAV_ITEMS: Array<{
   {
     id: 'leads',
     label: 'My Leads',
-    subtitle: 'Outreach Profiles, Follow-ups & DNC',
+    subtitle: 'Replies, Campaigns, Touchpoints & DNC',
     icon: BookUser,
   },
   {
@@ -99,6 +99,7 @@ function WorkspaceShell({
   const prefersReduced = useReducedMotion();
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('automation');
   const [followUpDraft, setFollowUpDraft] = useState<CsvParseResult | null>(null);
+  const [followUpMeta, setFollowUpMeta] = useState<{ isFollowUp?: boolean; segmentLabel?: string } | null>(null);
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
   const [termsOpen, setTermsOpen] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState<boolean>(() => {
@@ -422,8 +423,13 @@ function WorkspaceShell({
             {activeTab === 'automation' && (
               <CsvAutomationAgent
                 initialFollowUpDraft={followUpDraft}
-                onClearFollowUpDraft={() => setFollowUpDraft(null)}
+                initialFollowUpMeta={followUpMeta}
+                onClearFollowUpDraft={() => {
+                  setFollowUpDraft(null);
+                  setFollowUpMeta(null);
+                }}
                 gatewayStatus={gatewayHealth.status}
+                entitlements={licStatus.entitlements}
               />
             )}
             <React.Suspense
@@ -435,14 +441,20 @@ function WorkspaceShell({
             >
               {activeTab === 'leads' && (
                 <MyLeadsPanel
-                  onCreateFollowUpCampaign={(draft) => {
+                  onCreateFollowUpCampaign={(draft, meta) => {
                     setFollowUpDraft(draft);
+                    setFollowUpMeta(meta || { isFollowUp: true });
                     handleSelectTab('automation');
                   }}
+                  onOpenChatTab={() => handleSelectTab('inbox')}
+                  gatewayStatus={gatewayHealth.status}
+                  entitlements={licStatus.entitlements}
                 />
               )}
               {activeTab === 'inbox' && <WhatsAppAgentTab />}
-              {activeTab === 'ai-reply' && <AiAutoReplySettings />}
+              {activeTab === 'ai-reply' && (
+                <AiAutoReplySettings allowAiAutoReply={licStatus.entitlements?.allowAiAutoReply} />
+              )}
               {activeTab === 'groups' && (
                 <GroupSuiteManager onImportToAutomation={() => handleSelectTab('automation')} />
               )}

@@ -198,6 +198,25 @@ export async function recordCampaignSend(input: RecordCampaignSendInput): Promis
           sentAt,
         },
       });
+
+      // Keep distinct campaignsCount accurate (guard for lightweight test mocks)
+      if (typeof prisma.campaignSendLog.findMany === 'function') {
+        const distinctRows = await prisma.campaignSendLog
+          .findMany({
+            where: { leadId: lead.id },
+            distinct: ['campaignId'],
+            select: { campaignId: true },
+          })
+          .catch(() => null);
+        if (Array.isArray(distinctRows)) {
+          await prisma.outreachLead
+            ?.update({
+              where: { id: lead.id },
+              data: { campaignsCount: distinctRows.length },
+            })
+            .catch(() => {});
+        }
+      }
     }
   } catch (err) {
     console.warn('[lead-profile-store] recordCampaignSend non-fatal error:', err);
@@ -206,20 +225,64 @@ export async function recordCampaignSend(input: RecordCampaignSendInput): Promis
 
 /**
  * Correlates an inbound WhatsApp reply to the lead profile and latest sent campaign log,
- * classifying reply speed and logging exact reply hour for insights & variation tracking.
+ * upserting organic inbound leads cleanly and logging exact reply speed/hour.
  */
 export async function recordInboundLeadReply(input: {
   phone: string;
   replyBody: string;
   repliedAt?: Date;
   defaultCountryCode?: string;
-}): Promise<{ matched: boolean; replySpeedClass?: ReplySpeedClass; replyDelaySec?: number }> {
+  senderName?: string | null;
+  waMessageId?: string | null;
+  isLive?: boolean;
+  messageTimestampMs?: number;
+}): Promise<{
+  matched: boolean;
+  isOrganic?: boolean;
+  replySpeedClass?: ReplySpeedClass;
+  replyDelaySec?: number;
+}> {
   try {
-    const lead = await findLeadByPhoneCandidates(input.phone, input.defaultCountryCode || '20');
-    if (!lead) return { matched: false };
+    const cc = input.defaultCountryCode || '20';
+    const normalizedPhone = normalizeDncPhone(input.phone, cc);
+    if (!normalizedPhone || normalizedPhone.length < 5) return { matched: false };
 
     const repliedAt = input.repliedAt || new Date();
     const replyHour = repliedAt.getHours();
+    const snippet = String(input.replyBody || '').trim().slice(0, 240);
+
+    let lead = await findLeadByPhoneCandidates(input.phone, cc);
+    let isOrganic = false;
+
+    // Always-On Passive Listener: upsert brand-new organic inbound numbers with NO campaign
+    if (!lead) {
+      isOrganic = true;
+      lead = await prisma.outreachLead?.create({
+        data: {
+          phone: normalizedPhone,
+          displayName: input.senderName?.trim() || null,
+          variablesJson: '{}',
+          leadOrigin: 'organic_inbound',
+          campaignsCount: 0,
+          responseStatus: 'responded',
+          replySpeedClass: 'fast',
+          lastReplyDelaySec: 0,
+          lastRepliedAt: repliedAt,
+          lastReplyHour: replyHour,
+          lastReplySnippet: snippet || null,
+          totalSentCount: 0,
+          totalReplyCount: 1,
+        },
+      });
+      if (!lead) return { matched: false };
+
+      return {
+        matched: true,
+        isOrganic: true,
+        replySpeedClass: 'fast',
+        replyDelaySec: 0,
+      };
+    }
 
     const latestSend = await prisma.campaignSendLog?.findFirst({
       where: { leadId: lead.id, status: 'sent' },
@@ -232,31 +295,50 @@ export async function recordInboundLeadReply(input: {
       : 0;
     const replySpeedClass = classifyReplySpeed(replyDelaySec);
 
-    await prisma.outreachLead?.update({
-      where: { id: lead.id },
-      data: {
-        responseStatus: 'responded',
-        replySpeedClass,
-        lastReplyDelaySec: replyDelaySec,
-        lastRepliedAt: repliedAt,
-        lastReplyHour: replyHour,
-        totalReplyCount: { increment: 1 },
-      },
-    });
+    // 1. Update CampaignSendLog (attributed to latest sent campaign & named variation)
+    if (latestSend) {
+      const logData: Record<string, any> = {
+        replySnippet: snippet || latestSend.replySnippet,
+        ...(!latestSend.repliedAt
+          ? {
+              repliedAt,
+              replyDelaySec,
+              replyHour,
+            }
+          : {}),
+      };
 
-    if (latestSend && !latestSend.repliedAt) {
       await prisma.campaignSendLog?.update({
         where: { id: latestSend.id },
-        data: {
-          repliedAt,
-          replyDelaySec,
-          replyHour,
-          replySnippet: String(input.replyBody || '').slice(0, 240),
-        },
+        data: logData,
       });
     }
 
-    return { matched: true, replySpeedClass, replyDelaySec };
+    // 2. Update OutreachLead summary
+    const leadData: Record<string, any> = {
+      responseStatus: 'responded',
+      replySpeedClass,
+      lastReplyDelaySec: replyDelaySec,
+      lastRepliedAt: repliedAt,
+      lastReplyHour: replyHour,
+      lastReplySnippet: snippet || lead.lastReplySnippet,
+      totalReplyCount: { increment: 1 },
+      ...(!lead.displayName && input.senderName?.trim()
+        ? { displayName: input.senderName.trim() }
+        : {}),
+    };
+
+    await prisma.outreachLead?.update({
+      where: { id: lead.id },
+      data: leadData,
+    });
+
+    return {
+      matched: true,
+      isOrganic,
+      replySpeedClass,
+      replyDelaySec,
+    };
   } catch (err) {
     console.warn('[lead-profile-store] recordInboundLeadReply non-fatal error:', err);
     return { matched: false };
@@ -358,6 +440,7 @@ export async function setLeadDnc(
 
 export interface LeadQueryFilters {
   campaignId?: string;
+  variationId?: string;
   responseStatus?: 'all' | 'responded' | 'no_response';
   replySpeedClass?: 'all' | 'fast' | 'normal' | 'slow';
   lastSentOlderThanDays?: number;
@@ -368,20 +451,37 @@ export interface LeadQueryFilters {
   offset?: number;
 }
 
+export interface CampaignTouchpoint {
+  logId: string;
+  campaignId: string;
+  campaignName: string;
+  variationId: string;
+  variationTitle: string;
+  status: string;
+  sentAt: string;
+  repliedAt: string | null;
+  replySnippet: string | null;
+}
+
 export async function queryLeads(filters: LeadQueryFilters = {}) {
   const where: any = {};
+  const isOrganicFilter = filters.campaignId === 'organic';
+  const hasCampaignFilter = Boolean(filters.campaignId && filters.campaignId !== 'all' && !isOrganicFilter);
 
-  if (filters.campaignId && filters.campaignId !== 'all') {
-    where.OR = [
-      { lastCampaignId: filters.campaignId },
-      { logs: { some: { campaignId: filters.campaignId } } },
+  if (isOrganicFilter) {
+    where.AND = [
+      {
+        OR: [
+          { leadOrigin: 'organic_inbound' },
+          { AND: [{ campaignsCount: 0 }, { totalSentCount: 0 }] },
+        ],
+      },
     ];
-  }
-  if (filters.responseStatus && filters.responseStatus !== 'all') {
-    where.responseStatus = filters.responseStatus;
-  }
-  if (filters.replySpeedClass && filters.replySpeedClass !== 'all') {
-    where.replySpeedClass = filters.replySpeedClass;
+  } else if (hasCampaignFilter) {
+    where.OR = [
+      { logs: { some: { campaignId: filters.campaignId } } },
+      { lastCampaignId: filters.campaignId },
+    ];
   }
   if (filters.dncFilter === 'only') {
     where.isDnc = true;
@@ -409,6 +509,7 @@ export async function queryLeads(filters: LeadQueryFilters = {}) {
       { phone: { contains: q } },
       { displayName: { contains: q } },
       { lastCampaignName: { contains: q } },
+      { lastReplySnippet: { contains: q } },
     ];
     if (where.OR) {
       where.AND = [{ OR: where.OR }, { OR: searchOr }];
@@ -421,32 +522,175 @@ export async function queryLeads(filters: LeadQueryFilters = {}) {
   const limit = Math.min(Math.max(filters.limit || 200, 1), 1000);
   const offset = Math.max(filters.offset || 0, 0);
 
-  const [leads, total, rawCampaigns] = await Promise.all([
+  const [leads, allSentLogsForMeta, organicCount] = await Promise.all([
     prisma.outreachLead.findMany({
       where,
-      orderBy: [{ lastSentAt: 'desc' }, { updatedAt: 'desc' }],
-      take: limit,
-      skip: offset,
+      orderBy: [{ lastRepliedAt: 'desc' }, { lastSentAt: 'desc' }, { updatedAt: 'desc' }],
+      take: 1500,
+      include: {
+        logs: {
+          orderBy: { sentAt: 'desc' },
+          take: 50,
+        },
+      },
     }),
-    prisma.outreachLead.count({ where }),
     prisma.campaignSendLog.findMany({
-      distinct: ['campaignId'],
-      select: { campaignId: true, campaignName: true, sentAt: true },
+      where: { status: 'sent' },
+      select: {
+        campaignId: true,
+        campaignName: true,
+        variationId: true,
+        variationTitle: true,
+        sentAt: true,
+      },
       orderBy: { sentAt: 'desc' },
-      take: 100,
+      take: 5000,
     }),
+    prisma.outreachLead
+      .count({
+        where: {
+          OR: [
+            { leadOrigin: 'organic_inbound' },
+            { AND: [{ campaignsCount: 0 }, { totalSentCount: 0 }] },
+          ],
+        },
+      })
+      .catch(() => 0),
   ]);
 
-  return {
-    leads: leads.map((l) => ({
+  // Build enriched campaigns dropdown (name + date + sent count)
+  const campaignMetaMap = new Map<
+    string,
+    { campaignId: string; campaignName: string; sentCount: number; lastSentAt: string }
+  >();
+  const variationMetaMap = new Map<string, { variationId: string; variationTitle: string }>();
+
+  for (const row of allSentLogsForMeta) {
+    const existing = campaignMetaMap.get(row.campaignId);
+    const iso = row.sentAt.toISOString();
+    if (!existing) {
+      campaignMetaMap.set(row.campaignId, {
+        campaignId: row.campaignId,
+        campaignName: row.campaignName,
+        sentCount: 1,
+        lastSentAt: iso,
+      });
+    } else {
+      existing.sentCount += 1;
+      if (iso > existing.lastSentAt) existing.lastSentAt = iso;
+    }
+    if (!hasCampaignFilter || row.campaignId === filters.campaignId) {
+      const vKey = row.variationId || row.variationTitle;
+      if (vKey && !variationMetaMap.has(vKey)) {
+        variationMetaMap.set(vKey, {
+          variationId: row.variationId,
+          variationTitle: row.variationTitle,
+        });
+      }
+    }
+  }
+
+  // Project per-lead view using campaign-specific CampaignSendLog when filtered by campaignId
+  let projected = leads.map((l) => {
+    const leadLogs = Array.isArray(l.logs) ? l.logs : [];
+    const uniqueCampaignIds = new Set(leadLogs.map((lg) => lg.campaignId));
+    const campaignsCount = Math.max(uniqueCampaignIds.size, l.campaignsCount || 0, l.lastCampaignId ? 1 : 0);
+
+    const scopedLog = hasCampaignFilter
+      ? leadLogs.find((lg) => lg.campaignId === filters.campaignId) || null
+      : leadLogs[0] || null;
+
+    const effectiveLogId = scopedLog?.id || null;
+    const effectiveCampaignId = hasCampaignFilter
+      ? filters.campaignId!
+      : scopedLog?.campaignId || l.lastCampaignId;
+    const effectiveCampaignName = hasCampaignFilter
+      ? scopedLog?.campaignName || l.lastCampaignName
+      : l.lastCampaignName || scopedLog?.campaignName || null;
+    const effectiveVariationId = scopedLog?.variationId || l.lastVariationId || null;
+    const effectiveVariationTitle = scopedLog?.variationTitle || l.lastVariationTitle || null;
+
+    const effectiveReplySnippet = hasCampaignFilter
+      ? scopedLog?.replySnippet || null
+      : l.lastReplySnippet || scopedLog?.replySnippet || null;
+    const effectiveSentAt = scopedLog?.sentAt || l.lastSentAt;
+    const effectiveRepliedAt = hasCampaignFilter ? scopedLog?.repliedAt || null : l.lastRepliedAt;
+    const effectiveResponseStatus = hasCampaignFilter
+      ? scopedLog?.repliedAt
+        ? 'responded'
+        : 'no_response'
+      : l.responseStatus;
+
+    const touchpoints: CampaignTouchpoint[] = leadLogs.map((lg) => ({
+      logId: lg.id,
+      campaignId: lg.campaignId,
+      campaignName: lg.campaignName,
+      variationId: lg.variationId,
+      variationTitle: lg.variationTitle,
+      status: lg.repliedAt ? 'replied' : lg.status,
+      sentAt: lg.sentAt.toISOString(),
+      repliedAt: lg.repliedAt ? lg.repliedAt.toISOString() : null,
+      replySnippet: lg.replySnippet || null,
+    }));
+
+    return {
       ...l,
+      logs: undefined,
       variables: safeParseVars(l.variablesJson),
-    })),
+      campaignsCount,
+      campaignTouchpoints: touchpoints,
+      effectiveLogId,
+      effectiveCampaignId,
+      effectiveCampaignName,
+      effectiveVariationId,
+      effectiveVariationTitle,
+      effectiveReplySnippet,
+      effectiveSentAt: effectiveSentAt ? effectiveSentAt.toISOString() : null,
+      effectiveRepliedAt: effectiveRepliedAt ? effectiveRepliedAt.toISOString() : null,
+      effectiveResponseStatus,
+    };
+  });
+
+  // Apply secondary variation filter before computing operational tab counts
+  if (filters.variationId && filters.variationId !== 'all') {
+    projected = projected.filter(
+      (l) => l.effectiveVariationId === filters.variationId || l.effectiveVariationTitle === filters.variationId
+    );
+  }
+
+  // Operational tab counts (accurate for current campaign + variation + search scope)
+  const statusCounts = {
+    all: projected.length,
+    replied: 0,
+    noReply: 0,
+    dnc: 0,
+  };
+  for (const l of projected) {
+    if (l.isDnc) statusCounts.dnc += 1;
+    if (l.effectiveResponseStatus === 'responded') statusCounts.replied += 1;
+    else statusCounts.noReply += 1;
+  }
+
+  // Apply responseStatus and replySpeedClass filters on projected view
+  if (filters.responseStatus && filters.responseStatus !== 'all') {
+    projected = projected.filter((l) => l.effectiveResponseStatus === filters.responseStatus);
+  }
+  if (filters.replySpeedClass && filters.replySpeedClass !== 'all') {
+    projected = projected.filter((l) => l.replySpeedClass === filters.replySpeedClass);
+  }
+
+  const total = projected.length;
+  const paged = projected.slice(offset, offset + limit);
+
+  return {
+    leads: paged,
     total,
-    campaigns: rawCampaigns.map((c) => ({
-      campaignId: c.campaignId,
-      campaignName: c.campaignName,
-    })),
+    organicCount,
+    statusCounts,
+    campaigns: Array.from(campaignMetaMap.values()).sort((a, b) =>
+      b.lastSentAt.localeCompare(a.lastSentAt)
+    ),
+    variations: Array.from(variationMetaMap.values()),
   };
 }
 

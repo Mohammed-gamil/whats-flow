@@ -13,19 +13,18 @@ ShowInstDetails show
 !define MUI_FINISHPAGE_TEXT "Setup has finished installing Whats-Flow (Quart) on your computer.$\r$\n$\r$\nOn first launch, you can pick your Warm Alabaster or Matte Charcoal theme and link your WhatsApp number by scanning the QR code."
 !define MUI_FINISHPAGE_RUN_TEXT "Launch Whats-Flow (Quart)"
 
-; Automatically close ANY running process launched from $INSTDIR (regardless of exe name)
-; plus whats-flow.exe so updates and uninstalls never fail with "file is open / cannot delete".
+; Automatically close any running Whats-Flow executable (and its child processes)
+; without ever matching the installer EXE itself or showing a false-positive Retry dialog.
 !macro _wfKillRunning
-  DetailPrint "Closing running Whats-Flow processes..."
-  nsExec::ExecToStack 'powershell -NoProfile -WindowStyle Hidden -Command "Get-Process | Where-Object { $$_.Path -and $$_.Path.StartsWith(\"$INSTDIR\", [System.StringComparison]::OrdinalIgnoreCase) } | Stop-Process -Force -ErrorAction SilentlyContinue"'
-  Pop $0
-  Pop $1
-  nsExec::ExecToStack 'taskkill /F /T /IM whats-flow.exe'
+  DetailPrint "Closing any running Whats-Flow processes..."
+  nsExec::ExecToStack 'cmd.exe /C taskkill /F /T /IM whats-flow.exe 2>NUL & taskkill /F /T /IM "Whats-Flow.exe" 2>NUL & exit /B 0'
   Pop $0
   Pop $1
   Sleep 800
 !macroend
 
+; Override electron-builder's default CHECK_APP_RUNNING so it never false-positives
+; on the installer EXE filename (Whats-Flow-*-Setup.exe) or blocks clean upgrades.
 !macro customCheckAppRunning
   !insertmacro _wfKillRunning
 !macroend

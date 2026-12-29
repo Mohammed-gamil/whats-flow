@@ -13,7 +13,11 @@ import {
   X,
   MessageSquare,
   SlidersHorizontal,
-  ShieldAlert,
+  ShieldBan,
+  ExternalLink,
+  Layers,
+  Check,
+  BarChart3,
 } from 'lucide-react';
 import { CsvParseResult, CsvRow } from '@/types/automation';
 import { detectTextDirection } from '@/lib/bidi';
@@ -22,12 +26,27 @@ import {
   SmoothAccordion,
   SPRING_PRIMARY,
 } from '@/components/ui/MotionPrimitives';
+import { TrialFeatureLock } from '@/components/TrialFeatureLock';
+import type { ClientLicenseEntitlements } from '@/components/LicenseGate';
+
+interface CampaignTouchpoint {
+  logId: string;
+  campaignId: string;
+  campaignName: string;
+  variationId: string;
+  variationTitle: string;
+  status: string;
+  sentAt: string;
+  repliedAt: string | null;
+  replySnippet: string | null;
+}
 
 interface LeadRow {
   id: string;
   phone: string;
   displayName: string | null;
   variables: Record<string, string>;
+  leadOrigin?: string;
   responseStatus: 'responded' | 'no_response' | string;
   receiptStatus?: 'sent' | 'delivered' | 'read' | null;
   replySpeedClass: 'fast' | 'normal' | 'slow' | null;
@@ -41,6 +60,17 @@ interface LeadRow {
   lastMessageBody: string | null;
   totalSentCount: number;
   totalReplyCount: number;
+  campaignsCount: number;
+  campaignTouchpoints?: CampaignTouchpoint[];
+  effectiveLogId?: string | null;
+  effectiveCampaignId?: string | null;
+  effectiveCampaignName?: string | null;
+  effectiveVariationId?: string | null;
+  effectiveVariationTitle?: string | null;
+  effectiveReplySnippet?: string | null;
+  effectiveSentAt?: string | null;
+  effectiveRepliedAt?: string | null;
+  effectiveResponseStatus?: string;
   isDnc: boolean;
   dncReason: string | null;
   dncSource: string | null;
@@ -74,10 +104,40 @@ interface BestTimeSummary {
 interface CampaignOption {
   campaignId: string;
   campaignName: string;
+  sentCount?: number;
+  lastSentAt?: string;
 }
 
+interface VariationOption {
+  variationId: string;
+  variationTitle: string;
+}
+
+interface VariationStatItem {
+  variationId: string;
+  variationTitle: string;
+  sentCount: number;
+  repliedCount: number;
+  replyRatePct: number;
+}
+
+interface StatusCounts {
+  all: number;
+  replied: number;
+  noReply: number;
+  dnc: number;
+}
+
+type OperationalTab = 'all' | 'replied' | 'no_reply' | 'dnc';
+
 interface MyLeadsPanelProps {
-  onCreateFollowUpCampaign: (draft: CsvParseResult) => void;
+  onCreateFollowUpCampaign: (
+    draft: CsvParseResult,
+    meta?: { isFollowUp?: boolean; segmentLabel?: string }
+  ) => void;
+  onOpenChatTab?: () => void;
+  gatewayStatus?: 'connected' | 'reconnecting' | 'disconnected';
+  entitlements?: ClientLicenseEntitlements;
 }
 
 function formatReplyDelay(sec?: number | null): string {
@@ -97,45 +157,55 @@ function formatHour(hour?: number | null): string {
   return `${h12}:00 ${suffix}`;
 }
 
-function SpeedBadge({ speed }: { speed: string | null }) {
-  if (!speed) return <span className="text-[11px] text-[var(--wa-ink-muted)]">—</span>;
+function SpeedTag({ speed }: { speed: string | null }) {
   if (speed === 'fast') {
     return (
-      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#D9FDD3] text-[#111B21] dark:bg-[#005C4B] dark:text-[#25D366] inline-flex items-center gap-1">
-        <Zap className="w-3 h-3" /> Fast Replier
+      <span className="inline-flex items-center gap-1 text-[10px] font-medium text-emerald-700 dark:text-emerald-300">
+        <Zap className="w-3 h-3" strokeWidth={1.75} /> Fast
       </span>
     );
   }
-  if (speed === 'normal') {
+  if (speed === 'slow') {
     return (
-      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[var(--wa-panel-alt)] text-[var(--wa-ink)] border border-[var(--wa-border-strong)]">
-        Normal
+      <span className="text-[10px] font-medium text-amber-700 dark:text-amber-300">
+        Slow
       </span>
     );
   }
-  return (
-    <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#FFFBEB] text-[#92400E] border border-[#F59E0B]/40 dark:bg-amber-500/15 dark:text-amber-300">
-      Slow Replier
-    </span>
-  );
+  return null;
 }
 
-export function MyLeadsPanel({ onCreateFollowUpCampaign }: MyLeadsPanelProps) {
+export function MyLeadsPanel({
+  onCreateFollowUpCampaign,
+  onOpenChatTab,
+  gatewayStatus = 'connected',
+  entitlements,
+}: MyLeadsPanelProps) {
   const prefersReduced = useReducedMotion();
   const [leads, setLeads] = useState<LeadRow[]>([]);
   const [campaigns, setCampaigns] = useState<CampaignOption[]>([]);
+  const [variations, setVariations] = useState<VariationOption[]>([]);
+  const [variationStats, setVariationStats] = useState<VariationStatItem[]>([]);
+  const [organicCount, setOrganicCount] = useState(0);
+  const [statusCounts, setStatusCounts] = useState<StatusCounts>({
+    all: 0,
+    replied: 0,
+    noReply: 0,
+    dnc: 0,
+  });
   const [bestTime, setBestTime] = useState<BestTimeSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [total, setTotal] = useState(0);
+  const [apiLocked, setApiLocked] = useState(false);
 
   // Filters
+  const [activeTab, setActiveTab] = useState<OperationalTab>('all');
   const [search, setSearch] = useState('');
   const [campaignId, setCampaignId] = useState('all');
-  const [responseStatus, setResponseStatus] = useState<'all' | 'responded' | 'no_response'>('all');
+  const [variationId, setVariationId] = useState('all');
   const [replySpeedClass, setReplySpeedClass] = useState<'all' | 'fast' | 'normal' | 'slow'>('all');
   const [lastDatePreset, setLastDatePreset] = useState<'any' | 'gt3' | 'gt7' | 'gt14' | 'within1' | 'within7'>('any');
   const [receiptFilter, setReceiptFilter] = useState<'all' | 'read_no_reply' | 'read' | 'delivered' | 'sent'>('all');
-  const [dncFilter, setDncFilter] = useState<'all' | 'exclude' | 'only'>('all');
 
   // Auto-DNC keywords config
   const [showKeywords, setShowKeywords] = useState(false);
@@ -143,10 +213,16 @@ export function MyLeadsPanel({ onCreateFollowUpCampaign }: MyLeadsPanelProps) {
   const [savingKeywords, setSavingKeywords] = useState(false);
   const [keywordsSavedMsg, setKeywordsSavedMsg] = useState<string | null>(null);
 
-  // Profile Drawer
+  // Profile Drawer & inline touchpoint timeline
   const [selectedLead, setSelectedLead] = useState<LeadDetail | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [togglingDncPhone, setTogglingDncPhone] = useState<string | null>(null);
+  const [expandedTouchpointLeadId, setExpandedTouchpointLeadId] = useState<string | null>(null);
+
+  const isTrialLocked =
+    entitlements?.allowIntentRadar === 'teaser' ||
+    entitlements?.allowIntentRadar === false ||
+    apiLocked;
 
   const loadLeads = useCallback(async (syncReceipts = false) => {
     setLoading(true);
@@ -154,10 +230,12 @@ export function MyLeadsPanel({ onCreateFollowUpCampaign }: MyLeadsPanelProps) {
       const params = new URLSearchParams();
       if (syncReceipts) params.set('syncReceipts', '1');
       if (campaignId !== 'all') params.set('campaignId', campaignId);
-      if (responseStatus !== 'all') params.set('responseStatus', responseStatus);
+      if (variationId !== 'all') params.set('variationId', variationId);
+      if (activeTab === 'replied') params.set('responseStatus', 'responded');
+      if (activeTab === 'no_reply') params.set('responseStatus', 'no_response');
+      if (activeTab === 'dnc') params.set('dncFilter', 'only');
       if (receiptFilter !== 'all') params.set('receiptStatus', receiptFilter);
       if (replySpeedClass !== 'all') params.set('replySpeedClass', replySpeedClass);
-      if (dncFilter !== 'all') params.set('dncFilter', dncFilter);
       if (search.trim()) params.set('search', search.trim());
       if (lastDatePreset === 'gt3') params.set('lastSentOlderThanDays', '3');
       if (lastDatePreset === 'gt7') params.set('lastSentOlderThanDays', '7');
@@ -168,9 +246,13 @@ export function MyLeadsPanel({ onCreateFollowUpCampaign }: MyLeadsPanelProps) {
       const res = await fetch(`/api/whatsapp/leads?${params.toString()}`, { cache: 'no-store' });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.success) {
+        setApiLocked(Boolean(data.locked));
         setLeads(Array.isArray(data.leads) ? data.leads : []);
         setTotal(Number(data.total || 0));
+        setOrganicCount(Number(data.organicCount || 0));
         setCampaigns(Array.isArray(data.campaigns) ? data.campaigns : []);
+        setVariations(Array.isArray(data.variations) ? data.variations : []);
+        if (data.statusCounts) setStatusCounts(data.statusCounts);
         setBestTime(data.bestTimeToSend || null);
         if (typeof data.dncOptOutKeywords === 'string') {
           setKeywordsText(data.dncOptOutKeywords);
@@ -179,12 +261,42 @@ export function MyLeadsPanel({ onCreateFollowUpCampaign }: MyLeadsPanelProps) {
     } finally {
       setLoading(false);
     }
-  }, [campaignId, responseStatus, receiptFilter, replySpeedClass, lastDatePreset, dncFilter, search]);
+  }, [
+    campaignId,
+    variationId,
+    activeTab,
+    receiptFilter,
+    replySpeedClass,
+    lastDatePreset,
+    search,
+  ]);
 
   useEffect(() => {
     const t = setTimeout(() => void loadLeads(), 180);
     return () => clearTimeout(t);
   }, [loadLeads]);
+
+  // Factual Variation Performance Summary when a specific campaign is selected
+  useEffect(() => {
+    if (isTrialLocked || campaignId === 'all' || campaignId === 'organic') {
+      setVariationStats([]);
+      return;
+    }
+    let cancelled = false;
+    fetch(`/api/whatsapp/insights?campaignId=${encodeURIComponent(campaignId)}`, { cache: 'no-store' })
+      .then((res) => res.json())
+      .then((data) => {
+        if (!cancelled && data?.success && Array.isArray(data.variationStats?.variations)) {
+          setVariationStats(data.variationStats.variations);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setVariationStats([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [campaignId, isTrialLocked]);
 
   const openLeadDetail = async (id: string) => {
     setLoadingDetail(true);
@@ -213,13 +325,7 @@ export function MyLeadsPanel({ onCreateFollowUpCampaign }: MyLeadsPanelProps) {
         }),
       });
       if (res.ok) {
-        setLeads((prev) =>
-          prev.map((l) =>
-            l.phone === lead.phone
-              ? { ...l, isDnc: nextIsDnc, dncSource: nextIsDnc ? 'manual' : null }
-              : l
-          )
-        );
+        await loadLeads();
         if (selectedLead && selectedLead.phone === lead.phone) {
           setSelectedLead({
             ...selectedLead,
@@ -256,7 +362,11 @@ export function MyLeadsPanel({ onCreateFollowUpCampaign }: MyLeadsPanelProps) {
     }
   };
 
-  const eligibleForFollowUp = useMemo(() => leads.filter((l) => !l.isDnc), [leads]);
+  // Safe retargeting: always excludes DNC contacts
+  const eligibleForFollowUp = useMemo(
+    () => leads.filter((l) => !l.isDnc),
+    [leads]
+  );
 
   const handleCreateFollowUp = () => {
     if (eligibleForFollowUp.length === 0) return;
@@ -283,6 +393,17 @@ export function MyLeadsPanel({ onCreateFollowUpCampaign }: MyLeadsPanelProps) {
       return row;
     });
 
+    const segmentLabel =
+      activeTab === 'replied'
+        ? 'Replied'
+        : activeTab === 'no_reply'
+        ? 'No Reply'
+        : campaignId === 'organic'
+        ? 'Organic Inbound'
+        : campaignId !== 'all'
+        ? 'Campaign Segment'
+        : 'My Leads';
+
     const draft: CsvParseResult = {
       headers,
       recipientColumn: 'phone',
@@ -290,479 +411,571 @@ export function MyLeadsPanel({ onCreateFollowUpCampaign }: MyLeadsPanelProps) {
       totalRows: rows.length,
       validRowsCount: rows.length,
       errors: [],
-      filename: `followup_${campaignId !== 'all' ? 'segment' : 'leads'}_${rows.length}.csv`,
+      filename: `followup_${segmentLabel.toLowerCase().replace(/[^a-z0-9]+/g, '_')}_${rows.length}.csv`,
       fileType: 'csv',
     };
 
-    onCreateFollowUpCampaign(draft);
+    onCreateFollowUpCampaign(draft, { isFollowUp: true, segmentLabel });
   };
 
+  const tabs: Array<{ id: OperationalTab; label: string; count: number }> = [
+    { id: 'all', label: 'All Leads', count: statusCounts.all },
+    { id: 'replied', label: 'Replied', count: statusCounts.replied },
+    { id: 'no_reply', label: 'No Reply', count: statusCounts.noReply },
+    { id: 'dnc', label: 'DNC', count: statusCounts.dnc },
+  ];
+
   return (
-    <div className="space-y-5">
-      {/* Header & Top Action Bar */}
+    <div className="space-y-4">
+      {/* Header */}
       <div className="wa-card p-5 md:p-6 space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
           <div className="space-y-1.5">
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="quart-eyebrow">LEAD INTELLIGENCE // OUTREACH PROFILES</span>
-              <span className="px-2.5 py-0.5 rounded-full bg-[var(--wa-panel-alt)] border border-[var(--wa-border-strong)] text-xs font-mono text-[var(--wa-ink)] tabular-nums">
-                {total.toLocaleString()} contacted
+              <span className="quart-eyebrow">LEAD TRACKING &amp; DNC</span>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[var(--wa-panel-alt)] border border-[var(--wa-border)] text-[11px] font-medium text-[var(--wa-ink)]">
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    gatewayStatus === 'connected'
+                      ? 'bg-[#25D366] animate-pulse'
+                      : gatewayStatus === 'reconnecting'
+                      ? 'bg-amber-500 animate-pulse'
+                      : 'bg-rose-500'
+                  }`}
+                />
+                <span>
+                  {gatewayStatus === 'connected'
+                    ? 'Listener Active (Always-On)'
+                    : gatewayStatus === 'reconnecting'
+                    ? 'Listener Reconnecting'
+                    : 'Listener Offline'}
+                </span>
               </span>
-              {bestTime?.hasEnoughData && bestTime.peakWindowLabel && (
-                <span className="px-3 py-0.5 rounded-full wa-alert-mint text-xs font-medium inline-flex items-center gap-1.5 tabular-nums">
-                  <Clock className="w-3.5 h-3.5 text-[#008069]" />
-                  <span>
-                    Highest reply rate: <strong>{bestTime.peakWindowLabel}</strong>
-                  </span>
+              {!isTrialLocked && bestTime?.hasEnoughData && bestTime.peakWindowLabel && (
+                <span className="inline-flex items-center gap-1 text-[11px] text-[var(--wa-ink-muted)] tabular-nums">
+                  <Clock className="w-3 h-3" strokeWidth={1.75} />
+                  <span>Peak: {bestTime.peakWindowLabel}</span>
                 </span>
               )}
             </div>
             <h1 className="quart-heading text-3xl text-[var(--wa-ink)]">My Leads</h1>
             <p className="text-xs text-[var(--wa-ink-muted)]">
-              Every contacted number with saved variables, reply speed, A/B history, and DNC protection.
+              Track campaign replies, organic inbound contacts, named variation attribution, and DNC exclusions.
             </p>
           </div>
 
-          <div className="flex items-center gap-2.5 flex-wrap">
-            <button
-              type="button"
-              onClick={() => setShowKeywords((p) => !p)}
-              className="px-3.5 py-2 rounded-full wa-pill-secondary text-xs flex items-center gap-1.5 cursor-pointer"
-            >
-              <SlidersHorizontal className="w-3.5 h-3.5 text-[#1D63FF]" />
-              <span>Auto-DNC Keywords</span>
-            </button>
+          {!isTrialLocked && (
+            <div className="flex items-center gap-2 flex-wrap">
+              <button
+                type="button"
+                onClick={() => void loadLeads(true)}
+                disabled={loading}
+                className="px-3.5 py-2 rounded-full wa-pill-secondary text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+                <span>Refresh</span>
+              </button>
 
-            <button
-              type="button"
-              onClick={() => void loadLeads(true)}
-              disabled={loading}
-              className="p-2 rounded-full wa-pill-secondary cursor-pointer disabled:opacity-50"
-              title="Refresh leads"
-            >
-              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-            </button>
+              <button
+                type="button"
+                onClick={() => setShowKeywords((v) => !v)}
+                className="px-3.5 py-2 rounded-full wa-pill-secondary text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+                <span>Auto-DNC Keywords</span>
+              </button>
 
-            <button
-              type="button"
-              onClick={handleCreateFollowUp}
-              disabled={eligibleForFollowUp.length === 0}
-              className="px-4 py-2 rounded-full wa-pill-primary text-xs flex items-center gap-2 cursor-pointer disabled:opacity-40 tabular-nums"
-              title="Load filtered non-DNC leads with their saved variables into Bulk Sender"
-            >
-              <Send className="w-3.5 h-3.5" />
-              <span>Create Follow-up Campaign ({eligibleForFollowUp.length})</span>
-              <QuartPixelAccent />
-            </button>
-          </div>
+              <button
+                type="button"
+                onClick={handleCreateFollowUp}
+                disabled={eligibleForFollowUp.length === 0}
+                className="px-4 py-2 rounded-full wa-pill-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+              >
+                <Send className="w-3.5 h-3.5" />
+                <span>Launch Follow-up ({eligibleForFollowUp.length})</span>
+              </button>
+            </div>
+          )}
         </div>
 
-        {/* Configurable Auto-DNC Keywords Bar */}
-        <SmoothAccordion open={showKeywords}>
-          <div className="p-4 wa-card-soft space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="text-xs font-semibold text-[var(--wa-ink)] flex items-center gap-1.5">
-                <ShieldAlert className="w-4 h-4 text-[#DC2626]" />
-                <span>Auto-DNC Opt-Out Keywords (comma-separated, Arabic &amp; English)</span>
-              </div>
+        {/* Auto-DNC Keywords Drawer */}
+        <SmoothAccordion open={showKeywords && !isTrialLocked}>
+          <div className="pt-3 border-t border-[var(--wa-border)] space-y-2.5">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <span className="text-xs font-semibold text-[var(--wa-ink)]">
+                Auto-DNC Opt-Out Keywords (comma-separated, Arabic &amp; English)
+              </span>
               {keywordsSavedMsg && (
-                <span className="text-xs text-[#008069] font-medium">{keywordsSavedMsg}</span>
+                <span className="text-xs font-medium text-[#008069]">{keywordsSavedMsg}</span>
               )}
             </div>
             <div className="flex flex-col sm:flex-row gap-2">
               <input
                 type="text"
-                dir="auto"
                 value={keywordsText}
                 onChange={(e) => setKeywordsText(e.target.value)}
-                placeholder="stop, unsubscribe, وقف, لا ترسل, غير مهتم, بلوك"
-                className="flex-1 px-3 py-2 rounded-xl bg-[var(--wa-input-bg)] border border-[var(--wa-border-strong)] text-xs text-[var(--wa-ink)] focus:border-[var(--quart-accent)] bidi-plaintext"
+                dir="auto"
+                className="flex-1 bg-[var(--wa-panel-alt)] border border-[var(--wa-border-strong)] rounded-xl px-3.5 py-2 text-xs text-[var(--wa-ink)] focus:outline-none focus:border-[var(--quart-accent)]"
               />
               <button
                 type="button"
                 onClick={() => void handleSaveKeywords()}
                 disabled={savingKeywords}
-                className="px-4 py-2 rounded-xl wa-pill-primary text-xs cursor-pointer disabled:opacity-50"
+                className="px-4 py-2 rounded-full wa-pill-primary text-xs font-semibold cursor-pointer disabled:opacity-50"
               >
-                {savingKeywords ? 'Saving…' : 'Save Keywords'}
+                {savingKeywords ? 'Saving...' : 'Save Keywords'}
               </button>
             </div>
           </div>
         </SmoothAccordion>
 
-        {/* Segment Filter Bar */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 pt-1">
-          <div className="relative lg:col-span-1">
-            <Search className="w-3.5 h-3.5 text-[var(--wa-ink-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search phone or name..."
-              className="w-full pl-8 pr-3 py-2 rounded-xl bg-[var(--wa-input-bg)] border border-[var(--wa-border-strong)] text-xs text-[var(--wa-ink)] placeholder:text-[var(--wa-ink-muted)] focus:border-[var(--quart-accent)]"
-            />
-          </div>
+        {/* Glass-Wall Trial Teaser */}
+        {isTrialLocked ? (
+          <TrialFeatureLock
+            metaLabel={
+              statusCounts.replied > 0
+                ? `${statusCounts.replied} inbound repl${statusCounts.replied === 1 ? 'y' : 'ies'} detected`
+                : `${total} lead${total === 1 ? '' : 's'} tracked locally`
+            }
+            title="Lead Details & Follow-Up Retargeting are locked in Free Trial"
+            description={
+              statusCounts.replied > 0
+                ? `Your local listener captured ${statusCounts.replied} inbound repl${statusCounts.replied === 1 ? 'y' : 'ies'} (${statusCounts.dnc} DNC flagged). Upgrade to unlock full lead records, reply snippets, variation attribution, and 1-click follow-up campaigns.`
+                : 'Upgrade to unlock full lead records, reply snippets, campaign touchpoint history, variation performance, and 1-click follow-up campaigns.'
+            }
+          />
+        ) : (
+          <>
+            {/* Campaign Filter Bar + Named Variation Filter + Search */}
+            <div className="pt-3 border-t border-[var(--wa-border)] grid grid-cols-1 md:grid-cols-12 gap-2.5 items-center">
+              <div className="md:col-span-4">
+                <select
+                  value={campaignId}
+                  onChange={(e) => {
+                    setCampaignId(e.target.value);
+                    setVariationId('all');
+                  }}
+                  className="w-full bg-[var(--wa-panel-alt)] border border-[var(--wa-border-strong)] rounded-xl px-3 py-2 text-xs font-medium text-[var(--wa-ink)] focus:outline-none focus:border-[var(--quart-accent)]"
+                >
+                  <option value="all">All Campaigns</option>
+                  <option value="organic">Organic Inbound ({organicCount})</option>
+                  {campaigns.map((c) => (
+                    <option key={c.campaignId} value={c.campaignId}>
+                      {c.campaignName} ({c.sentCount || 0})
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-          <select
-            value={campaignId}
-            onChange={(e) => setCampaignId(e.target.value)}
-            className="px-3 py-2 rounded-xl bg-[var(--wa-input-bg)] border border-[var(--wa-border-strong)] text-xs text-[var(--wa-ink)]"
-          >
-            <option value="all">All Campaigns</option>
-            {campaigns.map((c) => (
-              <option key={c.campaignId} value={c.campaignId}>
-                {c.campaignName}
-              </option>
-            ))}
-          </select>
+              <div className="md:col-span-3">
+                <select
+                  value={variationId}
+                  onChange={(e) => setVariationId(e.target.value)}
+                  className="w-full bg-[var(--wa-panel-alt)] border border-[var(--wa-border-strong)] rounded-xl px-3 py-2 text-xs font-medium text-[var(--wa-ink)] focus:outline-none focus:border-[var(--quart-accent)]"
+                >
+                  <option value="all">All Variations</option>
+                  {variations.map((v) => (
+                    <option key={v.variationId || v.variationTitle} value={v.variationId || v.variationTitle}>
+                      {v.variationTitle}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-          <select
-            value={responseStatus}
-            onChange={(e) => setResponseStatus(e.target.value as any)}
-            className="px-3 py-2 rounded-xl bg-[var(--wa-input-bg)] border border-[var(--wa-border-strong)] text-xs text-[var(--wa-ink)]"
-          >
-            <option value="all">Status: All</option>
-            <option value="responded">Responded</option>
-            <option value="no_response">No Response</option>
-          </select>
+              <div className="md:col-span-5 relative">
+                <Search className="w-3.5 h-3.5 text-[var(--wa-ink-muted)] absolute left-3 top-2.5" />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search name, phone, campaign, or reply..."
+                  className="w-full bg-[var(--wa-panel-alt)] border border-[var(--wa-border-strong)] rounded-xl pl-9 pr-3 py-2 text-xs text-[var(--wa-ink)] placeholder:text-[var(--wa-ink-muted)] focus:outline-none focus:border-[var(--quart-accent)]"
+                />
+              </div>
+            </div>
 
-          <select
-            value={replySpeedClass}
-            onChange={(e) => setReplySpeedClass(e.target.value as any)}
-            className="px-3 py-2 rounded-xl bg-[var(--wa-input-bg)] border border-[var(--wa-border-strong)] text-xs text-[var(--wa-ink)]"
-          >
-            <option value="all">Reply Speed: All</option>
-            <option value="fast">Fast Replier (&le;15m)</option>
-            <option value="normal">Normal (&le;4h)</option>
-            <option value="slow">Slow Replier (&gt;4h)</option>
-          </select>
+            {/* Operational Tabs + Secondary Filters */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-1">
+              <div className="inline-flex items-center gap-1 p-1 rounded-full bg-[var(--wa-panel-alt)] border border-[var(--wa-border)] flex-wrap">
+                {tabs.map((tab) => {
+                  const active = activeTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setActiveTab(tab.id)}
+                      className={`relative px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors cursor-pointer inline-flex items-center gap-1.5 tabular-nums ${
+                        active
+                          ? 'text-[var(--quart-cta-ink)]'
+                          : 'text-[var(--wa-ink-muted)] hover:text-[var(--wa-ink)]'
+                      }`}
+                    >
+                      {active && (
+                        <motion.span
+                          layoutId="myLeadsOpTab"
+                          transition={SPRING_PRIMARY}
+                          className="absolute inset-0 rounded-full bg-[var(--quart-cta-bg)]"
+                        />
+                      )}
+                      <span className="relative z-10">{tab.label}</span>
+                      <span
+                        className={`relative z-10 text-[10px] font-mono ${
+                          active ? 'opacity-80' : 'text-[var(--wa-ink-muted)]'
+                        }`}
+                      >
+                        {tab.count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
 
-          <select
-            value={lastDatePreset}
-            onChange={(e) => setLastDatePreset(e.target.value as any)}
-            className="px-3 py-2 rounded-xl bg-[var(--wa-input-bg)] border border-[var(--wa-border-strong)] text-xs text-[var(--wa-ink)]"
-          >
-            <option value="any">Last Sent: Any Time</option>
-            <option value="gt3">Last Sent &gt; 3 days ago</option>
-            <option value="gt7">Last Sent &gt; 7 days ago</option>
-            <option value="gt14">Last Sent &gt; 14 days ago</option>
-            <option value="within1">Contacted Last 24h</option>
-            <option value="within7">Contacted Last 7 days</option>
-          </select>
+              <div className="flex items-center gap-2 flex-wrap">
+                <select
+                  value={replySpeedClass}
+                  onChange={(e) => setReplySpeedClass(e.target.value as any)}
+                  className="bg-[var(--wa-panel-alt)] border border-[var(--wa-border-strong)] rounded-full px-3 py-1 text-[11px] font-medium text-[var(--wa-ink)]"
+                >
+                  <option value="all">Any Speed</option>
+                  <option value="fast">Fast Repliers</option>
+                  <option value="normal">Normal</option>
+                  <option value="slow">Slow</option>
+                </select>
 
-          <select
-            value={dncFilter}
-            onChange={(e) => setDncFilter(e.target.value as any)}
-            className="px-3 py-2 rounded-xl bg-[var(--wa-input-bg)] border border-[var(--wa-border-strong)] text-xs text-[var(--wa-ink)]"
-          >
-            <option value="all">DNC: Show All</option>
-            <option value="exclude">Exclude DNC</option>
-            <option value="only">DNC Blacklist Only</option>
-          </select>
+                <select
+                  value={receiptFilter}
+                  onChange={(e) => setReceiptFilter(e.target.value as any)}
+                  className="bg-[var(--wa-panel-alt)] border border-[var(--wa-border-strong)] rounded-full px-3 py-1 text-[11px] font-medium text-[var(--wa-ink)]"
+                >
+                  <option value="all">Any Receipt</option>
+                  <option value="read_no_reply">Read, No Reply</option>
+                  <option value="read">Read</option>
+                  <option value="delivered">Delivered</option>
+                  <option value="sent">Sent</option>
+                </select>
 
-          <select
-            value={receiptFilter}
-            onChange={(e) => setReceiptFilter(e.target.value as any)}
-            className="px-3 py-2 rounded-xl bg-[var(--wa-input-bg)] border border-[var(--wa-border-strong)] text-xs text-[var(--wa-ink)]"
-          >
-            <option value="all">Receipt: All</option>
-            <option value="read_no_reply">✓✓ Read, No Reply</option>
-            <option value="read">✓✓ Read</option>
-            <option value="delivered">✓✓ Delivered</option>
-            <option value="sent">✓ Sent</option>
-          </select>
-        </div>
+                <select
+                  value={lastDatePreset}
+                  onChange={(e) => setLastDatePreset(e.target.value as any)}
+                  className="bg-[var(--wa-panel-alt)] border border-[var(--wa-border-strong)] rounded-full px-3 py-1 text-[11px] font-medium text-[var(--wa-ink)]"
+                >
+                  <option value="any">Any Date</option>
+                  <option value="within1">Last 24h</option>
+                  <option value="within7">Last 7d</option>
+                  <option value="gt3">Older than 3d</option>
+                  <option value="gt7">Older than 7d</option>
+                  <option value="gt14">Older than 14d</option>
+                </select>
+              </div>
+            </div>
+          </>
+        )}
       </div>
 
-      {/* Leads Table */}
-      <div className="wa-card overflow-hidden">
-        {loading && leads.length === 0 ? (
-          <div className="p-10 text-center text-xs text-[var(--wa-ink-muted)]">
-            Loading lead profiles...
+      {/* Factual Variation Performance Summary Strip (when a specific campaign is selected) */}
+      {!isTrialLocked && variationStats.length > 0 && (
+        <div className="wa-card p-4 space-y-2.5">
+          <div className="flex items-center gap-2 text-xs font-semibold text-[var(--wa-ink)]">
+            <BarChart3 className="w-3.5 h-3.5 text-[#1D63FF]" />
+            <span>Variation Performance Summary</span>
           </div>
-        ) : leads.length === 0 ? (
-          <div className="p-10 text-center space-y-2">
-            <p className="text-sm font-medium text-[var(--wa-ink)]">No matching leads found</p>
-            <p className="text-xs text-[var(--wa-ink-muted)]">
-              Every number messaged in a bulk campaign is automatically profiled here with its variables and reply speed.
-            </p>
+          <div className="flex flex-wrap gap-2">
+            {variationStats.map((v) => (
+              <div
+                key={v.variationId || v.variationTitle}
+                className="px-3 py-1.5 rounded-xl bg-[var(--wa-panel-alt)] border border-[var(--wa-border-strong)] text-xs font-mono tabular-nums flex items-center gap-2"
+              >
+                <span className="font-sans font-semibold text-[var(--wa-ink)]">
+                  {v.variationTitle}
+                </span>
+                <span className="text-[var(--wa-ink-muted)]">Sent: {v.sentCount}</span>
+                <span className="text-[var(--wa-ink-muted)]">Replied: {v.repliedCount}</span>
+                <span className="font-bold text-[#008069] dark:text-[#25D366]">
+                  {v.replyRatePct}%
+                </span>
+              </div>
+            ))}
           </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="bg-[var(--wa-rail)] border-b border-[var(--wa-border-strong)] text-[11px] font-semibold text-[var(--wa-ink)] uppercase tracking-wide">
-                  <th className="py-3 px-4">Number / Name</th>
-                  <th className="py-3 px-4">Last Campaign</th>
-                  <th className="py-3 px-4">Variables</th>
-                  <th className="py-3 px-4">Response</th>
-                  <th className="py-3 px-4">Reply Speed &amp; Time</th>
-                  <th className="py-3 px-4 text-right">DNC Blacklist</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--wa-border)]">
-                {leads.map((lead, idx) => {
-                  const varEntries = Object.entries(lead.variables || {}).slice(0, 3);
-                  return (
-                    <motion.tr
-                      key={lead.id}
-                      initial={prefersReduced ? false : { opacity: 0, y: 6 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{
-                        duration: 0.18,
-                        delay: prefersReduced ? 0 : Math.min(idx * 0.025, 0.25),
-                      }}
-                      onClick={() => void openLeadDetail(lead.id)}
-                      className="group hover:bg-[var(--wa-hover)] cursor-pointer transition-colors"
-                    >
-                      <td className="py-3 px-4">
-                        <div className="font-mono font-semibold text-[var(--wa-ink)] tabular-nums">
-                          +{lead.phone}
-                        </div>
-                        {lead.displayName && (
-                          <div dir="auto" className="text-[11px] text-[var(--wa-ink-muted)] truncate max-w-[180px] bidi-plaintext">
-                            {lead.displayName}
-                          </div>
-                        )}
-                      </td>
-                      <td className="py-3 px-4">
-                        <div className="text-[var(--wa-ink)] font-medium truncate max-w-[180px]">
-                          {lead.lastCampaignName || '—'}
-                        </div>
-                        <div className="text-[11px] text-[var(--wa-ink-muted)] tabular-nums">
-                          {lead.lastSentAt ? new Date(lead.lastSentAt).toLocaleDateString() : '—'} •{' '}
-                          {lead.totalSentCount} sent
-                        </div>
-                      </td>
-                      <td className="py-3 px-4">
-                        <div className="flex flex-wrap gap-1 max-w-[220px]">
-                          {varEntries.length > 0 ? (
-                            varEntries.map(([k, v]) => (
-                              <span
-                                key={k}
-                                className="px-1.5 py-0.5 rounded bg-[var(--wa-panel-alt)] border border-[var(--wa-border)] text-[10px] text-[var(--wa-ink-muted)] truncate max-w-[140px] bidi-isolate"
-                              >
-                                {k}: <strong className="text-[var(--wa-ink)]">{v}</strong>
-                              </span>
-                            ))
-                          ) : (
-                            <span className="text-[var(--wa-ink-muted)]">—</span>
-                          )}
-                        </div>
-                      </td>
-                      <td className="py-3 px-4">
-                        {lead.responseStatus === 'responded' ? (
-                          <span className="px-2.5 py-0.5 rounded-full wa-alert-mint text-[11px] font-medium inline-flex items-center gap-1">
-                            <CheckCircle2 className="w-3 h-3 text-[#008069]" /> Responded
+        </div>
+      )}
+
+      {/* Leads List */}
+      {!isTrialLocked && (
+        <div className="wa-card overflow-hidden">
+          {loading ? (
+            <div className="p-10 text-center text-xs font-mono text-[var(--wa-ink-muted)]">
+              Loading leads...
+            </div>
+          ) : leads.length === 0 ? (
+            <div className="p-10 text-center space-y-1.5">
+              <p className="text-sm font-semibold text-[var(--wa-ink)]">No leads match your current filters</p>
+              <p className="text-xs text-[var(--wa-ink-muted)]">
+                Send a campaign or receive an inbound WhatsApp message to populate your lead ledger.
+              </p>
+            </div>
+          ) : (
+            <div className="divide-y divide-[var(--wa-border)]">
+              {leads.map((lead, idx) => {
+                const snippet = lead.effectiveReplySnippet || '';
+                const snippetDir = detectTextDirection(snippet);
+                const isExpanded = expandedTouchpointLeadId === lead.id;
+                const touchpoints = Array.isArray(lead.campaignTouchpoints) ? lead.campaignTouchpoints : [];
+                const responded = lead.effectiveResponseStatus === 'responded';
+
+                return (
+                  <motion.div
+                    key={lead.id}
+                    initial={prefersReduced ? false : { opacity: 0, y: 4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.16, delay: prefersReduced ? 0 : Math.min(idx * 0.015, 0.15) }}
+                    className="p-4 hover:bg-[var(--wa-hover)] transition-colors space-y-2.5"
+                  >
+                    <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-3">
+                      {/* Left: Contact & Attribution */}
+                      <div className="min-w-0 flex-1 space-y-1.5">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <button
+                            type="button"
+                            onClick={() => void openLeadDetail(lead.id)}
+                            className="text-sm font-semibold text-[var(--wa-ink)] hover:text-[#1D63FF] cursor-pointer text-left"
+                          >
+                            {lead.displayName || `+${lead.phone}`}
+                          </button>
+                          <span className="font-mono text-[11px] text-[var(--wa-ink-muted)] tabular-nums">
+                            +{lead.phone}
                           </span>
-                        ) : (
-                          <div className="flex flex-col gap-0.5 items-start">
-                            <span className="px-2.5 py-0.5 rounded-full bg-[var(--wa-panel-alt)] border border-[var(--wa-border-strong)] text-[11px] text-[var(--wa-ink-muted)]">
-                              No Response
+
+                          {lead.isDnc ? (
+                            <span className="px-2 py-0.5 rounded-full wa-alert-error text-[10px] font-semibold inline-flex items-center gap-1">
+                              <Ban className="w-3 h-3" /> DNC
                             </span>
-                            {lead.receiptStatus === 'read' && (
-                              <span className="text-[10px] font-medium text-[#1D63FF] dark:text-[#53BDEB] pl-1">
-                                ✓✓ Read
-                              </span>
-                            )}
-                            {lead.receiptStatus === 'delivered' && (
-                              <span className="text-[10px] text-[var(--wa-ink-muted)] pl-1">
-                                ✓✓ Delivered
-                              </span>
-                            )}
-                            {lead.receiptStatus === 'sent' && (
-                              <span className="text-[10px] text-[var(--wa-ink-muted)] pl-1">
-                                ✓ Sent
-                              </span>
-                            )}
-                          </div>
-                        )}
-                      </td>
-                      <td className="py-3 px-4">
-                        <div className="flex flex-col gap-0.5 items-start">
-                          <SpeedBadge speed={lead.replySpeedClass} />
-                          {lead.lastRepliedAt && (
-                            <span className="text-[10px] text-[var(--wa-ink-muted)] tabular-nums">
-                              {formatHour(lead.lastReplyHour)}
-                              {lead.lastReplyDelaySec !== null
-                                ? ` (${formatReplyDelay(lead.lastReplyDelaySec)})`
-                                : ''}
+                          ) : responded ? (
+                            <span className="px-2 py-0.5 rounded-full wa-alert-mint text-[10px] font-semibold inline-flex items-center gap-1">
+                              <CheckCircle2 className="w-3 h-3" /> Replied
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded-full bg-[var(--wa-panel-alt)] border border-[var(--wa-border-strong)] text-[10px] font-medium text-[var(--wa-ink-muted)]">
+                              No Reply
                             </span>
                           )}
+
+                          {lead.receiptStatus && !responded && (
+                            <span className="text-[10px] font-mono text-[var(--wa-ink-muted)] uppercase">
+                              {lead.receiptStatus}
+                            </span>
+                          )}
+
+                          <SpeedTag speed={lead.replySpeedClass} />
+
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExpandedTouchpointLeadId(isExpanded ? null : lead.id)
+                            }
+                            className="px-2 py-0.5 rounded-full bg-[var(--wa-panel-alt)] border border-[var(--wa-border-strong)] hover:border-[var(--wa-border-ink)] text-[10px] font-mono font-semibold text-[var(--wa-ink)] inline-flex items-center gap-1 cursor-pointer tabular-nums"
+                          >
+                            <Layers className="w-3 h-3" />
+                            {lead.campaignsCount} {lead.campaignsCount === 1 ? 'Campaign' : 'Campaigns'}
+                          </button>
                         </div>
-                      </td>
-                      <td
-                        className="py-3 px-4 text-right"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                        }}
-                      >
+
+                        <div className="flex items-center gap-2 flex-wrap text-[11px] text-[var(--wa-ink-muted)]">
+                          {lead.effectiveCampaignName ? (
+                            <span>
+                              Campaign: <strong className="text-[var(--wa-ink)]">{lead.effectiveCampaignName}</strong>
+                            </span>
+                          ) : (
+                            <span>Origin: <strong className="text-[var(--wa-ink)]">Organic Inbound</strong></span>
+                          )}
+                          {lead.effectiveVariationTitle && (
+                            <>
+                              <span>·</span>
+                              <span>
+                                Variation: <strong className="text-[var(--wa-ink)]">{lead.effectiveVariationTitle}</strong>
+                              </span>
+                            </>
+                          )}
+                          {lead.lastReplyDelaySec !== null && responded && (
+                            <>
+                              <span>·</span>
+                              <span className="tabular-nums">
+                                Replied in {formatReplyDelay(lead.lastReplyDelaySec)}
+                                {lead.lastReplyHour !== null ? ` (${formatHour(lead.lastReplyHour)})` : ''}
+                              </span>
+                            </>
+                          )}
+                        </div>
+
+                        {snippet && (
+                          <div
+                            dir={snippetDir}
+                            className="text-xs text-[var(--wa-ink)] bg-[var(--wa-panel-alt)] border border-[var(--wa-border)] rounded-xl px-3 py-2 max-w-2xl break-words"
+                          >
+                            {snippet}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Right: Actions */}
+                      <div className="flex items-center gap-1.5 flex-wrap shrink-0">
+                        {onOpenChatTab && (
+                          <button
+                            type="button"
+                            onClick={onOpenChatTab}
+                            className="px-3 py-1.5 rounded-full wa-pill-secondary text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <MessageSquare className="w-3 h-3" />
+                            <span>Open Chat</span>
+                          </button>
+                        )}
+                        <a
+                          href={`https://wa.me/${lead.phone.replace(/[^\d]/g, '')}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="p-1.5 rounded-full wa-pill-secondary inline-flex items-center justify-center"
+                          title="Open in WhatsApp"
+                        >
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
                         <button
                           type="button"
                           disabled={togglingDncPhone === lead.phone}
                           onClick={() => void handleToggleDnc(lead, !lead.isDnc)}
-                          className={`px-3 py-1 rounded-full text-[11px] font-semibold border cursor-pointer transition-all inline-flex items-center gap-1 disabled:opacity-50 ${
+                          className={`px-3 py-1.5 rounded-full text-[11px] font-semibold border inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 ${
                             lead.isDnc
-                              ? 'bg-[#FEF2F2] text-[#991B1B] border-[#DC2626] dark:bg-[#450A0A] dark:text-[#FCA5A5] dark:border-[#F15C6D]'
-                              : 'bg-[var(--wa-panel)] text-[var(--wa-ink)] border-[var(--wa-border-strong)] hover:border-[var(--wa-border-ink)] hover:bg-[var(--wa-hover)]'
+                              ? 'bg-[var(--wa-panel)] text-[var(--wa-ink)] border-[var(--wa-border-strong)]'
+                              : 'bg-[#FEF2F2] text-[#991B1B] border-[#FCA5A5] hover:bg-[#FEE2E2]'
                           }`}
                         >
-                          <Ban className="w-3 h-3" />
-                          <span>{lead.isDnc ? 'DNC Active' : 'Allow'}</span>
+                          {lead.isDnc ? <Check className="w-3 h-3" /> : <ShieldBan className="w-3 h-3" />}
+                          <span>{lead.isDnc ? 'Unblock DNC' : 'Mark DNC'}</span>
                         </button>
-                      </td>
-                    </motion.tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-
-      {/* Lightweight Lead Outreach Profile Modal */}
-      <AnimatePresence>
-      {(selectedLead || loadingDetail) && (
-        <motion.div
-          initial={prefersReduced ? false : { opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={prefersReduced ? undefined : { opacity: 0 }}
-          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
-          onClick={() => setSelectedLead(null)}
-        >
-          <motion.div
-            initial={prefersReduced ? false : { opacity: 0, scale: 0.97, y: 8 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={prefersReduced ? undefined : { opacity: 0, scale: 0.97, y: 8 }}
-            transition={SPRING_PRIMARY}
-            className="w-full max-w-2xl max-h-[85vh] overflow-y-auto bg-[var(--wa-panel)] border border-[var(--wa-border)] rounded-2xl p-6 shadow-2xl space-y-5"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {loadingDetail && !selectedLead ? (
-              <div className="p-8 text-center text-xs text-[var(--wa-ink-muted)]">
-                Loading profile…
-              </div>
-            ) : selectedLead ? (
-              <>
-                <div className="flex items-start justify-between gap-3 border-b border-[var(--wa-border)] pb-4">
-                  <div>
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <h3 className="text-lg font-bold font-mono text-[var(--wa-ink)] tabular-nums">
-                        +{selectedLead.phone}
-                      </h3>
-                      {selectedLead.displayName && (
-                        <span dir="auto" className="text-sm text-[var(--wa-ink-muted)] bidi-plaintext">
-                          ({selectedLead.displayName})
-                        </span>
-                      )}
-                      <SpeedBadge speed={selectedLead.replySpeedClass} />
+                      </div>
                     </div>
-                    <p className="text-xs text-[var(--wa-ink-muted)] mt-1 tabular-nums">
-                      Sent {selectedLead.totalSentCount} time(s) • Replies: {selectedLead.totalReplyCount}
-                      {selectedLead.lastRepliedAt
-                        ? ` • Last reply at ${formatHour(selectedLead.lastReplyHour)}`
-                        : ''}
-                    </p>
-                  </div>
 
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => void handleToggleDnc(selectedLead, !selectedLead.isDnc)}
-                      className={`px-3 py-1.5 rounded-full text-xs font-semibold border cursor-pointer flex items-center gap-1.5 ${
-                        selectedLead.isDnc
-                          ? 'wa-alert-error'
-                          : 'wa-pill-secondary'
-                      }`}
-                    >
-                      <Ban className="w-3.5 h-3.5" />
-                      <span>{selectedLead.isDnc ? 'Remove DNC' : 'Mark DNC'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedLead(null)}
-                      className="p-1.5 rounded-full hover:bg-[var(--wa-active)] text-[var(--wa-ink-muted)] cursor-pointer"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-
-                {/* Saved Variables */}
-                <div className="space-y-2">
-                  <h4 className="text-xs font-semibold uppercase tracking-wide text-[var(--wa-ink-muted)]">
-                    Saved Variables
-                  </h4>
-                  {Object.keys(selectedLead.variables || {}).length > 0 ? (
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                      {Object.entries(selectedLead.variables).map(([k, v]) => (
-                        <div
-                          key={k}
-                          className="p-2.5 rounded-xl bg-[var(--wa-panel-alt)] border border-[var(--wa-border)] text-xs"
-                        >
-                          <div className="text-[10px] text-[var(--wa-ink-muted)]">{k}</div>
-                          <div dir="auto" className="font-semibold text-[var(--wa-ink)] truncate bidi-plaintext">{v}</div>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="text-xs text-[var(--wa-ink-muted)]">No variables captured yet.</p>
-                  )}
-                </div>
-
-                {/* Campaign History */}
-                <div className="space-y-2">
-                  <h4 className="text-xs font-semibold uppercase tracking-wide text-[var(--wa-ink-muted)] tabular-nums">
-                    Contacted Campaigns History ({selectedLead.logs.length})
-                  </h4>
-                  <div className="space-y-2.5">
-                    {selectedLead.logs.map((log) => {
-                      const msgDir = detectTextDirection(log.resolvedMessage);
-                      const replyDir = log.replySnippet ? detectTextDirection(log.replySnippet) : 'ltr';
-                      return (
-                        <div
-                          key={log.id}
-                          className="p-3.5 rounded-xl bg-[var(--wa-panel-alt)] border border-[var(--wa-border)] space-y-2 text-xs"
-                        >
-                          <div className="flex items-center justify-between gap-2 flex-wrap">
-                            <span className="font-semibold text-[var(--wa-ink)]">
-                              {log.campaignName} •{' '}
-                              <span className="text-[#008069] dark:text-[#25D366]">
-                                {log.variationTitle}
-                              </span>
-                            </span>
-                            <span className="text-[11px] text-[var(--wa-ink-muted)] tabular-nums">
-                              {new Date(log.sentAt).toLocaleString()}
-                            </span>
+                    {/* Inline Campaign & Named Variation Touchpoint History */}
+                    <SmoothAccordion open={isExpanded}>
+                      <div className="pt-2 border-t border-[var(--wa-border)] space-y-1.5">
+                        {touchpoints.length === 0 ? (
+                          <div className="text-[11px] text-[var(--wa-ink-muted)]">
+                            No outbound campaign touchpoints recorded (Organic Inbound).
                           </div>
-                          <p
-                            dir={msgDir}
-                            className={`text-[var(--wa-ink)] whitespace-pre-wrap bg-[var(--wa-panel)] p-3 rounded-lg border border-[var(--wa-border)] bidi-plaintext ${
-                              msgDir === 'rtl' ? 'text-right' : 'text-left'
-                            }`}
-                          >
-                            {log.resolvedMessage}
-                          </p>
-                          {log.repliedAt && (
-                            <div className="flex items-start gap-2 text-[11px] text-[#008069] dark:text-[#25D366]">
-                              <MessageSquare className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                              <span dir={replyDir} className="bidi-plaintext tabular-nums">
-                                Replied at {formatHour(log.replyHour)} (
-                                {formatReplyDelay(log.replyDelaySec)} after send)
-                                {log.replySnippet ? `: "${log.replySnippet}"` : ''}
+                        ) : (
+                          touchpoints.map((tp) => (
+                            <div
+                              key={tp.logId}
+                              className="flex flex-wrap items-center justify-between gap-2 text-[11px] px-3 py-1.5 rounded-lg bg-[var(--wa-panel-alt)] border border-[var(--wa-border)]"
+                            >
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="font-semibold text-[var(--wa-ink)]">{tp.campaignName}</span>
+                                <span className="text-[var(--wa-ink-muted)]">·</span>
+                                <span className="font-mono text-[var(--wa-ink-muted)]">{tp.variationTitle}</span>
+                                <span
+                                  className={`px-1.5 py-0.5 rounded-full text-[10px] font-semibold ${
+                                    tp.repliedAt
+                                      ? 'bg-[#E7FFDB] text-[#143322]'
+                                      : 'bg-[var(--wa-panel)] text-[var(--wa-ink-muted)]'
+                                  }`}
+                                >
+                                  {tp.repliedAt ? 'Replied' : tp.status}
+                                </span>
+                              </div>
+                              <span className="font-mono text-[10px] text-[var(--wa-ink-muted)] tabular-nums">
+                                {new Date(tp.sentAt).toLocaleString()}
                               </span>
                             </div>
-                          )}
-                        </div>
-                      );
-                    })}
+                          ))
+                        )}
+                      </div>
+                    </SmoothAccordion>
+                  </motion.div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Lead Profile Drawer */}
+      <AnimatePresence>
+        {(selectedLead || loadingDetail) && (
+          <div className="fixed inset-0 z-50 bg-black/45 flex justify-end">
+            <motion.div
+              initial={{ x: 320, opacity: 0.8 }}
+              animate={{ x: 0, opacity: 1 }}
+              exit={{ x: 320, opacity: 0 }}
+              transition={SPRING_PRIMARY}
+              className="w-full max-w-lg bg-[var(--wa-panel)] border-l border-[var(--wa-border-ink)] h-full flex flex-col"
+            >
+              <div className="p-5 border-b border-[var(--wa-border)] flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <QuartPixelAccent />
+                  <div>
+                    <h3 className="text-sm font-semibold text-[var(--wa-ink)]">
+                      {selectedLead?.displayName || (selectedLead ? `+${selectedLead.phone}` : 'Loading...')}
+                    </h3>
+                    {selectedLead && (
+                      <p className="text-[11px] font-mono text-[var(--wa-ink-muted)]">+{selectedLead.phone}</p>
+                    )}
                   </div>
                 </div>
-              </>
-            ) : null}
-          </motion.div>
-        </motion.div>
-      )}
+                <button
+                  type="button"
+                  onClick={() => setSelectedLead(null)}
+                  className="p-1.5 rounded-full hover:bg-[var(--wa-active)] text-[var(--wa-ink-muted)] cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
+                {loadingDetail && !selectedLead ? (
+                  <div className="text-[var(--wa-ink-muted)] font-mono">Loading profile...</div>
+                ) : selectedLead ? (
+                  <>
+                    <div className="space-y-2">
+                      <h4 className="font-semibold text-[var(--wa-ink)]">Campaign Touchpoint History</h4>
+                      {selectedLead.logs.length === 0 ? (
+                        <p className="text-[var(--wa-ink-muted)]">Organic inbound lead (no outbound campaign sends).</p>
+                      ) : (
+                        selectedLead.logs.map((log) => (
+                          <div
+                            key={log.id}
+                            className="p-3 rounded-xl bg-[var(--wa-panel-alt)] border border-[var(--wa-border)] space-y-1.5"
+                          >
+                            <div className="flex items-center justify-between gap-2 flex-wrap">
+                              <span className="font-semibold text-[var(--wa-ink)]">{log.campaignName}</span>
+                              <span className="font-mono text-[10px] text-[var(--wa-ink-muted)]">
+                                {new Date(log.sentAt).toLocaleString()}
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-[var(--wa-ink-muted)]">
+                              Variation: <strong className="text-[var(--wa-ink)]">{log.variationTitle}</strong>
+                            </div>
+                            <div
+                              dir={detectTextDirection(log.resolvedMessage || '')}
+                              className="text-[11px] text-[var(--wa-ink)] bg-[var(--wa-panel)] border border-[var(--wa-border)] rounded-lg p-2 whitespace-pre-wrap"
+                            >
+                              {log.resolvedMessage}
+                            </div>
+                            {log.replySnippet && (
+                              <div
+                                dir={detectTextDirection(log.replySnippet)}
+                                className="text-[11px] text-[#143322] bg-[#E7FFDB] border border-[#B7E4B0] rounded-lg p-2"
+                              >
+                                Reply: {log.replySnippet}
+                              </div>
+                            )}
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </>
+                ) : null}
+              </div>
+            </motion.div>
+          </div>
+        )}
       </AnimatePresence>
     </div>
   );

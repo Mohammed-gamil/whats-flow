@@ -13,8 +13,11 @@ export interface SyncResult {
 }
 
 const MIN_SYNC_INTERVAL_MS = 12_000;
+const PASSIVE_RADAR_INTERVAL_MS = 20_000;
 let lastSyncAt = 0;
 let syncInFlight: Promise<SyncResult> | null = null;
+let passiveRadarTimer: ReturnType<typeof setInterval> | null = null;
+let radarStartedAtMs = Date.now();
 const ensuredWebhookSessions = new Set<string>();
 
 function extractArray(data: any, keys: string[]): any[] {
@@ -59,13 +62,10 @@ function extractMessageBody(msg: any): string {
     msg?.message?.extendedTextMessage?.text,
     msg?.message?.imageMessage?.caption,
     msg?.message?.videoMessage?.caption,
+    msg?.message?.documentMessage?.caption,
   ];
   for (const c of candidates) {
     if (typeof c === 'string' && c.trim().length > 0) return c.trim();
-  }
-  const type = String(msg?.type || msg?.msgType || '').toLowerCase();
-  if (type && type !== 'text' && type !== 'chat') {
-    return `[${type}]`;
   }
   return '';
 }
@@ -206,7 +206,7 @@ async function upsertOutreachByDigits(
   return created;
 }
 
-async function runFullGatewaySync(): Promise<SyncResult> {
+async function runFullGatewaySync(isLivePoll: boolean = false): Promise<SyncResult> {
   const ctx = await resolveActiveGatewaySession();
   if (!ctx) {
     return {
@@ -322,12 +322,13 @@ async function runFullGatewaySync(): Promise<SyncResult> {
 
       const direction = resolveMessageDirection(msg);
       const createdAt = parseTimestamp(msg?.timestamp || msg?.createdAt);
+      const senderName = typeof msg?.senderName === 'string' ? msg.senderName : null;
       const outreach = await upsertOutreachByDigits(
         digits,
         dbSessionId,
         {
           rawChatId,
-          name: typeof msg?.senderName === 'string' ? msg.senderName : null,
+          name: senderName,
           lastMessage: body,
           lastAt: createdAt,
           hasInbound: direction === 'inbound',
@@ -366,10 +367,16 @@ async function runFullGatewaySync(): Promise<SyncResult> {
       messagesAdded += 1;
 
       if (direction === 'inbound') {
+        const isFreshLive =
+          isLivePoll && createdAt.getTime() >= radarStartedAtMs - 15_000;
         const replyRes = await recordInboundLeadReply({
           phone: digits,
           replyBody: body,
           repliedAt: createdAt,
+          senderName,
+          waMessageId: waMessageId || null,
+          messageTimestampMs: createdAt.getTime(),
+          isLive: isFreshLive,
         }).catch(() => ({ matched: false }));
 
         if (replyRes?.matched) {
@@ -397,7 +404,10 @@ async function runFullGatewaySync(): Promise<SyncResult> {
  * Syncs all active WhatsApp chats & recent messages from OpenWA into local SQLite,
  * automatically updating My Leads response status and Auto-DNC even if webhooks were missed.
  */
-export async function syncChatsFromGateway(options?: { force?: boolean }): Promise<SyncResult> {
+export async function syncChatsFromGateway(options?: {
+  force?: boolean;
+  isLivePoll?: boolean;
+}): Promise<SyncResult> {
   const now = Date.now();
   if (!options?.force && now - lastSyncAt < MIN_SYNC_INTERVAL_MS) {
     return {
@@ -410,7 +420,7 @@ export async function syncChatsFromGateway(options?: { force?: boolean }): Promi
   }
   if (syncInFlight) return syncInFlight;
 
-  syncInFlight = runFullGatewaySync()
+  syncInFlight = runFullGatewaySync(Boolean(options?.isLivePoll))
     .catch((err) => {
       console.warn('[OpenWaSyncService] Sync failed:', err?.message || err);
       return {
@@ -426,6 +436,22 @@ export async function syncChatsFromGateway(options?: { force?: boolean }): Promi
     });
 
   return syncInFlight;
+}
+
+/**
+ * Starts the always-on passive inbound radar loop completely decoupled from campaign sending.
+ * Monitors both campaign replies and organic inbound messages whenever a session is connected.
+ */
+export function startPassiveRadarLoop(): void {
+  if (passiveRadarTimer) return;
+  radarStartedAtMs = Date.now();
+  passiveRadarTimer = setInterval(() => {
+    void syncChatsFromGateway({ isLivePoll: true }).catch(() => {});
+  }, PASSIVE_RADAR_INTERVAL_MS);
+  if (typeof passiveRadarTimer.unref === 'function') {
+    passiveRadarTimer.unref();
+  }
+  console.log('[OpenWaSyncService] Always-on passive radar loop started');
 }
 
 /**
@@ -496,7 +522,14 @@ export async function syncMessagesForOutreach(outreachId: string): Promise<numbe
     added += 1;
 
     if (direction === 'inbound') {
-      await recordInboundLeadReply({ phone: digits, replyBody: body, repliedAt: createdAt }).catch(() => {});
+      await recordInboundLeadReply({
+        phone: digits,
+        replyBody: body,
+        repliedAt: createdAt,
+        waMessageId: waMessageId || null,
+        messageTimestampMs: createdAt.getTime(),
+        isLive: false,
+      }).catch(() => {});
       await checkAndApplyAutoDnc({ phone: digits, replyBody: body }).catch(() => {});
     }
   }

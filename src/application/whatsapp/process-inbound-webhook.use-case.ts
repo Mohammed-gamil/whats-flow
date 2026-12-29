@@ -146,6 +146,9 @@ export class ProcessInboundWebhookUseCase {
         data.caption ||
         data.message?.conversation ||
         data.message?.extendedTextMessage?.text ||
+        data.message?.imageMessage?.caption ||
+        data.message?.videoMessage?.caption ||
+        data.message?.documentMessage?.caption ||
         payload.body ||
         ""
     ).trim();
@@ -300,11 +303,15 @@ export class ProcessInboundWebhookUseCase {
     const settings = await prisma.whatsAppSetting.findUnique({ where: { id: "default" } });
     const cc = sysSettings?.defaultCountryCode || "20";
 
-    // Record reply speed, reply hour, and variation attribution on persistent Lead Profile
+    // Record reply speed, reply hour, organic inbound upsert, and variation attribution
     await recordInboundLeadReply({
       phone: digits,
       replyBody: body,
       defaultCountryCode: cc,
+      senderName: outreach.recipientName || data.notifyName || data.sender?.pushname || data.pushname || null,
+      waMessageId: waMessageId || null,
+      messageTimestampMs: Date.now(),
+      isLive: true,
     });
 
     // Check configurable opt-out keywords for Auto-DNC protection

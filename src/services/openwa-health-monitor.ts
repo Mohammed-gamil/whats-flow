@@ -111,6 +111,9 @@ export class OpenWaHealthMonitor {
           if (CONNECTED_SESSION_STATUSES.has(st)) {
             connectedCount += 1;
             if (sid) {
+              if (!this.knownConnectedSessions.has(sid)) {
+                void WhatsAppService.ensureSessionWebhook(sid).catch(() => {});
+              }
               if (this.knownConnectedSessions.size >= MAX_KNOWN_SESSIONS) {
                 const oldest = this.knownConnectedSessions.values().next().value;
                 if (oldest) this.knownConnectedSessions.delete(oldest);

@@ -23,6 +23,7 @@ export async function GET(req: NextRequest) {
     // Keep My Leads response status in sync with OpenWA (throttled to every 12s)
     await syncChatsFromGateway({ force: sp.get('sync') === '1' }).catch(() => null);
     const campaignId = sp.get('campaignId') || undefined;
+    const variationId = sp.get('variationId') || undefined;
     const responseStatus = (sp.get('responseStatus') as 'all' | 'responded' | 'no_response') || 'all';
     const receiptFilter = (sp.get('receiptStatus') || 'all').toLowerCase();
     const syncReceipts = sp.get('syncReceipts') === '1';
@@ -36,9 +37,13 @@ export async function GET(req: NextRequest) {
     const limit = sp.get('limit') ? Number(sp.get('limit')) : 200;
     const offset = sp.get('offset') ? Number(sp.get('offset')) : 0;
 
+    const ent = getEffectiveEntitlements().entitlements;
+    const radarLocked = ent.allowIntentRadar === 'teaser' || ent.allowIntentRadar === false;
+
     const [result, bestTimeToSend, setting] = await Promise.all([
       queryLeads({
         campaignId,
+        variationId,
         responseStatus,
         replySpeedClass,
         dncFilter,
@@ -54,7 +59,24 @@ export async function GET(req: NextRequest) {
         .catch(() => null),
     ]);
 
-    const allowReceipts = getEffectiveEntitlements().entitlements.allowReadReceipts !== false;
+    if (radarLocked) {
+      return NextResponse.json({
+        success: true,
+        locked: true,
+        reason: 'TRIAL_FEATURE_LOCKED',
+        upgradeRequired: true,
+        leads: [],
+        total: result.total,
+        organicCount: result.organicCount,
+        statusCounts: result.statusCounts,
+        campaigns: [],
+        variations: [],
+        bestTimeToSend: null,
+        dncOptOutKeywords: setting?.dncOptOutKeywords || DEFAULT_OPT_OUT_KEYWORDS,
+      });
+    }
+
+    const allowReceipts = ent.allowReadReceipts !== false;
     const phones = result.leads.map((l: any) => String(l.phone || ''));
     let receiptsMap = allowReceipts ? await getLeadReceiptsMap(phones) : {};
 
@@ -111,6 +133,7 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json({
       success: true,
+      locked: false,
       ...result,
       leads: enrichedLeads,
       bestTimeToSend,

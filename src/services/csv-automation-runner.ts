@@ -1191,6 +1191,39 @@ export class CsvAutomationRunner {
       throw new Error(preflightQuota.error || 'Subscription limit reached or expired.');
     }
 
+    // Zero-bypass enforcement for variation & follow-up caps (e.g., 3-day Free Trial)
+    const startEntitlements = getEffectiveEntitlements().entitlements;
+    const maxVarsAllowed =
+      typeof startEntitlements.maxVariations === 'number' && startEntitlements.maxVariations > 0
+        ? startEntitlements.maxVariations
+        : null;
+    if (maxVarsAllowed !== null) {
+      const distinctVars = new Set(
+        (queue || [])
+          .map((q) => String(q.assignedVariation?.id || q.assignedVariation?.title || 'default').trim())
+          .filter(Boolean)
+      );
+      if (distinctVars.size > maxVarsAllowed) {
+        throw new Error(
+          `Your current plan allows up to ${maxVarsAllowed} message variation${maxVarsAllowed === 1 ? '' : 's'}. Upgrade to use A/B variations.`
+        );
+      }
+    }
+    const maxFollowUpsAllowed =
+      typeof startEntitlements.maxFollowUpSteps === 'number' && startEntitlements.maxFollowUpSteps >= 0
+        ? startEntitlements.maxFollowUpSteps
+        : null;
+    if (maxFollowUpsAllowed !== null) {
+      const exceedsFollowUp = (queue || []).some(
+        (q) => Array.isArray(q.resolvedSteps) && q.resolvedSteps.length > maxFollowUpsAllowed
+      );
+      if (exceedsFollowUp) {
+        throw new Error(
+          `Your current plan allows up to ${maxFollowUpsAllowed} follow-up step${maxFollowUpsAllowed === 1 ? '' : 's'}. Upgrade to unlock multi-step sequences.`
+        );
+      }
+    }
+
     // Auto-archive previous campaign progress before replacing it with a new Excel/CSV
     if (this.state.queue.length > 0 && this.state.status !== 'idle') {
       await this.saveCurrentCampaign();

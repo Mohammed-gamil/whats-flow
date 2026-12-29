@@ -12,6 +12,7 @@ import {
   Download,
   Bot,
   Users,
+  CreditCard,
 } from 'lucide-react';
 import type { ClientLicenseStatus } from './LicenseGate';
 
@@ -28,6 +29,8 @@ export function LicenseBadge({ status, onRefresh, compact = false }: LicenseBadg
 
   const days = status.usage?.daysRemaining ?? status.daysRemaining ?? 0;
   const isExpiringSoon = days <= 5;
+  const isTrial = (status.plan || '').startsWith('trial');
+  const canUpgrade = (isExpiringSoon || isTrial) && !['lifetime-master', 'developer'].includes(status.plan || '');
   const usage = status.usage;
   const ent = status.entitlements || {
     maxSessions: usage?.maxSessions ?? 3,
@@ -82,6 +85,23 @@ export function LicenseBadge({ status, onRefresh, compact = false }: LicenseBadg
     setTimeout(() => setCopied(false), 1800);
   };
 
+  const handleUpgradeOrRenew = async () => {
+    setBusy(true);
+    try {
+      const res = await fetch('/api/license', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'checkout-url', renew: true }),
+      });
+      const data = await res.json();
+      if (res.ok && data?.url) {
+        window.open(data.url, '_blank', 'noopener,noreferrer');
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <>
       {compact ? (
@@ -110,7 +130,7 @@ export function LicenseBadge({ status, onRefresh, compact = false }: LicenseBadg
         >
           <ShieldCheck className="w-3.5 h-3.5 text-[#1D63FF]" />
           <span>
-            {status.plan || 'Pro'} · {days}d
+            {status.plan || 'Pro'} · {days}d{canUpgrade ? ' · Renew' : ''}
           </span>
         </button>
       )}
@@ -244,6 +264,18 @@ export function LicenseBadge({ status, onRefresh, compact = false }: LicenseBadg
                 <RefreshCw className={`w-3.5 h-3.5 ${busy ? 'animate-spin' : ''}`} />
                 <span>Sync Limits</span>
               </button>
+
+              {canUpgrade && (
+                <button
+                  type="button"
+                  onClick={() => void handleUpgradeOrRenew()}
+                  disabled={busy}
+                  className="py-2 px-3 rounded-full bg-[var(--wa-panel-alt)] hover:bg-[var(--wa-active)] border border-[var(--wa-border-strong)] text-xs font-semibold text-[#1D63FF] flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <CreditCard className="w-3.5 h-3.5" />
+                  <span>Upgrade / Renew</span>
+                </button>
+              )}
 
               {(window as any)?.electronAPI?.checkForUpdates && (
                 <button

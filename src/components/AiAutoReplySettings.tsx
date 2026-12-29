@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { CountryCodeSelector } from './CountryCodeSelector';
 import { AUTO_COUNTRY_CODE } from '@/lib/country-codes';
+import { TrialFeatureLock } from './TrialFeatureLock';
 
 interface FaqRule {
   id: string;
@@ -59,7 +60,7 @@ interface PlaygroundTurn {
   meta?: string;
 }
 
-export function AiAutoReplySettings() {
+export function AiAutoReplySettings({ allowAiAutoReply = true }: { allowAiAutoReply?: boolean }) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
@@ -487,6 +488,14 @@ export function AiAutoReplySettings() {
           </button>
         </div>
       </div>
+
+      {!allowAiAutoReply && (
+        <TrialFeatureLock
+          compact
+          title="AI Auto-Reply is locked in Free Trial."
+          description="Upgrade to enable automated LLM replies, FAQ triggers, and handover rules."
+        />
+      )}
 
       {banner && (
         <div

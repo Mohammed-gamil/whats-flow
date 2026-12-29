@@ -211,10 +211,38 @@ function timingSafeBearerMatch(authHeader, expectedSecret) {
 }
 
 const PLAN_CATALOG = {
-  'starter-monthly': { durationDays: 30, defaultPriceEgp: 475, label: 'Starter Monthly' },
-  'pro-monthly': { durationDays: 30, defaultPriceEgp: 950, label: 'Pro Monthly' },
-  'agency-monthly': { durationDays: 30, defaultPriceEgp: 2500, label: 'Agency Monthly' },
-  annual: { durationDays: 365, defaultPriceEgp: 4499, label: 'Annual' },
+  'starter-monthly': {
+    durationDays: 30,
+    defaultPriceEgp: 475,
+    label: 'Starter Monthly',
+    labelAr: 'الباقة الأساسية شهريًا',
+    badge: '',
+    tagline: 'Essential solo outreach and AI auto-reply',
+  },
+  'pro-monthly': {
+    durationDays: 30,
+    defaultPriceEgp: 950,
+    label: 'Pro Monthly',
+    labelAr: 'باقة برو شهريًا',
+    badge: 'Most Popular',
+    tagline: 'Multi-session campaigns, Group Suite & media',
+  },
+  'agency-monthly': {
+    durationDays: 30,
+    defaultPriceEgp: 2500,
+    label: 'Agency Monthly',
+    labelAr: 'باقة الشركات شهريًا',
+    badge: 'High Volume',
+    tagline: '10 WhatsApp sessions & maximum daily scale',
+  },
+  annual: {
+    durationDays: 365,
+    defaultPriceEgp: 4499,
+    label: 'Annual',
+    labelAr: 'الباقة السنوية',
+    badge: 'Best Value',
+    tagline: 'Full Pro power all year at the lowest rate',
+  },
 };
 
 function getPlanPricing(plan, env = process.env) {
@@ -230,6 +258,10 @@ function getPlanPricing(plan, env = process.env) {
     durationDays: entry.durationDays,
     priceEgp,
     label: entry.label,
+    labelAr: entry.labelAr || '',
+    badge: entry.badge || '',
+    tagline: entry.tagline || '',
+    entitlements: PLAN_DEFAULTS[plan] ? { ...PLAN_DEFAULTS[plan] } : null,
   };
 }
 

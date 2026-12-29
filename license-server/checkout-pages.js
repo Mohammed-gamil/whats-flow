@@ -288,6 +288,8 @@ function renderCheckoutPage(config) {
 
       if (cfg.supportWhatsapp) {
         var swDigits = String(cfg.supportWhatsapp).replace(/\\D/g, '');
+        if (swDigits.indexOf('00') === 0) swDigits = swDigits.slice(2);
+        if (swDigits.length === 11 && swDigits.indexOf('0') === 0) swDigits = '2' + swDigits;
         if (swDigits) {
           document.getElementById('supportWrap').classList.remove('hidden');
           document.getElementById('supportLink').href = 'https://wa.me/' + swDigits;
@@ -462,6 +464,8 @@ function renderStatusPage(config) {
 
       if (cfg.supportWhatsapp) {
         var swDigits = String(cfg.supportWhatsapp).replace(/\\D/g, '');
+        if (swDigits.indexOf('00') === 0) swDigits = swDigits.slice(2);
+        if (swDigits.length === 11 && swDigits.indexOf('0') === 0) swDigits = '2' + swDigits;
         if (swDigits) {
           document.getElementById('supportWrap').classList.remove('hidden');
           document.getElementById('supportLink').href = 'https://wa.me/' + swDigits;

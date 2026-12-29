@@ -214,7 +214,7 @@ const PLAN_CATALOG = {
   'starter-monthly': { durationDays: 30, defaultPriceEgp: 475, label: 'Starter Monthly' },
   'pro-monthly': { durationDays: 30, defaultPriceEgp: 950, label: 'Pro Monthly' },
   'agency-monthly': { durationDays: 30, defaultPriceEgp: 2500, label: 'Agency Monthly' },
-  annual: { durationDays: 365, defaultPriceEgp: 4500, label: 'Annual' },
+  annual: { durationDays: 365, defaultPriceEgp: 4499, label: 'Annual' },
 };
 
 function getPlanPricing(plan, env = process.env) {

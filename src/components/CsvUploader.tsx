@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { CsvParseResult } from '@/types/automation';
 import { parseCsv, parseFileBuffer, parseExcelBuffer, SAMPLE_CSV_DATASETS } from '@/lib/csv-parser';
+import { FormField } from '@/components/ui/FormField';
 
 interface CsvUploaderProps {
   parseResult: CsvParseResult | null;
@@ -159,6 +160,7 @@ export function CsvUploader({
           <input
             ref={fileInputRef}
             type="file"
+            aria-label="Upload CSV or Excel file"
             accept=".csv, .xlsx, .xls, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/vnd.ms-excel, text/csv"
             className="hidden"
             onChange={(e) => {
@@ -199,25 +201,33 @@ export function CsvUploader({
         </div>
       ) : (
         <div className="space-y-3 bg-[#081419] p-4 rounded-xl border border-white/10">
-          <div className="flex items-center justify-between">
-            <label className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
-              <Code className="w-4 h-4 text-[#06b6d4]" />
-              Paste CSV / Text Raw Data (First row must be headers):
-            </label>
-            <button
-              onClick={() => setShowPasteText(false)}
-              className="text-xs text-white/50 hover:text-white"
-            >
-              Cancel & Upload File
-            </button>
-          </div>
-          <textarea
-            value={pastedContent}
-            onChange={(e) => setPastedContent(e.target.value)}
-            rows={5}
-            placeholder={`name,phone,result\nSarah,+12025550143,Passed\nMohamed,+201234567890,Passed`}
-            className="w-full bg-[#0d2530] border border-white/10 rounded-lg p-3 text-xs font-mono text-white focus:outline-none focus:border-[#f05a28]"
-          />
+          <FormField
+            label={
+              <>
+                <Code className="w-4 h-4 text-[#06b6d4]" />
+                <span>Paste CSV / Text Raw Data (First row must be headers):</span>
+              </>
+            }
+            labelClassName="flex items-center gap-1.5 mb-0"
+            labelAction={
+              <button
+                type="button"
+                onClick={() => setShowPasteText(false)}
+                className="text-xs text-white/50 hover:text-white"
+              >
+                Cancel & Upload File
+              </button>
+            }
+            className="space-y-3"
+          >
+            <textarea
+              value={pastedContent}
+              onChange={(e) => setPastedContent(e.target.value)}
+              rows={5}
+              placeholder={`name,phone,result\nSarah,+12025550143,Passed\nMohamed,+201234567890,Passed`}
+              className="w-full bg-[#0d2530] border border-white/10 rounded-lg p-3 text-xs font-mono text-white focus:outline-none focus:border-[#f05a28]"
+            />
+          </FormField>
           <div className="flex justify-end">
             <button
               onClick={handlePasteSubmit}
@@ -238,8 +248,11 @@ export function CsvUploader({
             <Layers className="w-4 h-4 text-[#06b6d4] shrink-0" />
             <span className="font-semibold">Excel Workbook Multi-Sheet Support:</span>
           </div>
-          <div className="flex items-center gap-2">
-            <span className="text-white/50">Active Sheet:</span>
+          <FormField
+            label="Active Sheet:"
+            className="flex items-center gap-2"
+            labelClassName="text-white/50 font-normal mb-0"
+          >
             <select
               value={parseResult.selectedSheet || parseResult.availableSheets[0]}
               onChange={(e) => handleSheetChange(e.target.value)}
@@ -251,7 +264,7 @@ export function CsvUploader({
                 </option>
               ))}
             </select>
-          </div>
+          </FormField>
         </div>
       )}
 
@@ -287,10 +300,11 @@ export function CsvUploader({
             </div>
 
             {/* Recipient Column Selector */}
-            <div className="flex items-center gap-2">
-              <label className="text-xs text-white/60 whitespace-nowrap">
-                Recipient Contact Column:
-              </label>
+            <FormField
+              label="Recipient Contact Column:"
+              className="flex items-center gap-2"
+              labelClassName="text-xs text-white/60 font-normal whitespace-nowrap mb-0"
+            >
               <select
                 value={parseResult.recipientColumn || parseResult.headers[0]}
                 onChange={(e) => onSelectRecipientColumn && onSelectRecipientColumn(e.target.value)}
@@ -302,7 +316,7 @@ export function CsvUploader({
                   </option>
                 ))}
               </select>
-            </div>
+            </FormField>
           </div>
 
           {/* Dynamic Variable Badges / Pills */}

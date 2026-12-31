@@ -18,6 +18,8 @@ import {
   findCompatibleTemplates,
   TemplateCompatibility,
 } from '@/lib/template-store';
+import { FormField } from '@/components/ui/FormField';
+import { IconButton } from '@/components/ui/IconButton';
 
 interface SavedTemplatesSectionProps {
   csvHeaders: string[];
@@ -151,13 +153,14 @@ export function SavedTemplatesSection({
                           {compatibilityPercentage}% Match
                         </span>
                       )}
-                      <button
+                      <IconButton
                         onClick={(e) => handleDeleteTemplate(template.id, e)}
+                        aria-label={`Delete template ${template.name}`}
                         className="p-1 rounded text-white/40 hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
                         title="Delete template"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      </IconButton>
                     </div>
                   </div>
 
@@ -236,10 +239,7 @@ export function SavedTemplatesSection({
             </p>
 
             <div className="space-y-3">
-              <div>
-                <label className="text-xs font-semibold text-slate-200 block mb-1">
-                  Template Name *
-                </label>
+              <FormField label="Template Name *">
                 <input
                   type="text"
                   value={newTemplateName}
@@ -247,12 +247,9 @@ export function SavedTemplatesSection({
                   placeholder="e.g., Monthly Exam Results Broadcast"
                   className="w-full bg-[#081419] border border-white/10 rounded-xl p-2.5 text-xs text-white focus:outline-none focus:border-[#f05a28]"
                 />
-              </div>
+              </FormField>
 
-              <div>
-                <label className="text-xs font-semibold text-slate-200 block mb-1">
-                  Optional Description
-                </label>
+              <FormField label="Optional Description">
                 <textarea
                   value={newTemplateDesc}
                   onChange={(e) => setNewTemplateDesc(e.target.value)}
@@ -260,7 +257,7 @@ export function SavedTemplatesSection({
                   rows={3}
                   className="w-full bg-[#081419] border border-white/10 rounded-xl p-2.5 text-xs text-white focus:outline-none focus:border-[#f05a28]"
                 />
-              </div>
+              </FormField>
             </div>
 
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-white/10">

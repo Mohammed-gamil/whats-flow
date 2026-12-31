@@ -15,6 +15,7 @@ import { GroupNumbersExtractor } from '../GroupNumbersExtractor';
 import { AutoGroupJoiner } from './AutoGroupJoiner';
 import { BulkMemberAdder } from './BulkMemberAdder';
 import { BulkGroupGenerator } from './BulkGroupGenerator';
+import { FormField } from '@/components/ui/FormField';
 
 interface GroupSuiteManagerProps {
   onImportToAutomation?: () => void;
@@ -83,8 +84,11 @@ export function GroupSuiteManager({ onImportToAutomation }: GroupSuiteManagerPro
         {/* Global Active Session Selector & Sub-Tab Switcher */}
         <div className="flex items-center gap-2 flex-wrap">
           {/* Active Session Picker */}
-          <div className="flex items-center gap-2 bg-[#081419] border border-white/10 px-3 py-1.5 rounded-xl">
-            <span className="text-xs text-white/50 font-mono">Session:</span>
+          <FormField
+            label="Session:"
+            className="flex items-center gap-2 bg-[#081419] border border-white/10 px-3 py-1.5 rounded-xl"
+            labelClassName="text-xs text-white/50 font-mono font-normal mb-0"
+          >
             <select
               value={selectedSessionId}
               onChange={(e) => setSelectedSessionId(e.target.value)}
@@ -97,7 +101,7 @@ export function GroupSuiteManager({ onImportToAutomation }: GroupSuiteManagerPro
                 </option>
               ))}
             </select>
-          </div>
+          </FormField>
 
           {/* Sub-Tab Selector Buttons */}
           <div className="flex items-center gap-1.5 p-1 rounded-xl bg-[#081419] border border-white/10">

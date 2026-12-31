@@ -15,6 +15,8 @@ import {
 } from 'lucide-react';
 import { OpenWaSessionDto, QrCodeResponseDto } from '@/types/openwa-session';
 import { OpenWaClient } from '@/lib/openwa-client';
+import { FormField } from '@/components/ui/FormField';
+import { IconButton } from '@/components/ui/IconButton';
 
 interface OpenWaQrPairingModalProps {
   session: OpenWaSessionDto;
@@ -139,12 +141,13 @@ export function OpenWaQrPairingModal({
             </p>
           </div>
 
-          <button
+          <IconButton
             onClick={onClose}
+            aria-label="Close authentication modal"
             className="p-1.5 rounded-lg bg-[#081419] hover:bg-white/10 text-white/60 hover:text-white transition-colors"
           >
             <X className="w-5 h-5" />
-          </button>
+          </IconButton>
         </div>
 
         {/* Tab Toggle: QR Code vs Pairing Code */}
@@ -257,34 +260,38 @@ export function OpenWaQrPairingModal({
             </p>
 
             <form onSubmit={handleRequestPairingCode} className="space-y-3">
-              <div>
-                <label className="text-xs font-semibold text-slate-200 block mb-1">
-                  Phone Number (International digits only, no + or spaces):
-                </label>
-                <div className="flex items-center gap-2">
-                  <div className="relative flex-1">
-                    <Phone className="w-4 h-4 text-white/40 absolute left-3 top-3" />
-                    <input
-                      type="text"
-                      value={phoneNumberInput}
-                      onChange={(e) => setPhoneNumberInput(e.target.value)}
-                      placeholder="e.g. 628123456789 or 14155550123"
-                      className="w-full bg-[#081419] border border-white/10 rounded-xl pl-9 pr-3 py-2.5 text-xs text-white font-mono focus:outline-none focus:border-[#f05a28]"
-                    />
+              <FormField label="Phone Number (International digits only, no + or spaces):">
+                {(fieldProps) => (
+                  <div className="flex items-center gap-2">
+                    <div className="relative flex-1">
+                      <Phone className="w-4 h-4 text-white/40 absolute left-3 top-3" aria-hidden="true" />
+                      <input
+                        {...fieldProps}
+                        type="text"
+                        value={phoneNumberInput}
+                        onChange={(e) => setPhoneNumberInput(e.target.value)}
+                        placeholder="e.g. 628123456789 or 14155550123"
+                        aria-invalid={Boolean(pairingError) || undefined}
+                        className="w-full bg-[#081419] border border-white/10 rounded-xl pl-9 pr-3 py-2.5 text-xs text-white font-mono focus:outline-none focus:border-[#f05a28]"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={pairingLoading || !phoneNumberInput.trim()}
+                      className="px-4 py-2.5 text-xs font-bold rounded-xl bg-brand-gradient hover:opacity-90 text-white disabled:opacity-40 transition-all flex items-center gap-1.5 shrink-0"
+                    >
+                      {pairingLoading ? (
+                        <>
+                          <RefreshCw className="w-4 h-4 animate-spin" aria-hidden="true" />
+                          <span className="sr-only">Generating pairing code</span>
+                        </>
+                      ) : (
+                        <span>Get Code</span>
+                      )}
+                    </button>
                   </div>
-                  <button
-                    type="submit"
-                    disabled={pairingLoading || !phoneNumberInput.trim()}
-                    className="px-4 py-2.5 text-xs font-bold rounded-xl bg-brand-gradient hover:opacity-90 text-white disabled:opacity-40 transition-all flex items-center gap-1.5 shrink-0"
-                  >
-                    {pairingLoading ? (
-                      <RefreshCw className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <span>Get Code</span>
-                    )}
-                  </button>
-                </div>
-              </div>
+                )}
+              </FormField>
             </form>
 
             {/* Error Message */}
@@ -305,13 +312,14 @@ export function OpenWaQrPairingModal({
                   <span className="text-2xl font-black font-mono tracking-widest text-[#10b981] bg-[#10b981]/10 px-4 py-2 rounded-xl border border-[#10b981]/30">
                     {pairingCodeResult.slice(0, 4)} - {pairingCodeResult.slice(4)}
                   </span>
-                  <button
+                  <IconButton
                     onClick={handleCopyPairingCode}
+                    aria-label={copiedCode ? 'Pairing code copied' : 'Copy pairing code'}
                     className="p-2 rounded-lg bg-white/10 hover:bg-white/20 text-white transition-colors"
                     title="Copy code"
                   >
                     {copiedCode ? <Check className="w-5 h-5 text-emerald-400" /> : <Copy className="w-5 h-5" />}
-                  </button>
+                  </IconButton>
                 </div>
                 <p className="text-[11px] text-slate-400">
                   Open WhatsApp on phone &gt; Linked Devices &gt; Link with phone number instead &gt; Type code above.

@@ -133,11 +133,17 @@ describe('BYOK LLM Auto-Reply Optimization', () => {
       delete process.env.APPDATA;
       process.chdir(emptyCwd);
       WhatsAppService.clearOpenWaApiKeyCache();
+      const origExistsSync = fs.existsSync;
+      const existsSpy = jest.spyOn(fs, 'existsSync').mockImplementation((p) => {
+        if (String(p).endsWith('.api-key')) return false;
+        return origExistsSync(p);
+      });
 
       const resolved = WhatsAppService.getOpenWaApiKey();
       expect(resolved).toBe('');
       expect(resolved).not.toBe('whats-flow-default-master-key');
       expect(() => WhatsAppService.getHeaders()).toThrow(/OpenWA API key is not configured/i);
+      existsSpy.mockRestore();
     } finally {
       process.chdir(origCwd);
       if (origOpenwa === undefined) delete process.env.OPENWA_API_KEY;

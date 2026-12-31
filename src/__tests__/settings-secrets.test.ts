@@ -1,3 +1,4 @@
+import fs from "fs";
 import axios from "axios";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
@@ -152,20 +153,26 @@ describe("Settings API key masking and secret encryption at rest", () => {
     await WhatsAppService.getSettings();
 
     expect(storedData).toBeTruthy();
-    expect(storedData.apiKey).toMatch(/^enc:v1:/);
+    expect(storedData.apiKey).toMatch(/^enc:v2:/);
     expect(storedData.apiKey).not.toContain(markerKey);
     expect(decryptSecret(storedData.apiKey)).toBe(markerKey);
 
-    // Decrypt when env var is cleared
+    // Decrypt when env var and local .api-key file are absent
     delete process.env.OPENWA_API_KEY;
     delete process.env.API_MASTER_KEY;
     WhatsAppService.clearOpenWaApiKeyCache();
+    const origExistsSync = fs.existsSync;
+    const existsSpy = jest.spyOn(fs, "existsSync").mockImplementation((p) => {
+      if (String(p).endsWith(".api-key")) return false;
+      return origExistsSync(p);
+    });
 
     expect(WhatsAppService.getOpenWaApiKey(storedData.apiKey)).toBe(markerKey);
     // Legacy plaintext row remains readable
     expect(WhatsAppService.getOpenWaApiKey("LEGACY_PLAINTEXT_KEY_12345")).toBe(
       "LEGACY_PLAINTEXT_KEY_12345"
     );
+    existsSpy.mockRestore();
   });
 
   it("re-encrypts legacy plaintext apiKey during WhatsAppService.updateSettings()", async () => {
@@ -199,9 +206,9 @@ describe("Settings API key masking and secret encryption at rest", () => {
 
     await WhatsAppService.updateSettings({ delaySeconds: 8 });
 
-    expect(capturedUpsert.update.apiKey).toMatch(/^enc:v1:/);
+    expect(capturedUpsert.update.apiKey).toMatch(/^enc:v2:/);
     expect(decryptSecret(capturedUpsert.update.apiKey)).toBe(legacyKey);
-    expect(capturedUpsert.create.apiKey).toMatch(/^enc:v1:/);
+    expect(capturedUpsert.create.apiKey).toMatch(/^enc:v2:/);
   });
 
   it("encrypts refreshed zohoAccessToken in getZohoAccessToken() and decrypts Zoho secrets in getZohoConfig()", async () => {
@@ -227,7 +234,7 @@ describe("Settings API key masking and secret encryption at rest", () => {
     });
 
     expect(returnedToken).toBe(refreshedToken);
-    expect(updatedTokenValue).toMatch(/^enc:v1:/);
+    expect(updatedTokenValue).toMatch(/^enc:v2:/);
     expect(updatedTokenValue).not.toContain(refreshedToken);
     expect(decryptSecret(updatedTokenValue)).toBe(refreshedToken);
 

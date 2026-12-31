@@ -174,6 +174,85 @@ describe('StorageService getFileCount (S3 size)', () => {
 
     fs.rmSync(baseDir, { recursive: true, force: true });
   });
+
+  it('unions local fallback files with S3 while keeping S3 sizes authoritative for duplicate keys', async () => {
+    const { service, baseDir } = makeLocalService();
+    await service.putFile('a.jpg', Buffer.alloc(999)); // also in S3 (S3 size 1000 wins)
+    await service.putFile('local-only.jpg', Buffer.alloc(450));
+
+    const sendMock = jest.fn().mockResolvedValue({
+      Contents: [{ Key: 'media/a.jpg', Size: 1000 }],
+    });
+    const internal = service as unknown as {
+      storageType: string;
+      s3Client: unknown;
+      s3Bucket: string;
+      s3Available: boolean;
+    };
+    internal.storageType = 's3';
+    internal.s3Client = { send: sendMock };
+    internal.s3Bucket = 'test-bucket';
+    internal.s3Available = true;
+
+    const result = await service.getFileCount();
+
+    expect(result.count).toBe(2);
+    expect(result.sizeBytes).toBe(1450);
+
+    fs.rmSync(baseDir, { recursive: true, force: true });
+  });
+});
+
+describe('StorageService getFileCount (local async stat)', () => {
+  let baseDir: string;
+  let localPath: string;
+  let service: StorageService;
+
+  beforeEach(() => {
+    ({ service, baseDir, localPath } = makeLocalService());
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+    fs.rmSync(baseDir, { recursive: true, force: true });
+  });
+
+  it('counts local files and sums sizes across multiple async stat batches', async () => {
+    // 40 files spans multiple 32-file batches
+    let expectedBytes = 0;
+    for (let i = 0; i < 40; i++) {
+      const payload = Buffer.alloc(10 + i);
+      expectedBytes += payload.length;
+      await service.putFile(`batch/file-${i}.bin`, payload);
+    }
+
+    const result = await service.getFileCount();
+
+    expect(result.count).toBe(40);
+    expect(result.sizeBytes).toBe(expectedBytes);
+  });
+
+  it('handles files that vanish before fs.promises.stat completes without failing', async () => {
+    await service.putFile('keep.txt', Buffer.from('hello')); // 5 bytes
+    await service.putFile('vanish.txt', Buffer.from('goodbye')); // 7 bytes
+
+    const vanishedFullPath = path.join(localPath, 'vanish.txt');
+    const realStat = fs.promises.stat.bind(fs.promises);
+    const statSpy = jest.spyOn(fs.promises, 'stat').mockImplementation((p, ...rest) => {
+      if (String(p) === vanishedFullPath) {
+        const err = new Error('ENOENT: no such file or directory') as NodeJS.ErrnoException;
+        err.code = 'ENOENT';
+        return Promise.reject(err);
+      }
+      return realStat(p, ...(rest as []));
+    });
+
+    const result = await service.getFileCount();
+
+    expect(statSpy).toHaveBeenCalled();
+    expect(result.count).toBe(2);
+    expect(result.sizeBytes).toBe(5);
+  });
 });
 
 describe('StorageService import resource caps (decompression-bomb defense)', () => {

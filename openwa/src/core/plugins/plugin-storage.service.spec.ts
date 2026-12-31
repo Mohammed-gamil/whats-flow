@@ -1,6 +1,9 @@
 // Spread the real fs so every method passes through, but as configurable props the test can spy on
 // (the bare `import * as fs` namespace is non-configurable, so jest.spyOn can't redefine its methods).
-jest.mock('fs', () => ({ __esModule: true, ...jest.requireActual<typeof import('fs')>('fs') }));
+jest.mock('fs', () => {
+  const actual = jest.requireActual<typeof import('fs')>('fs');
+  return { __esModule: true, ...actual, promises: { ...actual.promises } };
+});
 
 import * as fs from 'fs';
 import * as os from 'os';
@@ -53,10 +56,8 @@ describe('PluginStorageService sandboxed per-plugin storage containment', () => 
   it('is atomic: a write that fails mid-way leaves the previous file intact (no partial overwrite)', async () => {
     await storage.set('state', { good: true });
     // Simulate a crash after the temp file is written but before the rename — the target must keep its
-    // old value, never a truncated/partial one. (A bare writeFileSync would corrupt it here.)
-    const spy = jest.spyOn(fs, 'renameSync').mockImplementationOnce(() => {
-      throw new Error('simulated crash before rename');
-    });
+    // old value, never a truncated/partial one. (A bare writeFile would corrupt it here.)
+    const spy = jest.spyOn(fs.promises, 'rename').mockRejectedValueOnce(new Error('simulated crash before rename'));
     await expect(storage.set('state', { bad: true })).rejects.toThrow();
     spy.mockRestore();
     expect(await storage.get('state')).toEqual({ good: true });

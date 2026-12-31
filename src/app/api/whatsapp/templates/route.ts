@@ -6,28 +6,46 @@ import { DEFAULT_SAVED_TEMPLATES } from '@/lib/template-store';
 
 export const dynamic = 'force-dynamic';
 
-const TEMPLATES_FILE = path.join(process.cwd(), 'prisma', 'templates.json');
+function getTemplatesFilePath(): string {
+  return path.join(process.cwd(), 'prisma', 'templates.json');
+}
 
-function ensureTemplatesFile(): SavedTemplate[] {
+let templatesWriteQueue: Promise<void> = Promise.resolve();
+
+function enqueueTemplatesWrite<T>(task: () => Promise<T>): Promise<T> {
+  const next = templatesWriteQueue.then(task, task);
+  templatesWriteQueue = next.then(
+    () => undefined,
+    () => undefined
+  );
+  return next;
+}
+
+async function ensureTemplatesFile(): Promise<SavedTemplate[]> {
+  const templatesFile = getTemplatesFilePath();
   try {
-    const dir = path.dirname(TEMPLATES_FILE);
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
-    }
-    if (!fs.existsSync(TEMPLATES_FILE)) {
-      fs.writeFileSync(TEMPLATES_FILE, JSON.stringify(DEFAULT_SAVED_TEMPLATES, null, 2), 'utf-8');
-      return DEFAULT_SAVED_TEMPLATES;
-    }
-    const raw = fs.readFileSync(TEMPLATES_FILE, 'utf-8');
+    const raw = await fs.promises.readFile(templatesFile, 'utf-8');
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) && parsed.length > 0 ? parsed : DEFAULT_SAVED_TEMPLATES;
-  } catch (e) {
-    return DEFAULT_SAVED_TEMPLATES;
+    return Array.isArray(parsed) && parsed.length > 0
+      ? parsed
+      : [...DEFAULT_SAVED_TEMPLATES];
+  } catch (e: any) {
+    if (e?.code === 'ENOENT') {
+      try {
+        await fs.promises.mkdir(path.dirname(templatesFile), { recursive: true });
+        await fs.promises.writeFile(
+          templatesFile,
+          JSON.stringify(DEFAULT_SAVED_TEMPLATES, null, 2),
+          'utf-8'
+        );
+      } catch {}
+    }
+    return [...DEFAULT_SAVED_TEMPLATES];
   }
 }
 
 export async function GET() {
-  const templates = ensureTemplatesFile();
+  const templates = await ensureTemplatesFile();
   return NextResponse.json({ success: true, templates });
 }
 
@@ -36,27 +54,37 @@ export async function POST(req: NextRequest) {
     const body = await req.json().catch(() => ({}));
     const { action, template, id } = body;
 
-    let templates = ensureTemplatesFile();
-
     if (action === 'save' && template && template.name) {
-      const existingIdx = templates.findIndex((t) => t.id === template.id);
-      if (existingIdx !== -1) {
-        templates[existingIdx] = { ...template, updatedAt: new Date().toISOString() };
-      } else {
-        templates.unshift({
-          ...template,
-          id: template.id || `tpl_srv_${Date.now()}`,
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-        });
-      }
-      fs.writeFileSync(TEMPLATES_FILE, JSON.stringify(templates, null, 2), 'utf-8');
+      const templates = await enqueueTemplatesWrite(async () => {
+        const current = await ensureTemplatesFile();
+        const existingIdx = current.findIndex((t) => t.id === template.id);
+        if (existingIdx !== -1) {
+          current[existingIdx] = { ...template, updatedAt: new Date().toISOString() };
+        } else {
+          current.unshift({
+            ...template,
+            id: template.id || `tpl_srv_${Date.now()}`,
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          });
+        }
+        const templatesFile = getTemplatesFilePath();
+        await fs.promises.mkdir(path.dirname(templatesFile), { recursive: true });
+        await fs.promises.writeFile(templatesFile, JSON.stringify(current, null, 2), 'utf-8');
+        return current;
+      });
       return NextResponse.json({ success: true, templates });
     }
 
     if (action === 'delete' && id) {
-      templates = templates.filter((t) => t.id !== id);
-      fs.writeFileSync(TEMPLATES_FILE, JSON.stringify(templates, null, 2), 'utf-8');
+      const templates = await enqueueTemplatesWrite(async () => {
+        const current = await ensureTemplatesFile();
+        const filtered = current.filter((t) => t.id !== id);
+        const templatesFile = getTemplatesFilePath();
+        await fs.promises.mkdir(path.dirname(templatesFile), { recursive: true });
+        await fs.promises.writeFile(templatesFile, JSON.stringify(filtered, null, 2), 'utf-8');
+        return filtered;
+      });
       return NextResponse.json({ success: true, templates });
     }
 

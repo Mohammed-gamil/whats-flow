@@ -30,6 +30,23 @@ function atomicWriteFileSync(filePath: string, data: string, options?: { mode?: 
   }
 }
 
+async function atomicWriteFile(filePath: string, data: string, options?: { mode?: number }): Promise<void> {
+  const tmp = `${filePath}.${process.pid}.${tmpWriteSeq++}.tmp`;
+  try {
+    await fs.promises.writeFile(tmp, data, options);
+    await fs.promises.rename(tmp, filePath);
+  } catch (err) {
+    try {
+      await fs.promises.rm(tmp, { force: true });
+    } catch {
+      /* best-effort temp cleanup */
+    }
+    throw err;
+  }
+}
+
+const QUOTA_STAT_BATCH_SIZE = 32;
+
 const ENCODED_KEY_PREFIX = 'key-';
 
 /**
@@ -260,18 +277,37 @@ export class PluginStorageService {
    * package files must not eat its quota. The file being overwritten is excluded from the current
    * usage so replacing a large key does not count its bytes twice.
    */
-  private assertStorageQuota(pluginDataDir: string, targetPath: string, incomingBytes: number, pluginId: string): void {
-    let used = 0;
-    for (const entry of fs.readdirSync(pluginDataDir)) {
+  private async assertStorageQuota(
+    pluginDataDir: string,
+    targetPath: string,
+    incomingBytes: number,
+    pluginId: string,
+  ): Promise<void> {
+    const entries = await fs.promises.readdir(pluginDataDir);
+    const keyFiles: string[] = [];
+    for (const entry of entries) {
       if (!entry.startsWith(ENCODED_KEY_PREFIX) || !entry.endsWith('.json')) continue;
       const full = path.join(pluginDataDir, entry);
       if (full === targetPath) continue;
-      try {
-        used += fs.statSync(full).size;
-      } catch {
-        /* vanished between readdir and stat; ignore */
-      }
+      keyFiles.push(full);
     }
+
+    let used = 0;
+    for (let i = 0; i < keyFiles.length; i += QUOTA_STAT_BATCH_SIZE) {
+      const batch = keyFiles.slice(i, i + QUOTA_STAT_BATCH_SIZE);
+      const sizes = await Promise.all(
+        batch.map(async full => {
+          try {
+            return (await fs.promises.stat(full)).size;
+          } catch {
+            /* vanished between readdir and stat; ignore */
+            return 0;
+          }
+        }),
+      );
+      for (const size of sizes) used += size;
+    }
+
     if (used + incomingBytes > this.maxPluginStorageBytes) {
       throw new Error(
         `Plugin ${pluginId} storage quota exceeded: this write would bring the plugin to ${
@@ -313,72 +349,75 @@ export class PluginStorageService {
     };
 
     return {
-      get: <T = unknown>(key: string): Promise<T | null> => {
+      get: async <T = unknown>(key: string): Promise<T | null> => {
         const filePath = resolveKeyPath(key);
         if (!filePath) {
           logger.warn(`Refusing to read plugin data with an unsafe key: ${pluginId}/${key}`);
-          return Promise.resolve(null);
+          return null;
         }
         try {
           const legacyPath = resolveLegacyKeyPath(key);
           const candidates = legacyPath && legacyPath !== filePath ? [filePath, legacyPath] : [filePath];
           for (const candidate of candidates) {
-            if (fs.existsSync(candidate)) {
-              const content = fs.readFileSync(candidate, 'utf-8');
-              return Promise.resolve(JSON.parse(content) as T);
+            try {
+              const content = await fs.promises.readFile(candidate, 'utf-8');
+              return JSON.parse(content) as T;
+            } catch (err) {
+              if ((err as NodeJS.ErrnoException).code === 'ENOENT') continue;
+              throw err;
             }
           }
         } catch (error) {
           logger.error(`Failed to read plugin data: ${pluginId}/${key}`, String(error));
         }
-        return Promise.resolve(null);
+        return null;
       },
 
-      set: <T = unknown>(key: string, value: T): Promise<void> => {
+      set: async <T = unknown>(key: string, value: T): Promise<void> => {
         const filePath = resolveKeyPath(key);
         if (!filePath) {
-          return Promise.reject(new Error(`Unsafe plugin storage key: ${key}`));
+          throw new Error(`Unsafe plugin storage key: ${key}`);
         }
         try {
           const payload = JSON.stringify(value, null, 2);
-          this.assertStorageQuota(pluginDataDir, filePath, Buffer.byteLength(payload, 'utf8'), pluginId);
+          await this.assertStorageQuota(pluginDataDir, filePath, Buffer.byteLength(payload, 'utf8'), pluginId);
           // 0o600 (owner-only): a plugin-persisted secret must not land in a group/other-readable file.
           // The mode on the temp write carries through the rename; chmod is a backstop if the target
-          // pre-existed (writeFileSync mode only applies on create). Mirrors saveRegistry's hardening.
-          atomicWriteFileSync(filePath, payload, { mode: 0o600 });
-          fs.chmodSync(filePath, 0o600);
+          // pre-existed (writeFile mode only applies on create). Mirrors saveRegistry's hardening.
+          await atomicWriteFile(filePath, payload, { mode: 0o600 });
+          await fs.promises.chmod(filePath, 0o600);
           // Keep any legacy file in place. Encoded-first reads and de-duplicated lists ensure it cannot
           // shadow this write, while avoiding an unlink outside the service-owned key-* namespace.
-          return Promise.resolve();
         } catch (error) {
           logger.error(`Failed to write plugin data: ${pluginId}/${key}`, String(error));
-          return Promise.reject(new Error(error instanceof Error ? error.message : String(error)));
+          throw new Error(error instanceof Error ? error.message : String(error), { cause: error });
         }
       },
 
-      delete: (key: string): Promise<void> => {
+      delete: async (key: string): Promise<void> => {
         const filePath = resolveKeyPath(key);
         if (!filePath) {
-          return Promise.reject(new Error(`Unsafe plugin storage key: ${key}`));
+          throw new Error(`Unsafe plugin storage key: ${key}`);
         }
         try {
           const legacyPath = resolveLegacyKeyPath(key);
           const candidates = legacyPath && legacyPath !== filePath ? [filePath, legacyPath] : [filePath];
           for (const candidate of candidates) {
-            if (fs.existsSync(candidate)) {
-              fs.unlinkSync(candidate);
+            try {
+              await fs.promises.unlink(candidate);
+            } catch (err) {
+              if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
             }
           }
-          return Promise.resolve();
         } catch (error) {
           logger.error(`Failed to delete plugin data: ${pluginId}/${key}`, String(error));
-          return Promise.reject(new Error(error instanceof Error ? error.message : String(error)));
+          throw new Error(error instanceof Error ? error.message : String(error), { cause: error });
         }
       },
 
-      list: (prefix?: string): Promise<string[]> => {
+      list: async (prefix?: string): Promise<string[]> => {
         try {
-          const files = fs.readdirSync(pluginDataDir);
+          const files = await fs.promises.readdir(pluginDataDir);
           let keys = Array.from(
             new Set(
               files
@@ -392,10 +431,10 @@ export class PluginStorageService {
             keys = keys.filter(k => k.startsWith(prefix));
           }
 
-          return Promise.resolve(keys);
+          return keys;
         } catch (error) {
           logger.error(`Failed to list plugin data: ${pluginId}`, String(error));
-          return Promise.resolve([]);
+          return [];
         }
       },
     };

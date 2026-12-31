@@ -34,7 +34,7 @@ export async function POST(req: NextRequest) {
       "Accept": "application/json",
     };
     
-    const key = WhatsAppService.getOpenWaApiKey();
+    const key = await WhatsAppService.resolveOpenWaApiKey();
     if (key) {
       headers["X-API-Key"] = key;
       headers["Authorization"] = `Bearer ${key}`;

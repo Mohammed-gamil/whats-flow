@@ -257,6 +257,7 @@ describe('CsvAutomationRunner Crash Recovery & Guardrails', () => {
     jest.clearAllMocks();
     delete process.env.OPENWA_GATEWAY_URL;
     delete process.env.OPENWA_URL;
+    delete process.env.OPENWA_API_KEY;
   });
 
   it('recovers running state from SQLite CampaignJob as paused and resets sending -> queued', async () => {
@@ -333,6 +334,7 @@ describe('CsvAutomationRunner Crash Recovery & Guardrails', () => {
 
   it('requires a connected/WORKING session instead of picking a disconnected session', async () => {
     process.env.OPENWA_GATEWAY_URL = 'http://127.0.0.1:2799';
+    process.env.OPENWA_API_KEY = 'test-openwa-key-1234567890abcdef';
     mockedAxios.get.mockResolvedValueOnce({
       data: [{ id: 'dead-sess', status: 'STOPPED' }],
     } as any);

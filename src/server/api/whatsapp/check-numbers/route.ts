@@ -39,15 +39,7 @@ async function resolveGatewayConfig(): Promise<{
     targetUrl = `${targetUrl}/api`;
   }
 
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    Accept: 'application/json',
-  };
-  const key = WhatsAppService.getOpenWaApiKey();
-  if (key) {
-    headers['X-API-Key'] = key;
-    headers['Authorization'] = `Bearer ${key}`;
-  }
+  const headers = WhatsAppService.getHeaders();
 
   return { targetUrl, headers };
 }

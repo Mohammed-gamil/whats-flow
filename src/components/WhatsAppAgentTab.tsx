@@ -614,11 +614,20 @@ export function WhatsAppAgentTab() {
 
   const handleSaveSettings = async () => {
     try {
-      await fetch('/api/whatsapp/settings', {
+      const res = await fetch('/api/whatsapp/settings', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(settings),
+        body: JSON.stringify({
+          systemPrompt: settings.systemPrompt,
+          delaySeconds: settings.delaySeconds,
+          autoReply: settings.autoReply,
+        }),
       });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setErrorMsg(data.error || 'Failed to save WhatsApp settings.');
+        return;
+      }
       setStatusMsg('WhatsApp Inbox Settings saved.');
       setTimeout(() => setStatusMsg(null), 2500);
     } catch (e) {

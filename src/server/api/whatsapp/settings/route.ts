@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { WhatsAppService } from "@/services/whatsapp-service";
 import { UpdateWhatsAppSettingsSchema } from "@/domain/whatsapp/validation";
+import { requireValidLicense } from "@/lib/license/guard";
+import { isMaskedPlaceholder } from "@/lib/crypto-vault";
 
 export async function GET() {
   try {
@@ -16,6 +18,9 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const lic = await requireValidLicense(req);
+  if (!lic.valid) return lic.response;
+
   let rawBody: unknown;
   try {
     rawBody = await req.json();
@@ -26,7 +31,18 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const parsed = UpdateWhatsAppSettingsSchema.safeParse(rawBody);
+  let sanitizedBody: unknown = rawBody;
+  if (rawBody && typeof rawBody === "object" && !Array.isArray(rawBody)) {
+    const candidate = { ...(rawBody as Record<string, unknown>) };
+    if (typeof candidate.apiKey === "string" && isMaskedPlaceholder(candidate.apiKey)) {
+      delete candidate.apiKey;
+    }
+    delete candidate.hasApiKey;
+    delete candidate.apiKeyMasked;
+    sanitizedBody = candidate;
+  }
+
+  const parsed = UpdateWhatsAppSettingsSchema.safeParse(sanitizedBody);
   if (!parsed.success) {
     return NextResponse.json(
       {

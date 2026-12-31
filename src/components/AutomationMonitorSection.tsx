@@ -30,6 +30,9 @@ import { addExecutionLog, createInitialExecutionState } from '@/lib/automation-e
 import { createGuardedPoller } from '@/lib/polling-controller';
 import { DataTable } from '@/components/ui/DataTable';
 import { StatusBadge, StatusBadgeVariant } from '@/components/ui/StatusBadge';
+import { ProgressBar } from '@/components/ui/ProgressBar';
+import { LogFeed } from '@/components/ui/LogFeed';
+import { useToast } from '@/components/ui/ToastProvider';
 
 const LOG_SEVERITY_META: Record<
   ExecutionLog['type'],
@@ -79,6 +82,7 @@ export function AutomationMonitorSection({
   const [isActionLoading, setIsActionLoading] = useState<boolean>(false);
   const [isExporting, setIsExporting] = useState<boolean>(false);
   const [serverSynced, setServerSynced] = useState<boolean>(false);
+  const { showError, showStatus } = useToast();
 
   const terminalContainerRef = useRef<HTMLDivElement>(null);
   const localQueueRef = useRef<RecipientQueueItem[]>([]);
@@ -281,11 +285,11 @@ export function AutomationMonitorSection({
    */
   const handleStartAutomation = async () => {
     if (rows.length === 0) {
-      alert('Please upload a CSV file with valid recipient rows first.');
+      showError('Please upload a CSV file with valid recipient rows first.');
       return;
     }
     if (variations.every((v) => !v.content.trim())) {
-      alert('Please compose at least one message variation before starting.');
+      showError('Please compose at least one message variation before starting.');
       return;
     }
 
@@ -319,10 +323,10 @@ export function AutomationMonitorSection({
         setServerSynced(true);
         applyServerSnapshot(data.state, data.pagination);
       } else {
-        alert(data.error || 'Failed to start background automation');
+        showError(data.error || 'Failed to start background automation');
       }
     } catch (e: any) {
-      alert('Network error starting background automation: ' + (e.message || String(e)));
+      showError('Network error starting background automation: ' + (e.message || String(e)));
     } finally {
       setIsActionLoading(false);
     }
@@ -420,10 +424,10 @@ export function AutomationMonitorSection({
       if (data.success && data.state) {
         applyServerSnapshot(data.state, data.pagination);
       } else {
-        alert(data.error || 'Failed to retry messages');
+        showError(data.error || 'Failed to retry messages');
       }
     } catch (e: any) {
-      alert('Error retrying failed messages: ' + (e.message || String(e)));
+      showError('Error retrying failed messages: ' + (e.message || String(e)));
     } finally {
       setIsActionLoading(false);
     }
@@ -509,7 +513,7 @@ export function AutomationMonitorSection({
    */
   const handleExportFailedCsv = async () => {
     if (failedCount === 0 || isExporting) {
-      if (failedCount === 0) alert('No failed recipients to export.');
+      if (failedCount === 0) showStatus('No failed recipients to export.');
       return;
     }
 
@@ -679,15 +683,16 @@ export function AutomationMonitorSection({
         {/* Progress Bar Metric */}
         <div className="p-4 rounded-xl bg-[#081419] border border-white/10 space-y-2 col-span-1 md:col-span-2">
           <div className="flex items-center justify-between text-xs font-semibold">
-            <span className="text-slate-200">Total Batch Progress:</span>
+            <span id="batch-progress-label" className="text-slate-200">
+              Total Batch Progress:
+            </span>
             <span className="font-mono text-[#10b981] font-bold">{progressPercent}%</span>
           </div>
-          <div className="w-full h-3 bg-[#0d2530] rounded-full overflow-hidden p-0.5">
-            <div
-              className="h-full bg-gradient-to-r from-[#f05a28] via-[#ff8c5a] to-[#10b981] rounded-full transition-all duration-500"
-              style={{ width: `${progressPercent}%` }}
-            />
-          </div>
+          <ProgressBar
+            value={progressPercent}
+            aria-labelledby="batch-progress-label"
+            aria-valuetext={`${progressPercent}% (${sentCount} sent, ${failedCount} failed of ${totalCount})`}
+          />
           <div className="flex items-center justify-between text-[11px] font-mono pt-1">
             <span className="text-emerald-400 font-semibold">✓ Sent: {sentCount}</span>
             <span className={failedCount > 0 ? 'text-rose-400 font-bold' : 'text-ink-dim'}>
@@ -957,8 +962,11 @@ export function AutomationMonitorSection({
         {/* Real-time Execution Terminal Logs Column */}
         <div className="space-y-3 bg-[#081419] p-4 rounded-xl border border-white/10 font-mono flex flex-col justify-between">
           <div className="flex items-center justify-between border-b border-white/10 pb-2">
-            <span className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
-              <Terminal className="w-4 h-4 text-[#06b6d4]" />
+            <span
+              id="execution-log-heading"
+              className="text-xs font-semibold text-slate-200 flex items-center gap-1.5"
+            >
+              <Terminal className="w-4 h-4 text-[#06b6d4]" aria-hidden="true" />
               <span>Server-Side Execution Log Terminal</span>
             </span>
             <span className="text-[10px] text-ink-dim">
@@ -966,9 +974,10 @@ export function AutomationMonitorSection({
             </span>
           </div>
 
-          <div
+          <LogFeed
             ref={terminalContainerRef}
-            className="bg-[#060f13] p-3 rounded-lg border border-white/5 h-[300px] overflow-y-auto space-y-1.5 text-[11px] leading-relaxed scrollbar-thin"
+            aria-labelledby="execution-log-heading"
+            className="h-[300px]"
           >
             {executionState.logs.length === 0 ? (
               <div className="text-ink-dim italic">Waiting for automation execution events...</div>
@@ -1006,7 +1015,7 @@ export function AutomationMonitorSection({
                 );
               })
             )}
-          </div>
+          </LogFeed>
         </div>
       </div>
     </div>

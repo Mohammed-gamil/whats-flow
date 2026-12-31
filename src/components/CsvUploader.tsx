@@ -15,6 +15,7 @@ import {
 import { CsvParseResult, CsvRow } from '@/types/automation';
 import { parseCsv, parseFileBuffer, parseExcelBuffer, SAMPLE_CSV_DATASETS } from '@/lib/csv-parser';
 import { DataTable, DataTableColumn } from '@/components/ui/DataTable';
+import { AlertBanner } from '@/components/ui/AlertBanner';
 
 interface CsvUploaderProps {
   parseResult: CsvParseResult | null;
@@ -34,6 +35,7 @@ export function CsvUploader({
   const [showPasteText, setShowPasteText] = useState(false);
   const [pastedContent, setPastedContent] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
+  const hasValidationErrors = Boolean(parseResult && parseResult.errors.length > 0);
 
   const handleFileUpload = (file: File) => {
     if (!file) return;
@@ -160,6 +162,9 @@ export function CsvUploader({
           <input
             ref={fileInputRef}
             type="file"
+            aria-label="Upload CSV or Excel file"
+            aria-invalid={hasValidationErrors ? 'true' : undefined}
+            aria-describedby={hasValidationErrors ? 'csv-upload-errors' : undefined}
             accept=".csv, .xlsx, .xls, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/vnd.ms-excel, text/csv"
             className="hidden"
             onChange={(e) => {
@@ -201,7 +206,10 @@ export function CsvUploader({
       ) : (
         <div className="space-y-3 bg-[#081419] p-4 rounded-xl border border-white/10">
           <div className="flex items-center justify-between">
-            <label className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+            <label
+              htmlFor="csv-paste-input"
+              className="text-xs font-semibold text-slate-200 flex items-center gap-1.5"
+            >
               <Code className="w-4 h-4 text-[#06b6d4]" />
               Paste CSV / Text Raw Data (First row must be headers):
             </label>
@@ -213,9 +221,12 @@ export function CsvUploader({
             </button>
           </div>
           <textarea
+            id="csv-paste-input"
             value={pastedContent}
             onChange={(e) => setPastedContent(e.target.value)}
             rows={5}
+            aria-invalid={hasValidationErrors ? 'true' : undefined}
+            aria-describedby={hasValidationErrors ? 'csv-upload-errors' : undefined}
             placeholder={`name,phone,result\nSarah,+12025550143,Passed\nMohamed,+201234567890,Passed`}
             className="w-full bg-[#0d2530] border border-control-rim rounded-lg p-3 text-xs font-mono text-white placeholder:text-ink-dim focus:border-[#f05a28]"
           />
@@ -258,17 +269,18 @@ export function CsvUploader({
 
       {/* Validation Errors Box */}
       {parseResult && parseResult.errors.length > 0 && (
-        <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 space-y-1.5">
-          <div className="flex items-center gap-2 font-semibold text-xs text-rose-200">
-            <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
-            <span>File Parsing Validation Warnings:</span>
-          </div>
+        <AlertBanner
+          id="csv-upload-errors"
+          variant="error"
+          title="File Parsing Validation Warnings:"
+          className="p-4 bg-rose-500/10 border-rose-500/30 text-rose-300"
+        >
           <ul className="list-disc list-inside text-xs space-y-1 pl-1 text-rose-300/90">
             {parseResult.errors.map((err, idx) => (
               <li key={idx}>{err}</li>
             ))}
           </ul>
-        </div>
+        </AlertBanner>
       )}
 
       {/* Detected Column Headers & Variables Section */}

@@ -18,6 +18,7 @@ import { OpenWaClient } from '@/lib/openwa-client';
 import { createGuardedPoller, isAbortError } from '@/lib/polling-controller';
 import { OpenWaSessionCard } from './OpenWaSessionCard';
 import { CreateSessionModal } from './CreateSessionModal';
+import { AlertBanner } from '@/components/ui/AlertBanner';
 
 export function OpenWaSessionsView() {
   const [sessions, setSessions] = useState<OpenWaSessionDto[]>([]);
@@ -214,15 +215,16 @@ export function OpenWaSessionsView() {
 
       {/* Global Error Banner */}
       {globalError && (
-        <div className="p-4 rounded-xl bg-rose-500/15 border border-rose-500/35 text-rose-200 space-y-1 shadow-lg">
-          <div className="flex items-center gap-2 font-bold text-xs text-rose-100">
-            <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
-            <span>WhatsApp Gateway Error:</span>
-          </div>
+        <AlertBanner
+          id="openwa-gateway-error"
+          variant="error"
+          title="WhatsApp Gateway Error:"
+          className="p-4 shadow-lg"
+        >
           <p className="text-xs text-rose-200/90 pl-6 leading-relaxed font-mono">
             {globalError}
           </p>
-        </div>
+        </AlertBanner>
       )}
 
       {/* Safety Notice Box */}

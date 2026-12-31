@@ -20,6 +20,7 @@ import { OpenWaSessionDto } from '@/types/openwa-session';
 import { formatWhatsAppPhone } from '@/lib/phone-formatter';
 import { parseCsv } from '@/lib/csv-parser';
 import { isAbortError } from '@/lib/polling-controller';
+import { AlertBanner } from '@/components/ui/AlertBanner';
 
 interface QueueItem {
   phone: string;
@@ -52,6 +53,7 @@ export function BulkGroupGenerator({ sessions, selectedSessionId }: BulkGroupGen
   const [countdown, setCountdown] = useState<number>(0);
   const [copiedLink, setCopiedLink] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorField, setErrorField] = useState<'groupName' | 'rawText' | 'general' | null>(null);
 
   const isMountedRef = useRef<boolean>(true);
   const countdownTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -93,20 +95,24 @@ export function BulkGroupGenerator({ sessions, selectedSessionId }: BulkGroupGen
   const handleStartGenerator = async () => {
     if (!selectedSessionId) {
       setError('Please select an active WhatsApp session first.');
+      setErrorField('general');
       return;
     }
     if (!groupName.trim()) {
       setError('Please enter a group name.');
+      setErrorField('groupName');
       return;
     }
 
     const lines = rawText.split(/[\r\n,;]+/).map((l) => l.trim()).filter(Boolean);
     if (lines.length === 0) {
       setError('Please enter or upload at least one phone number.');
+      setErrorField('rawText');
       return;
     }
 
     setError(null);
+    setErrorField(null);
     setCreatedGroupId(null);
     setInviteLink(null);
 
@@ -127,6 +133,7 @@ export function BulkGroupGenerator({ sessions, selectedSessionId }: BulkGroupGen
 
     if (parsedQueue.length === 0) {
       setError('No valid phone numbers parsed.');
+      setErrorField('rawText');
       return;
     }
 
@@ -223,6 +230,7 @@ export function BulkGroupGenerator({ sessions, selectedSessionId }: BulkGroupGen
         return;
       }
       setError(err.message || 'Group creation failed');
+      setErrorField('general');
       setIsRunning(false);
     }
   };
@@ -358,18 +366,21 @@ export function BulkGroupGenerator({ sessions, selectedSessionId }: BulkGroupGen
   return (
     <div className="space-y-6">
       {error && (
-        <div className="p-3.5 rounded-xl bg-rose-500/15 border border-rose-500/35 text-rose-200 text-xs flex items-center gap-2">
-          <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
-          <span>{error}</span>
-        </div>
+        <AlertBanner id="bulk-group-generator-error" variant="error">
+          {error}
+        </AlertBanner>
       )}
 
       {/* Success Created Group Banner & Invite Link */}
       {createdGroupId && (
-        <div className="p-4 rounded-2xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-200 space-y-3 shadow-xl">
+        <AlertBanner
+          variant="status"
+          icon={false}
+          className="block p-4 rounded-2xl bg-emerald-500/15 border-emerald-500/40 text-emerald-200 space-y-3 shadow-xl"
+        >
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2.5 font-bold text-sm text-white">
-              <CheckCircle2 className="w-5 h-5 text-emerald-400" />
+              <CheckCircle2 className="w-5 h-5 text-emerald-400" aria-hidden="true" />
               <span>Group Created: &quot;{groupName}&quot;</span>
             </div>
             <span className="text-xs font-mono text-emerald-400 font-bold">{createdGroupId}</span>
@@ -378,7 +389,7 @@ export function BulkGroupGenerator({ sessions, selectedSessionId }: BulkGroupGen
           {inviteLink && (
             <div className="p-3 rounded-xl bg-[#081419] border border-white/10 flex items-center justify-between gap-3">
               <div className="min-w-0 flex-1 flex items-center gap-2">
-                <Link className="w-4 h-4 text-cyan-400 shrink-0" />
+                <Link className="w-4 h-4 text-cyan-400 shrink-0" aria-hidden="true" />
                 <span className="text-xs font-mono text-cyan-300 truncate">{inviteLink}</span>
               </div>
               <button
@@ -390,7 +401,7 @@ export function BulkGroupGenerator({ sessions, selectedSessionId }: BulkGroupGen
               </button>
             </div>
           )}
-        </div>
+        </AlertBanner>
       )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -399,11 +410,27 @@ export function BulkGroupGenerator({ sessions, selectedSessionId }: BulkGroupGen
           {/* Group Details Input */}
           <div className="space-y-3 p-4 rounded-xl bg-[#081419] border border-white/10">
             <div>
-              <label className="text-xs font-semibold text-white block mb-1">Group Name *:</label>
+              <label
+                htmlFor="bulk-group-name-input"
+                className="text-xs font-semibold text-white block mb-1"
+              >
+                Group Name *:
+              </label>
               <input
+                id="bulk-group-name-input"
                 type="text"
                 value={groupName}
-                onChange={(e) => setGroupName(e.target.value)}
+                onChange={(e) => {
+                  setGroupName(e.target.value);
+                  if (error && errorField === 'groupName') {
+                    setError(null);
+                    setErrorField(null);
+                  }
+                }}
+                aria-invalid={error && errorField === 'groupName' ? 'true' : undefined}
+                aria-describedby={
+                  error && errorField === 'groupName' ? 'bulk-group-generator-error' : undefined
+                }
                 placeholder="e.g., VIP Sales Leads 2026"
                 disabled={isRunning}
                 className="w-full bg-[#0d2530] border border-control-rim rounded-xl p-2.5 text-xs text-white placeholder:text-ink-dim focus:border-[#f05a28]"
@@ -426,7 +453,10 @@ export function BulkGroupGenerator({ sessions, selectedSessionId }: BulkGroupGen
           {/* Members List Upload */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <label className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+              <label
+                htmlFor="bulk-group-members-input"
+                className="text-xs font-semibold text-slate-200 flex items-center gap-1.5"
+              >
                 <Users className="w-4 h-4 text-[#ff8c5a]" />
                 <span>Initial & Batch Participant Numbers:</span>
               </label>
@@ -439,8 +469,19 @@ export function BulkGroupGenerator({ sessions, selectedSessionId }: BulkGroupGen
             </div>
 
             <textarea
+              id="bulk-group-members-input"
               value={rawText}
-              onChange={(e) => setRawText(e.target.value)}
+              onChange={(e) => {
+                setRawText(e.target.value);
+                if (error && errorField === 'rawText') {
+                  setError(null);
+                  setErrorField(null);
+                }
+              }}
+              aria-invalid={error && errorField === 'rawText' ? 'true' : undefined}
+              aria-describedby={
+                error && errorField === 'rawText' ? 'bulk-group-generator-error' : undefined
+              }
               placeholder="01012345678&#10;01198765432&#10;201234567890"
               rows={5}
               disabled={isRunning}
@@ -511,7 +552,11 @@ export function BulkGroupGenerator({ sessions, selectedSessionId }: BulkGroupGen
             </div>
 
             {statusMessage && (
-              <div className="p-2.5 rounded-lg bg-brand-gradient/20 border border-[#f05a28]/40 text-white text-xs font-mono flex items-center gap-2">
+              <div
+                role="status"
+                aria-live="polite"
+                className="p-2.5 rounded-lg bg-brand-gradient/20 border border-[#f05a28]/40 text-white text-xs font-mono flex items-center gap-2"
+              >
                 <RefreshCw className={`w-3.5 h-3.5 ${isRunning ? 'animate-spin motion-reduce:animate-none text-[#ff8c5a]' : ''}`} aria-hidden="true" />
                 <span>{statusMessage}</span>
               </div>

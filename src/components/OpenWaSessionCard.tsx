@@ -21,6 +21,7 @@ import { OpenWaSessionDto, SessionStatus } from '@/types/openwa-session';
 import { OpenWaClient } from '@/lib/openwa-client';
 import { createGuardedPoller } from '@/lib/polling-controller';
 import { OpenWaQrPairingModal } from './OpenWaQrPairingModal';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 
 interface OpenWaSessionCardProps {
   session: OpenWaSessionDto;
@@ -40,6 +41,7 @@ export function OpenWaSessionCard({
   const [loadingAction, setLoadingAction] = useState<string | null>(null);
   const [showQrModal, setShowQrModal] = useState<boolean>(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState<boolean>(false);
+  const [showForceKillConfirm, setShowForceKillConfirm] = useState<boolean>(false);
 
   const client = new OpenWaClient(baseUrl, apiKey);
   const statusLower = (session.status || '').toLowerCase();
@@ -141,10 +143,10 @@ export function OpenWaSessionCard({
   };
 
   const handleForceKill = async () => {
-    if (!confirm('Force-kill SIGKILL this engine process? Use only if session is stuck.')) return;
     setLoadingAction('force-kill');
     try {
       await client.forceKillSession(session.id);
+      setShowForceKillConfirm(false);
       onRefresh();
     } catch (err: any) {
       if (onActionError) onActionError(err.message || 'Failed to force-kill session.');
@@ -341,6 +343,7 @@ export function OpenWaSessionCard({
           {/* Disconnect / Stop Action (Visually Distinct Amber Outline Button) */}
           {session.engineLoaded || statusLower === 'ready' || statusLower === 'authenticating' ? (
             <button
+              type="button"
               onClick={handleStop}
               disabled={loadingAction !== null}
               className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/40 text-amber-300 disabled:opacity-40 transition-all flex items-center gap-1.5"
@@ -354,10 +357,32 @@ export function OpenWaSessionCard({
               <span>Disconnect / Stop</span>
             </button>
           ) : null}
+
+          {/* Force-Kill Engine Action (for stuck/loaded engine processes) */}
+          {session.engineLoaded ||
+          statusLower === 'initializing' ||
+          statusLower === 'failed' ||
+          statusLower === 'action_required' ? (
+            <button
+              type="button"
+              onClick={() => setShowForceKillConfirm(true)}
+              disabled={loadingAction !== null}
+              className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/35 text-rose-300 disabled:opacity-40 transition-all flex items-center gap-1.5"
+              title="Force-kill SIGKILL engine process if stuck"
+            >
+              {loadingAction === 'force-kill' ? (
+                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <AlertOctagon className="w-3.5 h-3.5" />
+              )}
+              <span>Force Kill</span>
+            </button>
+          ) : null}
         </div>
 
         {/* Destructive Delete Action (Visually Distinct Red Button with Dialog) */}
         <button
+          type="button"
           onClick={() => setShowDeleteConfirm(true)}
           disabled={loadingAction !== null}
           className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-300 hover:border-rose-500/60 disabled:opacity-40 transition-all flex items-center gap-1.5"
@@ -379,43 +404,43 @@ export function OpenWaSessionCard({
         />
       )}
 
-      {/* Delete Confirmation Modal Dialog */}
-      {showDeleteConfirm && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#0d2530] border border-rose-500/40 rounded-2xl max-w-sm w-full p-5 space-y-4 shadow-2xl">
-            <div className="flex items-center gap-3 text-rose-400">
-              <AlertTriangle className="w-6 h-6 shrink-0" />
-              <h4 className="text-base font-bold text-white">Delete Session?</h4>
-            </div>
+      {/* Force-Kill Confirmation Dialog */}
+      <ConfirmDialog
+        isOpen={showForceKillConfirm}
+        title="Force-Kill Engine Process?"
+        description={
+          <>
+            Force-kill (SIGKILL) the engine process for session{' '}
+            <strong className="text-white font-mono">{session.name}</strong> ({session.id})? Use
+            this only if the session engine is stuck.
+          </>
+        }
+        confirmLabel="Force Kill"
+        cancelLabel="Cancel"
+        variant="danger"
+        isLoading={loadingAction === 'force-kill'}
+        onConfirm={handleForceKill}
+        onCancel={() => setShowForceKillConfirm(false)}
+      />
 
-            <p className="text-xs text-slate-300 leading-relaxed">
-              Are you sure you want to permanently delete session{' '}
-              <strong className="text-white font-mono">{session.name}</strong> ({session.id})? This will un-register the session from the WhatsApp Gateway and cannot be undone.
-            </p>
-
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-white/10">
-              <button
-                onClick={() => setShowDeleteConfirm(false)}
-                className="px-4 py-2 text-xs font-medium text-white/60 hover:text-white"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleDelete}
-                disabled={loadingAction === 'delete'}
-                className="px-4 py-2 text-xs font-bold rounded-xl bg-rose-500 hover:bg-rose-400 text-ink-on-brand disabled:opacity-50 transition-colors flex items-center gap-1.5"
-              >
-                {loadingAction === 'delete' ? (
-                  <RefreshCw className="w-3.5 h-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
-                ) : (
-                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                )}
-                <span>Confirm Delete</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Delete Confirmation Dialog */}
+      <ConfirmDialog
+        isOpen={showDeleteConfirm}
+        title="Delete Session?"
+        description={
+          <>
+            Are you sure you want to permanently delete session{' '}
+            <strong className="text-white font-mono">{session.name}</strong> ({session.id})? This
+            will un-register the session from the WhatsApp Gateway and cannot be undone.
+          </>
+        }
+        confirmLabel="Confirm Delete"
+        cancelLabel="Cancel"
+        variant="danger"
+        isLoading={loadingAction === 'delete'}
+        onConfirm={handleDelete}
+        onCancel={() => setShowDeleteConfirm(false)}
+      />
     </div>
   );
 }

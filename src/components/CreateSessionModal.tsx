@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { OpenWaClient } from '@/lib/openwa-client';
 import { OpenWaSessionDto } from '@/types/openwa-session';
+import { AlertBanner } from '@/components/ui/AlertBanner';
 
 interface CreateSessionModalProps {
   baseUrl: string;
@@ -99,28 +100,42 @@ export function CreateSessionModal({
         {/* Form */}
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="text-xs font-semibold text-slate-200 block mb-1">
+            <label
+              htmlFor="session-name-input"
+              className="text-xs font-semibold text-slate-200 block mb-1"
+            >
               Session Name * (Alphanumeric & Hyphens only)
             </label>
             <input
+              id="session-name-input"
               type="text"
               value={sessionNameInput}
-              onChange={(e) => setSessionNameInput(e.target.value)}
+              onChange={(e) => {
+                setSessionNameInput(e.target.value);
+                if (errorMessage) setErrorMessage(null);
+              }}
+              aria-invalid={errorMessage ? 'true' : undefined}
+              aria-describedby={
+                errorMessage ? 'create-session-error session-name-hint' : 'session-name-hint'
+              }
               placeholder="e.g., sales-agent-1"
               maxLength={50}
               className="w-full bg-[#081419] border border-control-rim rounded-xl p-3 text-xs text-white placeholder:text-ink-dim font-mono focus:border-[#f05a28]"
             />
-            <span className="text-[10px] text-ink-dim mt-1 block">
+            <span id="session-name-hint" className="text-[10px] text-ink-dim mt-1 block">
               3 to 50 characters. Used as unique identifier on the gateway.
             </span>
           </div>
 
           {/* Error Message */}
           {errorMessage && (
-            <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
-              <span>{errorMessage}</span>
-            </div>
+            <AlertBanner
+              id="create-session-error"
+              variant="error"
+              className="p-3 bg-rose-500/10 border-rose-500/30 text-rose-300"
+            >
+              {errorMessage}
+            </AlertBanner>
           )}
 
           {/* Footer Buttons */}

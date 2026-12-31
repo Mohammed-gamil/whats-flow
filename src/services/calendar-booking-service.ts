@@ -19,23 +19,39 @@ export interface BookingResult {
   error?: string;
 }
 
+export interface CalendarServiceOptions {
+  sysSetting?: { llmCustomPrompt?: string | null } | null;
+  webhookUrl?: string;
+}
+
 export class CalendarBookingService {
-  private static async getWebhookUrl(): Promise<string> {
-    try {
-      const setting = await prisma.systemSetting.findUnique({ where: { id: "default" } });
-      if (setting?.llmCustomPrompt?.includes("GOOGLE_CALENDAR_URL=")) {
-        const match = setting.llmCustomPrompt.match(/GOOGLE_CALENDAR_URL=([^\s]+)/);
-        if (match) return match[1];
+  private static async getWebhookUrl(options?: CalendarServiceOptions): Promise<string> {
+    if (options?.webhookUrl) {
+      return options.webhookUrl;
+    }
+
+    let setting: { llmCustomPrompt?: string | null } | null | undefined = options?.sysSetting;
+    if (setting === undefined) {
+      try {
+        setting = await prisma.systemSetting.findUnique({ where: { id: "default" } });
+      } catch {
+        setting = null;
       }
-    } catch (e) {}
+    }
+
+    if (setting?.llmCustomPrompt?.includes("GOOGLE_CALENDAR_URL=")) {
+      const match = setting.llmCustomPrompt.match(/GOOGLE_CALENDAR_URL=([^\s]+)/);
+      if (match) return match[1];
+    }
+
     return (
       process.env.GOOGLE_CALENDAR_WEBHOOK_URL ||
       "https://script.google.com/macros/s/AKfycbxfR7SDJjIgBycHzhGY0eKljkQNgxn3vB99cfjqMN3VNghqegEAc6CH34qFd_6_veoakA/exec"
     );
   }
 
-  static async getAvailableSlots(): Promise<CalendarSlot[]> {
-    const webhookUrl = await this.getWebhookUrl();
+  static async getAvailableSlots(options?: CalendarServiceOptions): Promise<CalendarSlot[]> {
+    const webhookUrl = await this.getWebhookUrl(options);
 
     if (webhookUrl) {
       try {
@@ -83,8 +99,13 @@ export class CalendarBookingService {
     startTimeIso?: string;
     slotText?: string;
     sector?: string;
+    sysSetting?: { llmCustomPrompt?: string | null } | null;
+    webhookUrl?: string;
   }): Promise<BookingResult> {
-    const webhookUrl = await this.getWebhookUrl();
+    const webhookUrl = await this.getWebhookUrl({
+      sysSetting: params.sysSetting,
+      webhookUrl: params.webhookUrl,
+    });
     const startTime = params.startTimeIso || new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
 
     if (webhookUrl) {

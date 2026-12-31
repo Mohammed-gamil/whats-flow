@@ -204,12 +204,12 @@ export class ProcessInboundWebhookUseCase {
       return { success: true, status: "ignored_empty_body" };
     }
 
+    const phoneCandidates = Array.from(
+      new Set([fromJid, `${digits}@c.us`, `${digits}@s.whatsapp.net`, digits].filter(Boolean))
+    );
     let outreach = await prisma.whatsAppOutreach.findFirst({
       where: {
-        OR: [
-          { contactPhone: { contains: digits } },
-          { contactPhone: fromJid },
-        ],
+        contactPhone: { in: phoneCandidates },
       },
       include: { session: true },
     });
@@ -247,33 +247,41 @@ export class ProcessInboundWebhookUseCase {
       return { success: true, status: "no_session" };
     }
 
-    await prisma.whatsAppMessage.create({
-      data: {
-        outreachId: outreach.id,
-        direction: "inbound",
-        senderJid: fromJid,
-        body,
-        msgType: "text",
-        waMessageId: waMessageId || undefined,
-      },
-    });
+    const recordChatPromise = (async () => {
+      const recipientName =
+        outreach.recipientName ||
+        (await getChatMeta(outreach.contactPhone))?.recipientName ||
+        undefined;
+      await recordChatMessage(
+        fromJid,
+        { direction: "inbound", senderJid: fromJid, body, msgType: "text" },
+        {
+          recipientName,
+          outreachId: outreach.id,
+        }
+      );
+    })();
 
-    const prevMeta = await getChatMeta(outreach.contactPhone);
-    await recordChatMessage(
-      fromJid,
-      { direction: "inbound", senderJid: fromJid, body, msgType: "text" },
-      {
-        recipientName: outreach.recipientName || prevMeta?.recipientName || undefined,
-        outreachId: outreach.id,
-      }
-    );
-
-    await prisma.whatsAppOutreach.update({
-      where: { id: outreach.id },
-      data: { status: "replied", updatedAt: new Date() },
-    });
-
-    const settings = await prisma.whatsAppSetting.findUnique({ where: { id: "default" } });
+    const [, , , settings] = await Promise.all([
+      prisma.whatsAppMessage.create({
+        data: {
+          outreachId: outreach.id,
+          direction: "inbound",
+          senderJid: fromJid,
+          body,
+          msgType: "text",
+          waMessageId: waMessageId || undefined,
+        },
+      }),
+      recordChatPromise,
+      prisma.whatsAppOutreach.update({
+        where: { id: outreach.id },
+        data: { status: "replied", updatedAt: new Date() },
+      }),
+      outreach.isHumanHandled
+        ? Promise.resolve(null)
+        : prisma.whatsAppSetting.findUnique({ where: { id: "default" } }),
+    ]);
 
     if (outreach.isHumanHandled) {
       console.log(`[webhook] Human takeover active for ${outreach.id} — AI skipped.`);
@@ -281,7 +289,10 @@ export class ProcessInboundWebhookUseCase {
     }
 
     if (settings?.autoReply !== false) {
-      const decision = await WhatsAppAiAgent.generateReply(outreach.id, body);
+      const decision = await WhatsAppAiAgent.generateReply(outreach.id, body, {
+        outreach,
+        settings,
+      });
 
       if (decision && decision.response) {
         await prisma.whatsAppMessage.create({

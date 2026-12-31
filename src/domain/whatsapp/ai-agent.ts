@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { ConversationMemory } from "./conversation-memory";
 import { CalendarBookingService } from "@/services/calendar-booking-service";
 import { WhatsAppService } from "@/services/whatsapp-service";
-import { AiAgentDecision } from "./types";
+import { AiAgentDecision, GenerateReplyContext, PreloadedSystemSetting } from "./types";
 
 interface KnowledgeBaseItem {
   sectorMatch: RegExp;
@@ -61,6 +61,26 @@ const GREETING_REGEX_EN = /^hi\b|^hello\b|^hey\b|good morning|good afternoon|goo
 
 const BROCHURE_PDF_URL = process.env.BROCHURE_PDF_URL || "";
 
+const SCHEDULING_INTENT_REGEX =
+  /\b(schedule|reschedule|meeting|demo|call|appointment|availability|available|calendar|slot|slots|book|booking|zoom|google meet|next week|tomorrow)\b|مكالمة|اجتماع|ميعاد|موعد|مواعيد|حجز|احجز|عرض توضيحي|ديمو|تقويم|متاح|بكرة|بكره|غدا|غداً|الأسبوع الجاي|الاسبوع الجاي/i;
+
+export function hasSchedulingIntent(text: string): boolean {
+  return SCHEDULING_INTENT_REGEX.test(text);
+}
+
+async function loadSystemSetting(
+  preloaded?: PreloadedSystemSetting | null
+): Promise<PreloadedSystemSetting | null> {
+  if (preloaded !== undefined) {
+    return preloaded;
+  }
+  try {
+    return await prisma.systemSetting.findUnique({ where: { id: "default" } });
+  } catch {
+    return null;
+  }
+}
+
 function calcScoreDelta(body: string): number {
   let delta = 0;
   if (/price|cost|pricing|how much|rate|plan|سعر|تكلفة|بكام|أسعار/i.test(body)) delta += 30;
@@ -104,26 +124,19 @@ function reflectAndSanitizeResponse(
 export class WhatsAppAiAgent {
   static async generateReply(
     outreachId: string,
-    incomingBody: string
+    incomingBody: string,
+    context?: GenerateReplyContext
   ): Promise<AiAgentDecision> {
-    const memoryHistory = await ConversationMemory.getHistory(outreachId, 15);
-    const leadContext = await ConversationMemory.buildLeadContext(outreachId);
-    const settings = await prisma.whatsAppSetting.findUnique({ where: { id: "default" } });
-    let sysSetting: { llmProvider?: string; llmApiKey?: string; llmModel?: string; llmBaseUrl?: string; llmCustomPrompt?: string } | null = null;
-    try {
-      sysSetting = await prisma.systemSetting.findUnique({ where: { id: "default" } });
-    } catch {
-      sysSetting = null;
-    }
-
     const arabicInput = isArabic(incomingBody);
     const scoreDelta = calcScoreDelta(incomingBody);
 
     const isBrochureRequest = /pdf|brochure|catalog|deck|profile|company overview|كتالوج|بروفايل|ملف|نبذة|معلومات الشركة/i.test(incomingBody);
     if (isBrochureRequest) {
-      const brochureUrl = BROCHURE_PDF_URL ||
-        (sysSetting?.llmCustomPrompt?.match(/BROCHURE_URL=([^\s]+)/)?.[1]) ||
-        "";
+      let brochureUrl = BROCHURE_PDF_URL;
+      if (!brochureUrl) {
+        const sysSetting = await loadSystemSetting(context?.sysSetting);
+        brochureUrl = sysSetting?.llmCustomPrompt?.match(/BROCHURE_URL=([^\s]+)/)?.[1] || "";
+      }
 
       const responseText = arabicInput
         ? `بكل سرور! هذا هو ملف تعريف LeadScrape AI يوضح قدرات المنصة والتكاملات والحالات العملية. هل تحب نحدد 15 دقيقة للمناقشة بعد الاطلاع عليه؟`
@@ -142,7 +155,9 @@ export class WhatsAppAiAgent {
     const isConfirmingBooking = /book|confirm|option 1|option 2|option 3|tomorrow at|غدا|غداً|احجزلي|احجز لي|أكد الحجز/i.test(incomingBody);
 
     if (isAskingForSlots) {
-      const slots = await CalendarBookingService.getAvailableSlots();
+      const slots = await CalendarBookingService.getAvailableSlots(
+        context?.sysSetting !== undefined ? { sysSetting: context.sysSetting } : undefined
+      );
       const formattedSlots = slots.map((s, idx) => `${idx + 1}️⃣ ${s.formatted}`).join("\n");
 
       if (arabicInput) {
@@ -163,11 +178,17 @@ export class WhatsAppAiAgent {
     }
 
     if (isConfirmingBooking) {
+      const [leadContext, sysSetting] = await Promise.all([
+        ConversationMemory.buildLeadContext(outreachId, context?.outreach),
+        loadSystemSetting(context?.sysSetting),
+      ]);
+
       const booking = await CalendarBookingService.bookCalendarSlot({
         clientName: leadContext?.recipientName || "Lead",
         clientPhone: leadContext?.contactPhone || outreachId,
         slotText: incomingBody,
         sector: leadContext?.sector,
+        sysSetting,
       });
 
       if (arabicInput) {
@@ -186,6 +207,15 @@ export class WhatsAppAiAgent {
         };
       }
     }
+
+    const [memoryHistory, leadContext, settings, sysSetting] = await Promise.all([
+      ConversationMemory.getHistory(outreachId, 15),
+      ConversationMemory.buildLeadContext(outreachId, context?.outreach),
+      context?.settings !== undefined
+        ? Promise.resolve(context.settings)
+        : prisma.whatsAppSetting.findUnique({ where: { id: "default" } }),
+      loadSystemSetting(context?.sysSetting),
+    ]);
 
     const provider = sysSetting?.llmProvider || "openai";
     const apiKey =
@@ -208,12 +238,20 @@ export class WhatsAppAiAgent {
 
     if (isValidLlmKey) {
       try {
-        const slots = await CalendarBookingService.getAvailableSlots();
-        const slotsText = slots.map((s) => s.formatted).join(", ");
+        let slotsText = "";
+        if (hasSchedulingIntent(incomingBody)) {
+          const slots = await CalendarBookingService.getAvailableSlots({ sysSetting });
+          slotsText = slots.map((s) => s.formatted).join(", ");
+        }
 
-        let contextInstruction = leadContext?.dossierPrompt
-          ? `${leadContext.dossierPrompt}\n\nCONSULTANT CONTACT: Mohammed Gamil, AI Solutions Engineer (+201003789522)\nREAL-TIME GOOGLE CALENDAR SLOTS:\n${slotsText}\n\nBASE REFERENCE AGENCY INSTRUCTIONS:\n${systemPrompt}\n\n${forceArabic ? "CRITICAL: Prospect replied in ARABIC. RESPOND IN NATURAL ARABIC!" : "CRITICAL: Default language is ENGLISH."}`
-          : `${systemPrompt}\n\nCONSULTANT IDENTITY:\n- Name: Mohammed Gamil (AI Solutions Engineer at Reference Agency)\n- Phone: +201003789522\n\nLEAD CONTEXT:\n- Name: ${leadContext?.recipientName || "Lead"}\n- Company: ${leadContext?.companyName || "Unknown"}\n- Sector: ${leadContext?.sector || "B2B"}\n\nREAL-TIME SLOTS:\n${slotsText}`;
+        const dossierSlotsSection = slotsText
+          ? `\nREAL-TIME GOOGLE CALENDAR SLOTS:\n${slotsText}`
+          : "";
+        const fallbackSlotsSection = slotsText ? `\n\nREAL-TIME SLOTS:\n${slotsText}` : "";
+
+        const contextInstruction = leadContext?.dossierPrompt
+          ? `${leadContext.dossierPrompt}\n\nCONSULTANT CONTACT: Mohammed Gamil, AI Solutions Engineer (+201003789522)${dossierSlotsSection}\n\nBASE REFERENCE AGENCY INSTRUCTIONS:\n${systemPrompt}\n\n${forceArabic ? "CRITICAL: Prospect replied in ARABIC. RESPOND IN NATURAL ARABIC!" : "CRITICAL: Default language is ENGLISH."}`
+          : `${systemPrompt}\n\nCONSULTANT IDENTITY:\n- Name: Mohammed Gamil (AI Solutions Engineer at Reference Agency)\n- Phone: +201003789522\n\nLEAD CONTEXT:\n- Name: ${leadContext?.recipientName || "Lead"}\n- Company: ${leadContext?.companyName || "Unknown"}\n- Sector: ${leadContext?.sector || "B2B"}${fallbackSlotsSection}`;
 
         const historyMessages = memoryHistory.map((turn) => ({
           role: turn.role,

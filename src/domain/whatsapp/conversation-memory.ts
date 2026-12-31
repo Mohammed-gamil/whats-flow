@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { MessageTurn, LeadProfileContext } from "./types";
+import { MessageTurn, LeadProfileContext, PreloadedOutreach } from "./types";
 import { LeadDossierGenerator } from "./lead-dossier-generator";
 
 export class ConversationMemory {
@@ -23,15 +23,20 @@ export class ConversationMemory {
     }
   }
 
-  static async buildLeadContext(outreachId: string): Promise<LeadProfileContext | null> {
+  static async buildLeadContext(
+    outreachId: string,
+    preloadedOutreach?: PreloadedOutreach | null
+  ): Promise<LeadProfileContext | null> {
     try {
-      const outreach = await prisma.whatsAppOutreach.findUnique({
-        where: { id: outreachId },
-      });
+      const outreach =
+        preloadedOutreach ??
+        (await prisma.whatsAppOutreach.findUnique({
+          where: { id: outreachId },
+        }));
 
       if (!outreach) return null;
 
-      const dossier = await LeadDossierGenerator.generateDossier(outreachId);
+      const dossier = await LeadDossierGenerator.generateDossier(outreachId, outreach);
 
       const profile: LeadProfileContext = {
         recipientName: dossier?.recipientName || outreach.recipientName || "Lead",

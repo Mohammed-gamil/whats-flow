@@ -15,6 +15,7 @@ import { applyLeadScore } from "@/services/whatsapp-lead-qualifier";
 export interface ProcessInboundPayload {
   payload: any;
   idempotencyKey?: string;
+  skipDedupe?: boolean;
 }
 
 export interface ProcessInboundResult {
@@ -24,27 +25,48 @@ export interface ProcessInboundResult {
   error?: string;
 }
 
-export class ProcessInboundWebhookUseCase {
-  public static async execute(input: ProcessInboundPayload): Promise<ProcessInboundResult> {
-    void (async () => { try { await startSendWorker(); } catch { /* background worker */ } })();
+export interface NormalizedInboundWebhook {
+  fromJid: string;
+  digits: string;
+  waMessageId: string;
+  rawMsgType: string;
+  body: string;
+  isVoice: boolean;
+  mediaUrl: string;
+  mimeType: string;
+  pushName: string;
+  idempotencyKey?: string;
+}
 
-    const { payload, idempotencyKey } = input;
+export type InboundValidationResult =
+  | { accepted: true; normalized: NormalizedInboundWebhook }
+  | { accepted: false; result: ProcessInboundResult };
+
+export class ProcessInboundWebhookUseCase {
+  public static async validateAndDedupe(
+    input: ProcessInboundPayload
+  ): Promise<InboundValidationResult> {
+    const { payload, idempotencyKey, skipDedupe = false } = input;
+    if (!payload || typeof payload !== "object") {
+      return { accepted: false, result: { success: true, status: "no_data" } };
+    }
+
     const event: string = payload.event || payload.type || "message";
 
     if (event && !event.includes("message") && event !== "chat") {
-      return { success: true, status: "ignored_event" };
+      return { accepted: false, result: { success: true, status: "ignored_event" } };
     }
 
     const data = payload.data || payload.message || payload;
-    if (!data) {
-      return { success: true, status: "no_data" };
+    if (!data || typeof data !== "object") {
+      return { accepted: false, result: { success: true, status: "no_data" } };
     }
 
     if (data.fromMe === true || data.key?.fromMe === true) {
-      return { success: true, status: "ignored_outbound" };
+      return { accepted: false, result: { success: true, status: "ignored_outbound" } };
     }
     if (data.isGroup === true || data.isGroupMsg === true || data.participant) {
-      return { success: true, status: "ignored_group" };
+      return { accepted: false, result: { success: true, status: "ignored_group" } };
     }
 
     const candidates = [
@@ -70,7 +92,7 @@ export class ProcessInboundWebhookUseCase {
       data.type || data.msgType || data.message?.type || "text"
     ).toLowerCase();
 
-    let body: string = String(
+    const body: string = String(
       data.body ||
         data.text ||
         data.caption ||
@@ -80,7 +102,11 @@ export class ProcessInboundWebhookUseCase {
         ""
     ).trim();
 
-    if (VoiceTranscriptionService.isVoiceMessage(rawMsgType) && !body) {
+    const isVoice = VoiceTranscriptionService.isVoiceMessage(rawMsgType) && !body;
+    let mediaUrl = "";
+    let mimeType = "audio/ogg; codecs=opus";
+
+    if (isVoice) {
       const rawMediaUrl =
         data.mediaUrl ||
         data.body ||
@@ -88,24 +114,79 @@ export class ProcessInboundWebhookUseCase {
         data.message?.audioMessage?.url ||
         data.url ||
         "";
-      const mediaUrl = typeof rawMediaUrl === "string" ? rawMediaUrl.trim() : "";
+      mediaUrl = typeof rawMediaUrl === "string" ? rawMediaUrl.trim() : "";
+      mimeType =
+        data.mimetype ||
+        data.message?.audioMessage?.mimetype ||
+        "audio/ogg; codecs=opus";
 
       if (!mediaUrl) {
-        return { success: true, status: "voice_no_media_url" };
+        return { accepted: false, result: { success: true, status: "voice_no_media_url" } };
+      }
+    } else if (!fromJid || !body) {
+      return { accepted: false, result: { success: true, status: "ignored_empty_body" } };
+    }
+
+    if (!fromJid) {
+      return { accepted: false, result: { success: true, status: "ignored_empty_body" } };
+    }
+
+    const digits = jidToDigits(fromJid);
+    if (!digits || digits.length < 5) {
+      return { accepted: false, result: { success: true, status: "invalid_digits" } };
+    }
+
+    if (!skipDedupe) {
+      if (idempotencyKey && !(await markWebhookProcessed(idempotencyKey))) {
+        return { accepted: false, result: { success: true, status: "duplicate_delivery" } };
       }
 
-      const validation = await validateSafeMediaUrl(mediaUrl);
-      if (!validation.ok) {
+      if (waMessageId && !(await markMessageProcessed(waMessageId))) {
+        return { accepted: false, result: { success: true, status: "duplicate_message" } };
+      }
+    }
+
+    const pushName =
+      data.notifyName || data.sender?.pushname || data.pushname || `Lead +${digits}`;
+
+    return {
+      accepted: true,
+      normalized: {
+        fromJid,
+        digits,
+        waMessageId,
+        rawMsgType,
+        body,
+        isVoice,
+        mediaUrl,
+        mimeType,
+        pushName,
+        idempotencyKey,
+      },
+    };
+  }
+
+  public static async execute(input: ProcessInboundPayload): Promise<ProcessInboundResult> {
+    void (async () => { try { await startSendWorker(); } catch { /* background worker */ } })();
+
+    const validation = await this.validateAndDedupe(input);
+    if (!validation.accepted) {
+      return validation.result;
+    }
+
+    const { fromJid, digits, waMessageId, isVoice, mediaUrl, mimeType, pushName } =
+      validation.normalized;
+    let { body } = validation.normalized;
+
+    if (isVoice && !body && mediaUrl) {
+      const mediaValidation = await validateSafeMediaUrl(mediaUrl);
+      if (!mediaValidation.ok) {
         console.warn(
-          `[webhook] Rejected unsafe voice mediaUrl from ${fromJid} (${validation.reason})`
+          `[webhook] Rejected unsafe voice mediaUrl from ${fromJid} (${mediaValidation.reason})`
         );
         return { success: true, status: "voice_invalid_media_url" };
       }
 
-      const mimeType =
-        data.mimetype ||
-        data.message?.audioMessage?.mimetype ||
-        "audio/ogg; codecs=opus";
       const transcription = await VoiceTranscriptionService.transcribeUrl(
         mediaUrl,
         mimeType
@@ -121,26 +202,6 @@ export class ProcessInboundWebhookUseCase {
 
     if (!fromJid || !body) {
       return { success: true, status: "ignored_empty_body" };
-    }
-
-    if (idempotencyKey && !(await markWebhookProcessed(idempotencyKey))) {
-      return { success: true, status: "duplicate_delivery" };
-    }
-
-    const processed = await markMessageProcessed(waMessageId);
-    if (!processed && waMessageId) {
-      const existing = await prisma.whatsAppMessage.findFirst({
-        where: { waMessageId },
-        select: { id: true },
-      });
-      if (existing) {
-        return { success: true, status: "duplicate_message" };
-      }
-    }
-
-    const digits = jidToDigits(fromJid);
-    if (!digits || digits.length < 5) {
-      return { success: true, status: "invalid_digits" };
     }
 
     let outreach = await prisma.whatsAppOutreach.findFirst({
@@ -160,7 +221,6 @@ export class ProcessInboundWebhookUseCase {
 
       if (activeSession) {
         const contactJid = fromJid.includes("@") ? fromJid : `${digits}@c.us`;
-        const pushName = data.notifyName || data.sender?.pushname || data.pushname || `Lead +${digits}`;
 
         outreach = await prisma.whatsAppOutreach.create({
           data: {
@@ -281,8 +341,14 @@ export class ProcessInboundWebhookUseCase {
   }
 }
 
-export async function processInboundWebhook(rawPayload: any): Promise<any> {
-  const result = await ProcessInboundWebhookUseCase.execute({ payload: rawPayload });
+export async function processInboundWebhook(
+  rawPayload: any,
+  idempotencyKey?: string
+): Promise<any> {
+  const result = await ProcessInboundWebhookUseCase.execute({
+    payload: rawPayload,
+    idempotencyKey,
+  });
   if (result.status === "ignored_event" || result.status === "no_data") {
     return { success: true, ignored: true };
   }

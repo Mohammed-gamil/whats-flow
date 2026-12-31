@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ProcessInboundWebhookUseCase } from "@/application/whatsapp/process-inbound-webhook.use-case";
 import { verifyWebhookRequest } from "@/lib/auth";
+import {
+  enqueueInboundWebhook,
+  startInboundWebhookWorker,
+} from "@/services/inbound-webhook-queue";
+import { getKv } from "@/lib/redis";
 
 export async function POST(req: NextRequest) {
   try {
@@ -39,14 +44,51 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const idempotencyKey =
+      req.headers.get("x-openwa-idempotency-key")?.trim() || undefined;
     console.log("[WhatsAppWebhook] Inbound webhook received:", body.event || "event");
 
-    const idempotencyKey = req.headers.get("x-openwa-idempotency-key")?.trim() || undefined;
-    const result = await ProcessInboundWebhookUseCase.execute({
+    const validation = await ProcessInboundWebhookUseCase.validateAndDedupe({
       payload: body,
       idempotencyKey,
     });
-    return NextResponse.json(result);
+
+    if (!validation.accepted) {
+      if (
+        validation.result.status === "ignored_event" ||
+        validation.result.status === "no_data"
+      ) {
+        return NextResponse.json({ success: true, ignored: true }, { status: 200 });
+      }
+      return NextResponse.json(validation.result, { status: 200 });
+    }
+
+    try {
+      await enqueueInboundWebhook({
+        payload: body,
+        idempotencyKey,
+      });
+    } catch (enqueueErr) {
+      // Roll back deduplication keys if enqueuing failed so retries are not dropped
+      try {
+        const kv = await getKv();
+        if (idempotencyKey) {
+          await kv.del(`wa:dedupe:wh:${idempotencyKey}`);
+        }
+        if (validation.normalized.waMessageId) {
+          await kv.del(`wa:dedupe:msg:${validation.normalized.waMessageId}`);
+        }
+      } catch {
+        // Best-effort rollback
+      }
+      throw enqueueErr;
+    }
+
+    void startInboundWebhookWorker().catch(() => {
+      /* background worker */
+    });
+
+    return NextResponse.json({ success: true, status: "queued" }, { status: 202 });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : String(error);
     console.error("[WhatsAppWebhook] Webhook processing exception:", message);

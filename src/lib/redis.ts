@@ -271,35 +271,45 @@ export class MemoryKv implements Kv {
 }
 
 let kvSingleton: Kv | null = null;
+let kvInitPromise: Promise<Kv> | null = null;
 
 export async function getKv(): Promise<Kv> {
   if (kvSingleton) return kvSingleton;
+  if (kvInitPromise) return kvInitPromise;
 
-  const host = process.env.REDIS_HOST || "localhost";
-  const port = parseInt(process.env.REDIS_PORT || "6379", 10);
-  const password = process.env.REDIS_PASSWORD || undefined;
+  kvInitPromise = (async () => {
+    const host = process.env.REDIS_HOST || "localhost";
+    const port = parseInt(process.env.REDIS_PORT || "6379", 10);
+    const password = process.env.REDIS_PASSWORD || undefined;
+
+    try {
+      const client = new Redis({
+        host,
+        port,
+        password,
+        lazyConnect: true,
+        connectTimeout: 2000,
+        maxRetriesPerRequest: 1,
+        enableOfflineQueue: false,
+        retryStrategy: () => null,
+      });
+      client.on("error", () => {});
+      await client.connect();
+      await client.ping();
+      kvSingleton = new RedisKv(client);
+      console.log(`[redis] connected to redis://${host}:${port}`);
+    } catch {
+      kvSingleton = new MemoryKv();
+      console.warn(`[redis] unreachable (${host}:${port}), using in-memory chat store fallback`);
+    }
+    return kvSingleton;
+  })();
 
   try {
-    const client = new Redis({
-      host,
-      port,
-      password,
-      lazyConnect: true,
-      connectTimeout: 2000,
-      maxRetriesPerRequest: 1,
-      enableOfflineQueue: false,
-      retryStrategy: () => null,
-    });
-    client.on("error", () => {});
-    await client.connect();
-    await client.ping();
-    kvSingleton = new RedisKv(client);
-    console.log(`[redis] connected to redis://${host}:${port}`);
-  } catch {
-    kvSingleton = new MemoryKv();
-    console.warn(`[redis] unreachable (${host}:${port}), using in-memory chat store fallback`);
+    return await kvInitPromise;
+  } finally {
+    kvInitPromise = null;
   }
-  return kvSingleton;
 }
 
 export function setKvForTesting(kv: Kv | null): void {
@@ -308,4 +318,5 @@ export function setKvForTesting(kv: Kv | null): void {
 
 export function resetKvForTesting(): void {
   kvSingleton = null;
+  kvInitPromise = null;
 }

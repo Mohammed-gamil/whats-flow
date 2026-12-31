@@ -137,6 +137,7 @@ interface MemoryEntry {
 export class MemoryKv implements Kv {
   readonly isRedis = false;
   private readonly store = new Map<string, MemoryEntry>();
+  private readonly hashes = new Map<string, Map<string, string>>();
   private readonly lists = new Map<string, string[]>();
   private readonly zsets = new Map<string, Map<string, number>>();
 
@@ -192,39 +193,41 @@ export class MemoryKv implements Kv {
   }
   async del(key: string) {
     this.store.delete(key);
+    this.hashes.delete(key);
     this.lists.delete(key);
     this.zsets.delete(key);
   }
   async exists(key: string) {
     this.prune(key);
-    return this.store.has(key) || this.lists.has(key) || this.zsets.has(key);
+    return (
+      this.store.has(key) ||
+      this.hashes.has(key) ||
+      this.lists.has(key) ||
+      this.zsets.has(key)
+    );
   }
   async hset(key: string, field: string, value: string) {
-    const existing = this.store.get(key)?.value;
-    const hash: Record<string, string> = existing ? JSON.parse(existing) : {};
-    hash[field] = value;
-    this.store.set(key, { value: JSON.stringify(hash) });
+    if (!key || !field || value === undefined || value === null) return;
+    let hash = this.hashes.get(key);
+    if (!hash) {
+      hash = new Map<string, string>();
+      this.hashes.set(key, hash);
+    }
+    hash.set(field, String(value));
   }
   async hget(key: string, field: string) {
-    this.prune(key);
-    const existing = this.store.get(key)?.value;
-    if (!existing) return null;
-    try {
-      const hash = JSON.parse(existing);
-      return hash[field] ?? null;
-    } catch {
-      return null;
-    }
+    if (!key || !field) return null;
+    return this.hashes.get(key)?.get(field) ?? null;
   }
   async hgetall(key: string) {
-    this.prune(key);
-    const existing = this.store.get(key)?.value;
-    if (!existing) return {};
-    try {
-      return JSON.parse(existing);
-    } catch {
-      return {};
+    if (!key) return {};
+    const hash = this.hashes.get(key);
+    if (!hash) return {};
+    const result: Record<string, string> = {};
+    for (const [k, v] of hash.entries()) {
+      result[k] = v;
     }
+    return result;
   }
   async rpush(key: string, value: string) {
     const list = this.lists.get(key) ?? [];

@@ -51,11 +51,57 @@ echo -e "${CYAN}▸ Pulling latest code from GitHub (main)...${NC}"
 git pull origin main
 
 # ------------------------------------------------------------------------------
-# Step 4: Ensure .env exists
+# Step 4: Ensure .env exists with cryptographically random secrets
 # ------------------------------------------------------------------------------
+set_env_var() {
+  local key="$1"
+  local value="$2"
+  if grep -q "^${key}=" .env 2>/dev/null; then
+    sed -i "s|^${key}=.*|${key}=\"${value}\"|" .env
+  else
+    echo "${key}=\"${value}\"" >> .env
+  fi
+}
+
+get_env_var() {
+  local key="$1"
+  grep -E "^${key}=" .env 2>/dev/null | tail -n 1 | cut -d '=' -f 2- | tr -d '"'\''\r\n ' || true
+}
+
 if [ ! -f .env ]; then
-  echo -e "${YELLOW}⚠️  .env file not found. Copying .env.example -> .env...${NC}"
+  if ! command -v openssl &> /dev/null; then
+    echo -e "${RED}✖ openssl is required to generate random deployment secrets. Install openssl or create .env manually.${NC}"
+    exit 1
+  fi
+  echo -e "${YELLOW}⚠️  .env file not found. Initializing .env with cryptographically random secrets...${NC}"
   cp .env.example .env
+  chmod 600 .env
+
+  GENERATED_PG_PASS=$(openssl rand -hex 32)
+  GENERATED_REDIS_PASS=$(openssl rand -hex 32)
+  GENERATED_API_KEY=$(openssl rand -hex 32)
+
+  set_env_var "POSTGRES_PASSWORD" "$GENERATED_PG_PASS"
+  set_env_var "DATABASE_PASSWORD" "$GENERATED_PG_PASS"
+  set_env_var "DATABASE_URL" "postgresql://postgres:${GENERATED_PG_PASS}@postgres:5432/whatsapp_platform?schema=public"
+  set_env_var "REDIS_PASSWORD" "$GENERATED_REDIS_PASS"
+  set_env_var "OPENWA_API_KEY" "$GENERATED_API_KEY"
+  set_env_var "API_MASTER_KEY" "$GENERATED_API_KEY"
+  echo -e "${GREEN}✓ Generated .env with random PostgreSQL, Redis, and OpenWA API secrets (permissions 600).${NC}"
+fi
+
+MISSING_SECRETS=()
+for REQUIRED_VAR in POSTGRES_PASSWORD REDIS_PASSWORD OPENWA_API_KEY API_MASTER_KEY; do
+  VAL="${!REQUIRED_VAR:-$(get_env_var "$REQUIRED_VAR")}"
+  if [ -z "$VAL" ]; then
+    MISSING_SECRETS+=("$REQUIRED_VAR")
+  fi
+done
+
+if [ "${#MISSING_SECRETS[@]}" -gt 0 ]; then
+  echo -e "${RED}✖ Missing required secret(s) in .env: ${MISSING_SECRETS[*]}${NC}"
+  echo -e "${RED}  Populate these variables (e.g. with 'openssl rand -hex 32') before deploying.${NC}"
+  exit 1
 fi
 
 # ------------------------------------------------------------------------------

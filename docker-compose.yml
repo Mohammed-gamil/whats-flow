@@ -7,12 +7,12 @@ services:
     restart: always
     environment:
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: esmat_whatsapp_postgres_password_2026
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}"
       POSTGRES_DB: whatsapp_platform
-    ports:
-      - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    networks:
+      - internal
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d whatsapp_platform"]
       interval: 5s
@@ -30,18 +30,21 @@ services:
     environment:
       NODE_ENV: production
       PORT: 3000
-      DATABASE_URL: "postgresql://postgres:esmat_whatsapp_postgres_password_2026@postgres:5432/whatsapp_platform?schema=public"
+      DATABASE_URL: "postgresql://postgres:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/whatsapp_platform?schema=public"
       OPENWA_URL: "http://gateway:2785"
-      OPENWA_API_KEY: "${OPENWA_API_KEY:-esmat_whatsapp_master_key_2026}"
-      API_MASTER_KEY: "${API_MASTER_KEY:-esmat_whatsapp_master_key_2026}"
-      WHATSAPP_WEBHOOK_URL: "${WHATSAPP_WEBHOOK_URL:-http://localhost:3000/api/whatsapp/webhook}"
+      OPENWA_API_KEY: "${OPENWA_API_KEY:?OPENWA_API_KEY is required}"
+      API_MASTER_KEY: "${API_MASTER_KEY:?API_MASTER_KEY is required}"
+      WHATSAPP_WEBHOOK_URL: "${WHATSAPP_WEBHOOK_URL:-http://app:3000/api/whatsapp/webhook}"
       REDIS_HOST: redis
       REDIS_PORT: 6379
-      OPENAI_API_KEY: "${OPENAI_API_KEY}"
-      GEMINI_API_KEY: "${GEMINI_API_KEY}"
-      ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY}"
+      REDIS_PASSWORD: "${REDIS_PASSWORD:?REDIS_PASSWORD is required}"
+      OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
+      GEMINI_API_KEY: "${GEMINI_API_KEY:-}"
+      ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
     volumes:
       - ./prisma:/app/prisma
+    networks:
+      - internal
     depends_on:
       postgres:
         condition: service_healthy
@@ -56,27 +59,27 @@ services:
       dockerfile: Dockerfile
     container_name: openwa_whatsapp_gateway
     restart: always
-    ports:
-      - "2785:2785"
     environment:
       PORT: 2785
-      API_MASTER_KEY: "${API_MASTER_KEY:-esmat_whatsapp_master_key_2026}"
-      OPENWA_API_KEY: "${OPENWA_API_KEY:-esmat_whatsapp_master_key_2026}"
+      API_MASTER_KEY: "${API_MASTER_KEY:?API_MASTER_KEY is required}"
+      OPENWA_API_KEY: "${OPENWA_API_KEY:?OPENWA_API_KEY is required}"
       DATABASE_TYPE: "postgres"
       DATABASE_HOST: "postgres"
       DATABASE_PORT: 5432
       DATABASE_NAME: "whatsapp_platform"
       DATABASE_USERNAME: "postgres"
-      DATABASE_PASSWORD: "esmat_whatsapp_postgres_password_2026"
+      DATABASE_PASSWORD: "${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}"
       DATABASE_SYNCHRONIZE: "false"
-      WEBHOOK_SSRF_PROTECT: "false"
-      SSRF_ALLOWED_HOSTS: "app,localhost,127.0.0.1"
+      WEBHOOK_SSRF_PROTECT: "true"
+      SSRF_ALLOWED_HOSTS: "app"
       AUTO_START_SESSIONS: "true"
       SIMULATE_TYPING: "true"
     volumes:
       - ./openwa/data:/app/data
       - ./openwa/.wwebjs_auth:/app/.wwebjs_auth
       - ./openwa/.wwebjs_cache:/app/.wwebjs_cache
+    networks:
+      - internal
     depends_on:
       postgres:
         condition: service_healthy
@@ -85,15 +88,22 @@ services:
     image: redis:7-alpine
     container_name: whatsapp_sales_redis
     restart: always
-    ports:
-      - "6379:6379"
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?REDIS_PASSWORD is required}"]
+    environment:
+      REDISCLI_AUTH: "${REDIS_PASSWORD:?REDIS_PASSWORD is required}"
     volumes:
       - redis_data:/data
+    networks:
+      - internal
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       timeout: 5s
       retries: 5
+
+networks:
+  internal:
+    driver: bridge
 
 volumes:
   postgres_data:

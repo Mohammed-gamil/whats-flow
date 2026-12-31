@@ -44,6 +44,7 @@ const LOG_SEVERITY_META: Record<
   step: { tag: '[STEP]', variant: 'step' },
   info: { tag: '[INFO]', variant: 'neutral' },
 };
+import { IconButton } from '@/components/ui/IconButton';
 
 interface AutomationMonitorSectionProps {
   parseResult: CsvParseResult | null;
@@ -666,14 +667,15 @@ export function AutomationMonitorSection({
           )}
 
           {executionState.status !== 'idle' && (
-            <button
+            <IconButton
               onClick={handleStopAutomation}
               disabled={isActionLoading}
+              aria-label="Stop and reset queue"
               className="px-3.5 py-2.5 text-xs font-semibold rounded-xl bg-[#081419] hover:bg-rose-500/20 hover:text-rose-300 border border-control-rim text-slate-200 transition-colors cursor-pointer disabled:opacity-50"
               title="Stop & Reset Queue"
             >
               <Square className="w-4 h-4" />
-            </button>
+            </IconButton>
           )}
         </div>
       </div>

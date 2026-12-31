@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { DelaySettings, MessageVariation } from '@/types/automation';
 import { validateAndSanitizeDelay } from '@/lib/automation-engine';
+import { FormField } from '@/components/ui/FormField';
 
 interface DelaySettingsSectionProps {
   delaySettings: DelaySettings;
@@ -152,32 +153,35 @@ export function DelaySettingsSection({
           </div>
 
           {/* Custom Seconds Input */}
-          <div className="pt-2 border-t border-white/5 space-y-2">
-            <label className="text-xs font-semibold text-slate-200 flex items-center justify-between">
-              <span>Custom Delay Duration:</span>
-              <span className="text-[11px] text-ink-dim">Minimum 5 seconds</span>
-            </label>
-
-            <div className="flex items-center gap-3">
-              <div className="relative">
-                <input
-                  type="number"
-                  min={5}
-                  max={3600}
-                  step={5}
-                  value={currentSeconds}
-                  onChange={(e) => handleSecondsChange(parseInt(e.target.value) || 5)}
-                  className="w-36 bg-[#081419] border border-control-rim rounded-xl p-3 text-sm font-bold font-mono text-white text-center focus:border-[#f05a28] shadow-inner"
-                />
-                <span className="absolute right-3 top-3 text-xs text-ink-dim font-mono pointer-events-none">
-                  sec
+          <FormField
+            label="Custom Delay Duration:"
+            labelClassName="mb-0"
+            labelAction={<span className="text-[11px] text-ink-dim">Minimum 5 seconds</span>}
+            className="pt-2 border-t border-white/5 space-y-2"
+          >
+            {(fieldProps) => (
+              <div className="flex items-center gap-3">
+                <div className="relative">
+                  <input
+                    {...fieldProps}
+                    type="number"
+                    min={5}
+                    max={3600}
+                    step={5}
+                    value={currentSeconds}
+                    onChange={(e) => handleSecondsChange(parseInt(e.target.value) || 5)}
+                    className="w-36 bg-[#081419] border border-control-rim rounded-xl p-3 text-sm font-bold font-mono text-white text-center focus:border-[#f05a28] shadow-inner"
+                  />
+                  <span className="absolute right-3 top-3 text-xs text-ink-dim font-mono pointer-events-none">
+                    sec
+                  </span>
+                </div>
+                <span className="text-xs text-ink-dim">
+                  = {formatDurationDisplay(currentSeconds)} inter-message delay
                 </span>
               </div>
-              <span className="text-xs text-ink-dim">
-                = {formatDurationDisplay(currentSeconds)} inter-message delay
-              </span>
-            </div>
-          </div>
+            )}
+          </FormField>
 
           {/* Warning notice if user typed < 5 sec */}
           {warningMessage && (

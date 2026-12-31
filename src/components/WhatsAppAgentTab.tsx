@@ -34,6 +34,8 @@ import { Tabs, TabList, Tab, TabPanel } from '@/components/ui/Tabs';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { AlertBanner } from '@/components/ui/AlertBanner';
 import { useToast } from '@/components/ui/ToastProvider';
+import { FormField } from '@/components/ui/FormField';
+import { IconButton } from '@/components/ui/IconButton';
 
 interface WhatsAppSession {
   id: string;
@@ -747,14 +749,14 @@ export function WhatsAppAgentTab() {
             <span>New Chat</span>
           </button>
 
-          <button
-            type="button"
+          <IconButton
             onClick={handleRefresh}
+            aria-label="Refresh conversations"
             className="p-1.5 rounded-lg border border-control-rim bg-[#0a0b0e] text-zinc-400 hover:text-white transition-colors"
             title="Refresh Conversations"
           >
-            <RefreshCw className={cn('w-3.5 h-3.5', loading && 'animate-spin motion-reduce:animate-none')} aria-hidden="true" />
-          </button>
+            <RefreshCw className={cn('w-3.5 h-3.5', loading && 'animate-spin motion-reduce:animate-none')} />
+          </IconButton>
         </div>
       </div>
 
@@ -768,16 +770,25 @@ export function WhatsAppAgentTab() {
         <div className="flex flex-col lg:flex-row h-[600px] min-h-[550px] bg-[#11131c]/80 backdrop-blur-md rounded-xl border border-zinc-800/40 overflow-hidden shadow-sm">
           <div className="w-full lg:w-[360px] border-r border-zinc-800/40 flex flex-col bg-[#0a0b0e]/60 flex-shrink-0">
             <div className="p-3 border-b border-zinc-800/40 space-y-2">
-              <div className="relative">
-                <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-zinc-400 pointer-events-none" />
-                <input
-                  type="text"
-                  placeholder="Search contact or phone..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full bg-[#11131c] border border-control-rim rounded-lg pl-9 pr-3 py-1.5 text-xs text-white placeholder:text-zinc-400"
-                />
-              </div>
+              <FormField
+                label="Search contact or phone"
+                visuallyHiddenLabel
+                className="relative"
+              >
+                {(fieldProps) => (
+                  <>
+                    <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-zinc-400 pointer-events-none" aria-hidden="true" />
+                    <input
+                      {...fieldProps}
+                      type="text"
+                      placeholder="Search contact or phone..."
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      className="w-full bg-[#11131c] border border-control-rim rounded-lg pl-9 pr-3 py-1.5 text-xs text-white placeholder:text-zinc-400"
+                    />
+                  </>
+                )}
+              </FormField>
 
               <div className="flex items-center gap-1.5">
                 {['all', 'queued', 'sent', 'replied', 'closed'].map((st) => (
@@ -922,16 +933,18 @@ export function WhatsAppAgentTab() {
                       </button>
                     )}
 
-                    <select
-                      value={selectedOutreach.status}
-                      onChange={(e) => handleStatusChange(selectedOutreach.id, e.target.value)}
-                      className="px-2.5 py-1 rounded-lg text-xs font-medium bg-[#0a0b0e] border border-control-rim text-zinc-200 cursor-pointer"
-                    >
-                      <option value="queued">Queued</option>
-                      <option value="sent">Sent</option>
-                      <option value="replied">Replied</option>
-                      <option value="closed">Closed</option>
-                    </select>
+                    <FormField label="Conversation status" visuallyHiddenLabel>
+                      <select
+                        value={selectedOutreach.status}
+                        onChange={(e) => handleStatusChange(selectedOutreach.id, e.target.value)}
+                        className="px-2.5 py-1 rounded-lg text-xs font-medium bg-[#0a0b0e] border border-control-rim text-zinc-200 cursor-pointer"
+                      >
+                        <option value="queued">Queued</option>
+                        <option value="sent">Sent</option>
+                        <option value="replied">Replied</option>
+                        <option value="closed">Closed</option>
+                      </select>
+                    </FormField>
                   </div>
                 </div>
 
@@ -992,14 +1005,20 @@ export function WhatsAppAgentTab() {
 
                 <div className="p-4 border-t border-zinc-800/40 bg-[#11131c]/60">
                   <div className="flex items-center gap-2">
-                    <input
-                      type="text"
-                      placeholder="Type WhatsApp reply message..."
-                      value={replyText}
-                      onChange={(e) => setReplyText(e.target.value)}
-                      onKeyDown={(e) => e.key === 'Enter' && handleSendReply()}
-                      className="flex-1 px-3.5 py-2 bg-[#0a0b0e] border border-control-rim rounded-xl text-xs text-white placeholder:text-zinc-400"
-                    />
+                    <FormField
+                      label="WhatsApp reply message"
+                      visuallyHiddenLabel
+                      className="flex-1"
+                    >
+                      <input
+                        type="text"
+                        placeholder="Type WhatsApp reply message..."
+                        value={replyText}
+                        onChange={(e) => setReplyText(e.target.value)}
+                        onKeyDown={(e) => e.key === 'Enter' && handleSendReply()}
+                        className="w-full px-3.5 py-2 bg-[#0a0b0e] border border-control-rim rounded-xl text-xs text-white placeholder:text-zinc-400"
+                      />
+                    </FormField>
                     <button
                       onClick={() => handleSendReply()}
                       disabled={sending || !replyText.trim()}
@@ -1188,20 +1207,27 @@ export function WhatsAppAgentTab() {
                   </div>
 
                   <div className="flex items-center gap-2">
-                    <input
-                      id="pairing-phone-input"
-                      type="text"
-                      aria-label="WhatsApp phone number with country code"
-                      aria-invalid={pairingError ? 'true' : undefined}
-                      aria-describedby={pairingError ? 'pairing-phone-error' : undefined}
-                      placeholder="e.g. 201012345678 (Country code + number)"
-                      value={pairingPhoneInput}
-                      onChange={(e) => {
-                        setPairingPhoneInput(e.target.value);
-                        if (pairingError) setPairingError(null);
-                      }}
-                      className="flex-1 px-3 py-2 bg-zinc-900 border border-control-rim rounded-lg text-xs text-white placeholder:text-zinc-400 focus:border-emerald-500"
-                    />
+                    <FormField
+                      label="WhatsApp phone number for pairing code"
+                      visuallyHiddenLabel
+                      className="flex-1"
+                    >
+                      {(fieldProps) => (
+                        <input
+                          {...fieldProps}
+                          type="text"
+                          aria-invalid={pairingError ? 'true' : undefined}
+                          aria-describedby={pairingError ? 'pairing-phone-error' : undefined}
+                          placeholder="e.g. 201012345678 (Country code + number)"
+                          value={pairingPhoneInput}
+                          onChange={(e) => {
+                            setPairingPhoneInput(e.target.value);
+                            if (pairingError) setPairingError(null);
+                          }}
+                          className="w-full px-3 py-2 bg-zinc-900 border border-control-rim rounded-lg text-xs text-white placeholder:text-zinc-400 focus:border-emerald-500"
+                        />
+                      )}
+                    </FormField>
                     <button
                       onClick={handleRequestPairingCode}
                       disabled={pairingLoading}
@@ -1248,49 +1274,59 @@ export function WhatsAppAgentTab() {
           </div>
 
           <div className="space-y-4 text-xs">
-            <div className="space-y-1">
-              <label className="text-zinc-300 font-medium">Admin API Token</label>
+            <FormField
+              label="Admin API Token"
+              className="space-y-1"
+              labelClassName="text-zinc-300 font-medium mb-0"
+            >
               <input
                 type="password"
                 placeholder="Enter ADMIN_API_TOKEN to load or save settings"
                 value={adminToken}
                 onChange={(e) => setAdminToken(e.target.value)}
-                className="w-full bg-[#0a0b0e] border border-zinc-800/40 rounded-lg px-3.5 py-2 text-xs text-white font-mono outline-none focus:outline-none"
+                className="w-full bg-[#0a0b0e] border border-control-rim rounded-lg px-3.5 py-2 text-xs text-white font-mono"
               />
-            </div>
+            </FormField>
 
-            <div className="space-y-1">
-              <label className="text-zinc-300 font-medium">
-                Gateway URL <span className="text-zinc-500 font-normal">(read-only, configured via OPENWA_URL)</span>
-              </label>
+            <FormField
+              label="Gateway URL (read-only, configured via OPENWA_URL)"
+              className="space-y-1"
+              labelClassName="text-zinc-300 font-medium mb-0"
+            >
               <input
                 type="text"
                 readOnly
                 value={settings.gatewayUrl}
                 className="w-full bg-[#0a0b0e]/60 border border-control-rim rounded-lg px-3.5 py-2 text-xs text-zinc-400 font-mono cursor-not-allowed"
               />
-            </div>
+            </FormField>
 
-            <div className="space-y-1">
-              <label className="text-zinc-300 font-medium">AI SDR System Prompt</label>
+            <FormField
+              label="AI SDR System Prompt"
+              className="space-y-1"
+              labelClassName="text-zinc-300 font-medium mb-0"
+            >
               <textarea
                 rows={5}
                 value={settings.systemPrompt}
                 onChange={(e) => setSettings({ ...settings, systemPrompt: e.target.value })}
                 className="w-full bg-[#0a0b0e] border border-control-rim rounded-lg p-3 text-xs text-zinc-200 font-mono leading-relaxed resize-y"
               />
-            </div>
+            </FormField>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="space-y-1">
-                <label className="text-zinc-300 font-medium">Pacing Delay (Seconds per message)</label>
+              <FormField
+                label="Pacing Delay (Seconds per message)"
+                className="space-y-1"
+                labelClassName="text-zinc-300 font-medium mb-0"
+              >
                 <input
                   type="number"
                   value={settings.delaySeconds}
                   onChange={(e) => setSettings({ ...settings, delaySeconds: parseInt(e.target.value, 10) || 5 })}
                   className="w-full bg-[#0a0b0e] border border-control-rim rounded-lg px-3.5 py-2 text-xs text-white font-mono"
                 />
-              </div>
+              </FormField>
 
               <div className="flex items-center gap-3 pt-4">
                 <input
@@ -1326,21 +1362,27 @@ export function WhatsAppAgentTab() {
                 <Phone className="w-4 h-4 text-emerald-400" />
                 Start New Direct WhatsApp Outreach
               </h3>
-              <button
+              <IconButton
                 onClick={() => setShowCustomModal(false)}
+                aria-label="Close new outreach modal"
                 className="text-zinc-400 hover:text-white text-xs p-1 rounded-lg border border-control-rim hover:bg-zinc-800"
               >
                 ✕
-              </button>
+              </IconButton>
             </div>
 
             <div className="space-y-3.5 text-xs overflow-y-auto pr-1 flex-1">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="text-zinc-300 font-medium flex items-center gap-1">
-                    <span>Phone Number *</span>
-                    <span className="text-zinc-400 text-[10px]">(with country code)</span>
-                  </label>
+                <FormField
+                  label={
+                    <>
+                      <span>Phone Number *</span>
+                      <span className="text-zinc-400 text-[10px]">(with country code)</span>
+                    </>
+                  }
+                  className="space-y-1"
+                  labelClassName="text-zinc-300 font-medium flex items-center gap-1 mb-0"
+                >
                   <input
                     type="text"
                     placeholder="e.g. +201092314597"
@@ -1348,10 +1390,13 @@ export function WhatsAppAgentTab() {
                     onChange={(e) => setCustomPhone(e.target.value)}
                     className="w-full bg-[#0a0b0e] border border-control-rim rounded-lg px-3.5 py-2 text-xs text-white placeholder:text-zinc-400 focus:border-emerald-500/50 font-mono"
                   />
-                </div>
+                </FormField>
 
-                <div className="space-y-1">
-                  <label className="text-zinc-300 font-medium">Contact Name</label>
+                <FormField
+                  label="Contact Name"
+                  className="space-y-1"
+                  labelClassName="text-zinc-300 font-medium mb-0"
+                >
                   <input
                     type="text"
                     placeholder="e.g. Hassan / م. أحمد"
@@ -1359,12 +1404,15 @@ export function WhatsAppAgentTab() {
                     onChange={(e) => setCustomName(e.target.value)}
                     className="w-full bg-[#0a0b0e] border border-control-rim rounded-lg px-3.5 py-2 text-xs text-white placeholder:text-zinc-400 focus:border-emerald-500/50"
                   />
-                </div>
+                </FormField>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                <div className="space-y-1">
-                  <label className="text-zinc-400 text-[11px] font-medium">Company Name</label>
+                <FormField
+                  label="Company Name"
+                  className="space-y-1"
+                  labelClassName="text-zinc-400 text-[11px] font-medium mb-0"
+                >
                   <input
                     type="text"
                     placeholder="e.g. Acme Corp"
@@ -1372,10 +1420,13 @@ export function WhatsAppAgentTab() {
                     onChange={(e) => setCustomCompany(e.target.value)}
                     className="w-full bg-[#0a0b0e] border border-control-rim rounded-lg px-3 py-1.5 text-xs text-white placeholder:text-zinc-400 focus:border-emerald-500/50"
                   />
-                </div>
+                </FormField>
 
-                <div className="space-y-1">
-                  <label className="text-zinc-400 text-[11px] font-medium">Job Title / Role</label>
+                <FormField
+                  label="Job Title / Role"
+                  className="space-y-1"
+                  labelClassName="text-zinc-400 text-[11px] font-medium mb-0"
+                >
                   <input
                     type="text"
                     placeholder="e.g. HR Director"
@@ -1383,10 +1434,13 @@ export function WhatsAppAgentTab() {
                     onChange={(e) => setCustomJobTitle(e.target.value)}
                     className="w-full bg-[#0a0b0e] border border-control-rim rounded-lg px-3 py-1.5 text-xs text-white placeholder:text-zinc-400 focus:border-emerald-500/50"
                   />
-                </div>
+                </FormField>
 
-                <div className="space-y-1">
-                  <label className="text-zinc-400 text-[11px] font-medium">Industry / Niche</label>
+                <FormField
+                  label="Industry / Niche"
+                  className="space-y-1"
+                  labelClassName="text-zinc-400 text-[11px] font-medium mb-0"
+                >
                   <input
                     type="text"
                     placeholder="e.g. Logistics / IT"
@@ -1394,16 +1448,19 @@ export function WhatsAppAgentTab() {
                     onChange={(e) => setCustomSector(e.target.value)}
                     className="w-full bg-[#0a0b0e] border border-control-rim rounded-lg px-3 py-1.5 text-xs text-white placeholder:text-zinc-400 focus:border-emerald-500/50"
                   />
-                </div>
+                </FormField>
               </div>
 
-              <div className="space-y-1.5 pt-1">
-                <div className="flex items-center justify-between">
-                  <label className="text-zinc-200 font-medium flex items-center gap-1.5">
-                    <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+              <FormField
+                label={
+                  <>
+                    <Sparkles className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
                     <span>Initial WhatsApp Outreach Hook</span>
-                  </label>
-
+                  </>
+                }
+                className="space-y-1.5 pt-1"
+                labelClassName="text-zinc-200 font-medium flex items-center gap-1.5 mb-0"
+                labelAction={
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
@@ -1420,8 +1477,8 @@ export function WhatsAppAgentTab() {
                       ⚡ Auto English
                     </button>
                   </div>
-                </div>
-
+                }
+              >
                 <textarea
                   rows={6}
                   placeholder="Enter or auto-generate the custom first message to be sent..."
@@ -1429,7 +1486,7 @@ export function WhatsAppAgentTab() {
                   onChange={(e) => setCustomHook(e.target.value)}
                   className="w-full bg-[#0a0b0e] border border-control-rim rounded-xl p-3 text-xs text-emerald-300 placeholder:text-zinc-400 focus:border-emerald-500/50 leading-relaxed font-sans resize-none"
                 />
-              </div>
+              </FormField>
 
               <div className="flex items-center gap-2 pt-1">
                 <input
@@ -1480,13 +1537,13 @@ export function WhatsAppAgentTab() {
                   </p>
                 </div>
               </div>
-              <button
-                type="button"
+              <IconButton
                 onClick={() => setShowDossierModal(false)}
+                aria-label="Close dossier modal"
                 className="p-1 rounded-lg text-zinc-400 hover:text-white bg-zinc-900/60 border border-control-rim transition-colors"
               >
                 <X className="w-4 h-4" />
-              </button>
+              </IconButton>
             </div>
 
             <div className="flex-1 overflow-y-auto space-y-3 font-mono text-xs text-zinc-300 pr-1">
@@ -1506,17 +1563,18 @@ export function WhatsAppAgentTab() {
                     <div>Primary Contact: <span className="text-zinc-200 font-semibold">{clientDossier.recipientName}</span> ({clientDossier.jobTitle || 'Executive'})</div>
                   </div>
 
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-semibold text-zinc-400 uppercase tracking-wider block font-sans">
-                      Complete Auto-Generated System Instruction Prompt
-                    </label>
+                  <FormField
+                    label="Complete Auto-Generated System Instruction Prompt"
+                    className="space-y-1"
+                    labelClassName="text-[11px] font-semibold text-zinc-400 uppercase tracking-wider font-sans mb-0"
+                  >
                     <textarea
                       readOnly
                       rows={14}
                       value={clientDossier.customSystemInstruction}
                       className="w-full bg-[#07080c] border border-zinc-800/60 rounded-xl p-3 text-xs text-emerald-300 font-mono leading-relaxed resize-none focus-ring-inset"
                     />
-                  </div>
+                  </FormField>
                 </div>
               ) : (
                 <div className="p-6 text-center text-zinc-400 text-xs">

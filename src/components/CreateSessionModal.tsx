@@ -12,6 +12,8 @@ import {
 import { OpenWaClient } from '@/lib/openwa-client';
 import { OpenWaSessionDto } from '@/types/openwa-session';
 import { AlertBanner } from '@/components/ui/AlertBanner';
+import { FormField } from '@/components/ui/FormField';
+import { IconButton } from '@/components/ui/IconButton';
 
 interface CreateSessionModalProps {
   baseUrl: string;
@@ -77,12 +79,13 @@ export function CreateSessionModal({
             </div>
           </div>
 
-          <button
+          <IconButton
             onClick={onClose}
+            aria-label="Close create session modal"
             className="p-1.5 rounded-lg bg-[#081419] hover:bg-white/10 border border-control-rim text-ink-dim hover:text-white transition-colors"
           >
             <X className="w-5 h-5" />
-          </button>
+          </IconButton>
         </div>
 
         {/* Safety Note Warning Callout Box */}
@@ -99,13 +102,10 @@ export function CreateSessionModal({
 
         {/* Form */}
         <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label
-              htmlFor="session-name-input"
-              className="text-xs font-semibold text-slate-200 block mb-1"
-            >
-              Session Name * (Alphanumeric & Hyphens only)
-            </label>
+          <FormField
+            label="Session Name * (Alphanumeric & Hyphens only)"
+            helperText="3 to 50 characters. Used as unique identifier on the gateway."
+          >
             <input
               id="session-name-input"
               type="text"
@@ -120,12 +120,10 @@ export function CreateSessionModal({
               }
               placeholder="e.g., sales-agent-1"
               maxLength={50}
+              aria-invalid={Boolean(errorMessage) || undefined}
               className="w-full bg-[#081419] border border-control-rim rounded-xl p-3 text-xs text-white placeholder:text-ink-dim font-mono focus:border-[#f05a28]"
             />
-            <span id="session-name-hint" className="text-[10px] text-ink-dim mt-1 block">
-              3 to 50 characters. Used as unique identifier on the gateway.
-            </span>
-          </div>
+          </FormField>
 
           {/* Error Message */}
           {errorMessage && (

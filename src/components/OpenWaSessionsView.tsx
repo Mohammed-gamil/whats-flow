@@ -19,6 +19,7 @@ import { createGuardedPoller, isAbortError } from '@/lib/polling-controller';
 import { OpenWaSessionCard } from './OpenWaSessionCard';
 import { CreateSessionModal } from './CreateSessionModal';
 import { AlertBanner } from '@/components/ui/AlertBanner';
+import { FormField } from '@/components/ui/FormField';
 
 export function OpenWaSessionsView() {
   const [sessions, setSessions] = useState<OpenWaSessionDto[]>([]);
@@ -277,19 +278,31 @@ export function OpenWaSessionsView() {
       {/* Search & Filter Bar */}
       {sessions.length > 0 && (
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#0d2530] p-3.5 rounded-xl border border-white/10">
-          <div className="relative flex-1">
-            <Search className="w-4 h-4 text-ink-dim absolute left-3 top-2.5" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search sessions by name, UUID, or phone number..."
-              className="w-full bg-[#081419] border border-control-rim rounded-lg pl-9 pr-3 py-1.5 text-xs text-white placeholder:text-ink-dim focus:border-[#f05a28]"
-            />
-          </div>
+          <FormField
+            label="Search WhatsApp sessions"
+            visuallyHiddenLabel
+            className="relative flex-1"
+          >
+            {(fieldProps) => (
+              <>
+                <Search className="w-4 h-4 text-ink-dim absolute left-3 top-2.5" aria-hidden="true" />
+                <input
+                  {...fieldProps}
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search sessions by name, UUID, or phone number..."
+                  className="w-full bg-[#081419] border border-control-rim rounded-lg pl-9 pr-3 py-1.5 text-xs text-white placeholder:text-ink-dim focus:border-[#f05a28]"
+                />
+              </>
+            )}
+          </FormField>
 
-          <div className="flex items-center gap-2">
-            <span className="text-xs text-ink-dim font-mono">Filter Status:</span>
+          <FormField
+            label="Filter Status:"
+            className="flex items-center gap-2"
+            labelClassName="text-xs text-ink-dim font-mono font-normal mb-0"
+          >
             <select
               value={filterStatus}
               onChange={(e) => setFilterStatus(e.target.value)}
@@ -300,7 +313,7 @@ export function OpenWaSessionsView() {
               <option value="qr_ready">QR Ready ({qrReadyCount})</option>
               <option value="issues">Issues / Stopped ({issueCount})</option>
             </select>
-          </div>
+          </FormField>
         </div>
       )}
 

@@ -21,6 +21,7 @@ import { formatWhatsAppPhone } from '@/lib/phone-formatter';
 import { parseCsv } from '@/lib/csv-parser';
 import { isAbortError } from '@/lib/polling-controller';
 import { AlertBanner } from '@/components/ui/AlertBanner';
+import { FormField } from '@/components/ui/FormField';
 
 interface QueueItem {
   phone: string;
@@ -409,13 +410,7 @@ export function BulkGroupGenerator({ sessions, selectedSessionId }: BulkGroupGen
         <div className="space-y-4">
           {/* Group Details Input */}
           <div className="space-y-3 p-4 rounded-xl bg-[#081419] border border-white/10">
-            <div>
-              <label
-                htmlFor="bulk-group-name-input"
-                className="text-xs font-semibold text-white block mb-1"
-              >
-                Group Name *:
-              </label>
+            <FormField label="Group Name *:" labelClassName="text-white">
               <input
                 id="bulk-group-name-input"
                 type="text"
@@ -435,10 +430,9 @@ export function BulkGroupGenerator({ sessions, selectedSessionId }: BulkGroupGen
                 disabled={isRunning}
                 className="w-full bg-[#0d2530] border border-control-rim rounded-xl p-2.5 text-xs text-white placeholder:text-ink-dim focus:border-[#f05a28]"
               />
-            </div>
+            </FormField>
 
-            <div>
-              <label className="text-xs font-semibold text-slate-300 block mb-1">Optional Group Description:</label>
+            <FormField label="Optional Group Description:" labelClassName="text-slate-300">
               <textarea
                 value={groupDescription}
                 onChange={(e) => setGroupDescription(e.target.value)}
@@ -447,27 +441,27 @@ export function BulkGroupGenerator({ sessions, selectedSessionId }: BulkGroupGen
                 disabled={isRunning}
                 className="w-full bg-[#0d2530] border border-control-rim rounded-xl p-2 text-xs text-white placeholder:text-ink-dim focus:border-[#f05a28]"
               />
-            </div>
+            </FormField>
           </div>
 
           {/* Members List Upload */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <label
-                htmlFor="bulk-group-members-input"
-                className="text-xs font-semibold text-slate-200 flex items-center gap-1.5"
-              >
-                <Users className="w-4 h-4 text-[#ff8c5a]" />
+          <FormField
+            label={
+              <>
+                <Users className="w-4 h-4 text-[#ff8c5a]" aria-hidden="true" />
                 <span>Initial & Batch Participant Numbers:</span>
-              </label>
-
+              </>
+            }
+            labelClassName="flex items-center gap-1.5 mb-0"
+            labelAction={
               <label className="px-3 py-1 bg-white/10 hover:bg-white/20 border border-white/40 text-white text-[11px] rounded-lg cursor-pointer flex items-center gap-1">
-                <Upload className="w-3 h-3 text-cyan-400" />
+                <Upload className="w-3 h-3 text-cyan-400" aria-hidden="true" />
                 <span>Upload CSV / Excel</span>
                 <input type="file" accept=".csv,.txt" onChange={handleFileUpload} className="hidden" />
               </label>
-            </div>
-
+            }
+            className="space-y-2"
+          >
             <textarea
               id="bulk-group-members-input"
               value={rawText}
@@ -487,12 +481,14 @@ export function BulkGroupGenerator({ sessions, selectedSessionId }: BulkGroupGen
               disabled={isRunning}
               className="w-full bg-[#081419] border border-control-rim rounded-xl p-3 text-xs font-mono text-white placeholder:text-ink-dim focus:border-[#f05a28]"
             />
-          </div>
+          </FormField>
 
           {/* Pacing Settings */}
           <div className="grid grid-cols-3 gap-3 p-3.5 rounded-xl bg-[#081419] border border-white/10">
-            <div>
-              <label className="text-[10px] text-ink-dim block font-mono mb-1">Initial Cap:</label>
+            <FormField
+              label="Initial Cap:"
+              labelClassName="text-[10px] text-ink-dim font-mono font-normal mb-1"
+            >
               <input
                 type="number"
                 min={1}
@@ -502,9 +498,11 @@ export function BulkGroupGenerator({ sessions, selectedSessionId }: BulkGroupGen
                 disabled={isRunning}
                 className="w-full bg-[#0d2530] border border-control-rim rounded-lg p-2 text-xs font-mono text-white text-center"
               />
-            </div>
-            <div>
-              <label className="text-[10px] text-ink-dim block font-mono mb-1">Batch Size:</label>
+            </FormField>
+            <FormField
+              label="Batch Size:"
+              labelClassName="text-[10px] text-ink-dim font-mono font-normal mb-1"
+            >
               <input
                 type="number"
                 min={1}
@@ -514,9 +512,11 @@ export function BulkGroupGenerator({ sessions, selectedSessionId }: BulkGroupGen
                 disabled={isRunning}
                 className="w-full bg-[#0d2530] border border-control-rim rounded-lg p-2 text-xs font-mono text-white text-center"
               />
-            </div>
-            <div>
-              <label className="text-[10px] text-ink-dim block font-mono mb-1">Batch Delay (s):</label>
+            </FormField>
+            <FormField
+              label="Batch Delay (s):"
+              labelClassName="text-[10px] text-ink-dim font-mono font-normal mb-1"
+            >
               <input
                 type="number"
                 min={5}
@@ -525,7 +525,7 @@ export function BulkGroupGenerator({ sessions, selectedSessionId }: BulkGroupGen
                 disabled={isRunning}
                 className="w-full bg-[#0d2530] border border-control-rim rounded-lg p-2 text-xs font-mono text-white text-center"
               />
-            </div>
+            </FormField>
           </div>
 
           <button

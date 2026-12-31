@@ -18,6 +18,7 @@ import {
 import { OpenWaSessionDto } from '@/types/openwa-session';
 import { isAbortError } from '@/lib/polling-controller';
 import { AlertBanner } from '@/components/ui/AlertBanner';
+import { FormField } from '@/components/ui/FormField';
 
 interface JoinResultItem {
   inviteCode: string;
@@ -253,14 +254,15 @@ export function AutoGroupJoiner({ sessions, selectedSessionId }: AutoGroupJoiner
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         {/* Input Column */}
         <div className="space-y-4">
-          <div>
-            <label
-              htmlFor="group-invite-links-input"
-              className="text-xs font-semibold text-slate-200 block mb-1.5 flex items-center gap-1.5"
-            >
-              <Link className="w-4 h-4 text-[#ff8c5a]" />
-              <span>Paste Group Invite Links / Codes (One per line or comma-separated):</span>
-            </label>
+          <FormField
+            label={
+              <>
+                <Link className="w-4 h-4 text-[#ff8c5a]" aria-hidden="true" />
+                <span>Paste Group Invite Links / Codes (One per line or comma-separated):</span>
+              </>
+            }
+            labelClassName="mb-1.5 flex items-center gap-1.5"
+          >
             <textarea
               id="group-invite-links-input"
               value={linksInput}
@@ -275,12 +277,14 @@ export function AutoGroupJoiner({ sessions, selectedSessionId }: AutoGroupJoiner
               disabled={isRunning}
               className="w-full bg-[#081419] border border-control-rim rounded-xl p-3 text-xs font-mono text-white placeholder:text-ink-dim focus:border-[#f05a28]"
             />
-          </div>
+          </FormField>
 
           {/* Delay Pacing Controls */}
           <div className="grid grid-cols-2 gap-3 p-3.5 rounded-xl bg-[#081419] border border-white/10">
-            <div>
-              <label className="text-[11px] text-ink-dim block font-mono mb-1">Min Delay (Sec):</label>
+            <FormField
+              label="Min Delay (Sec):"
+              labelClassName="text-[11px] text-ink-dim font-mono font-normal mb-1"
+            >
               <input
                 type="number"
                 min={15}
@@ -289,9 +293,11 @@ export function AutoGroupJoiner({ sessions, selectedSessionId }: AutoGroupJoiner
                 disabled={isRunning}
                 className="w-full bg-[#0d2530] border border-control-rim rounded-lg p-2 text-xs font-mono text-white text-center"
               />
-            </div>
-            <div>
-              <label className="text-[11px] text-ink-dim block font-mono mb-1">Max Delay (Sec):</label>
+            </FormField>
+            <FormField
+              label="Max Delay (Sec):"
+              labelClassName="text-[11px] text-ink-dim font-mono font-normal mb-1"
+            >
               <input
                 type="number"
                 min={minDelaySec}
@@ -300,7 +306,7 @@ export function AutoGroupJoiner({ sessions, selectedSessionId }: AutoGroupJoiner
                 disabled={isRunning}
                 className="w-full bg-[#0d2530] border border-control-rim rounded-lg p-2 text-xs font-mono text-white text-center"
               />
-            </div>
+            </FormField>
           </div>
 
           <button

@@ -22,6 +22,7 @@ import { OpenWaSessionDto } from '@/types/openwa-session';
 import { formatWhatsAppPhone } from '@/lib/phone-formatter';
 import { parseCsv } from '@/lib/csv-parser';
 import { DataTable } from '@/components/ui/DataTable';
+import { FormField } from '@/components/ui/FormField';
 
 interface GroupItem {
   id: string;
@@ -276,8 +277,11 @@ export function GroupNumbersExtractor({ onImportToAutomation }: GroupNumbersExtr
 
         {/* Session Selector & Refetch */}
         <div className="flex items-center gap-3 flex-wrap">
-          <div className="flex items-center gap-2 bg-[#081419] border border-control-rim px-3 py-1.5 rounded-xl">
-            <span className="text-xs text-ink-dim font-mono">Session:</span>
+          <FormField
+            label="Session:"
+            className="flex items-center gap-2 bg-[#081419] border border-control-rim px-3 py-1.5 rounded-xl"
+            labelClassName="text-xs text-ink-dim font-mono font-normal mb-0"
+          >
             <select
               value={selectedSessionId}
               onChange={(e) => setSelectedSessionId(e.target.value)}
@@ -290,7 +294,7 @@ export function GroupNumbersExtractor({ onImportToAutomation }: GroupNumbersExtr
                 </option>
               ))}
             </select>
-          </div>
+          </FormField>
 
           <button
             onClick={() => selectedSessionId && fetchGroups(selectedSessionId)}
@@ -368,20 +372,26 @@ export function GroupNumbersExtractor({ onImportToAutomation }: GroupNumbersExtr
           </div>
 
           {/* Country Code Prefix Setting */}
-          <div className="p-3 rounded-xl bg-[#081419] border border-white/10 space-y-1.5 text-xs">
-            <span className="text-[11px] text-ink-dim block font-mono">Auto Country Code Prefix:</span>
-            <div className="flex items-center gap-2">
-              <span className="text-ink-dim font-mono font-bold">+</span>
-              <input
-                type="text"
-                value={defaultCountryCode}
-                onChange={(e) => setDefaultCountryCode(e.target.value.replace(/[^\d]/g, ''))}
-                placeholder="20"
-                className="w-16 bg-[#0d2530] border border-control-rim rounded-lg p-1.5 text-xs text-white placeholder:text-ink-dim font-mono font-bold text-center focus:border-[#f05a28]"
-              />
-              <span className="text-[10px] text-ink-dim">(Default 20 Egypt)</span>
-            </div>
-          </div>
+          <FormField
+            label="Auto Country Code Prefix:"
+            className="p-3 rounded-xl bg-[#081419] border border-control-rim space-y-1.5 text-xs"
+            labelClassName="text-[11px] text-ink-dim block font-mono font-normal mb-0"
+          >
+            {(fieldProps) => (
+              <div className="flex items-center gap-2">
+                <span className="text-ink-dim font-mono font-bold">+</span>
+                <input
+                  {...fieldProps}
+                  type="text"
+                  value={defaultCountryCode}
+                  onChange={(e) => setDefaultCountryCode(e.target.value.replace(/[^\d]/g, ''))}
+                  placeholder="20"
+                  className="w-16 bg-[#0d2530] border border-control-rim rounded-lg p-1.5 text-xs text-white placeholder:text-ink-dim font-mono font-bold text-center focus:border-[#f05a28]"
+                />
+                <span className="text-[10px] text-ink-dim">(Default 20 Egypt)</span>
+              </div>
+            )}
+          </FormField>
         </div>
 
         {/* Right Column: Participants Table & Actions */}
@@ -431,19 +441,31 @@ export function GroupNumbersExtractor({ onImportToAutomation }: GroupNumbersExtr
 
           {/* Filter & Search Bar */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#081419] p-3 rounded-xl border border-white/10">
-            <div className="relative flex-1">
-              <Search className="w-4 h-4 text-ink-dim absolute left-3 top-2.5" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search phone number or JID..."
-                className="w-full bg-[#0d2530] border border-control-rim rounded-lg pl-9 pr-3 py-1.5 text-xs text-white placeholder:text-ink-dim focus:border-[#f05a28]"
-              />
-            </div>
+            <FormField
+              label="Search participants by phone number or JID"
+              visuallyHiddenLabel
+              className="relative flex-1"
+            >
+              {(fieldProps) => (
+                <>
+                  <Search className="w-4 h-4 text-ink-dim absolute left-3 top-2.5" aria-hidden="true" />
+                  <input
+                    {...fieldProps}
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search phone number or JID..."
+                    className="w-full bg-[#0d2530] border border-control-rim rounded-lg pl-9 pr-3 py-1.5 text-xs text-white focus:border-[#f05a28]"
+                  />
+                </>
+              )}
+            </FormField>
 
-            <div className="flex items-center gap-2">
-              <span className="text-xs text-ink-dim font-mono">Role:</span>
+            <FormField
+              label="Role:"
+              className="flex items-center gap-2"
+              labelClassName="text-xs text-ink-dim font-mono font-normal mb-0"
+            >
               <select
                 value={filterRole}
                 onChange={(e) => setFilterRole(e.target.value as any)}
@@ -453,7 +475,7 @@ export function GroupNumbersExtractor({ onImportToAutomation }: GroupNumbersExtr
                 <option value="admin">Admins Only ({adminCount})</option>
                 <option value="member">Members Only ({regularCount})</option>
               </select>
-            </div>
+            </FormField>
           </div>
 
           {/* Table Container */}

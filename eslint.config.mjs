@@ -16,6 +16,40 @@ const eslintConfig = [
       "@typescript-eslint/no-explicit-any": "off",
       "@typescript-eslint/no-unused-vars": "off",
       "react-hooks/exhaustive-deps": "off",
+      "jsx-a11y/label-has-associated-control": [
+        "error",
+        {
+          assert: "either",
+          depth: 3,
+        },
+      ],
+      "jsx-a11y/control-has-associated-label": [
+        "error",
+        {
+          controlComponents: ["IconButton"],
+          ignoreElements: [
+            "audio",
+            "canvas",
+            "embed",
+            "input",
+            "textarea",
+            "tr",
+            "video",
+          ],
+          ignoreRoles: [
+            "grid",
+            "listbox",
+            "menu",
+            "menubar",
+            "radiogroup",
+            "row",
+            "tablist",
+            "toolbar",
+            "tree",
+            "treegrid",
+          ],
+        },
+      ],
     },
   },
 ];

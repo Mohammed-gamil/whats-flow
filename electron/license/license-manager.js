@@ -6,6 +6,7 @@ const https = require('https');
 const os = require('os');
 const { getHardwareId } = require('./hwid');
 const { LICENSE_PUBLIC_KEY_PEM, DEFAULT_LICENSE_SERVER_URL, MASTER_LICENSE_KEY_HASH } = require('./public-key');
+const { assertSafeOutboundUrl, createPinnedLookup } = require('./outbound-url');
 
 const LEASE_MAX_CLOCK_DRIFT_MS = 5 * 60 * 1000; // 5 min tolerance
 const APP_SALT = 'wa-sales-agent-ed25519-vault-v1';
@@ -133,9 +134,13 @@ function verifyLeaseToken(leaseToken, expectedHwid, publicKeyPem = LICENSE_PUBLI
   };
 }
 
-function postJson(targetUrl, bodyObj, timeoutMs = 10000) {
+async function postJson(targetUrl, bodyObj, timeoutMs = 10000) {
+  const safe = await assertSafeOutboundUrl(targetUrl, {
+    allowLoopbackHttp: false,
+    label: 'License Server URL',
+  });
   return new Promise((resolve, reject) => {
-    const parsed = new URL(targetUrl);
+    const parsed = safe.url;
     const lib = parsed.protocol === 'https:' ? https : http;
     const payload = JSON.stringify(bodyObj);
 
@@ -145,6 +150,7 @@ function postJson(targetUrl, bodyObj, timeoutMs = 10000) {
         port: parsed.port || (parsed.protocol === 'https:' ? 443 : 80),
         path: parsed.pathname + parsed.search,
         method: 'POST',
+        lookup: createPinnedLookup(safe.pinnedAddress, safe.pinnedFamily),
         headers: {
           'Content-Type': 'application/json',
           'Content-Length': Buffer.byteLength(payload),
@@ -302,6 +308,21 @@ class LicenseManager {
     const hwid = getHardwareId();
     const cleanKey = String(licenseKey || '').trim().toUpperCase();
     const serverUrl = (serverUrlOverride || DEFAULT_LICENSE_SERVER_URL).trim().replace(/\/+$/, '');
+
+    try {
+      await assertSafeOutboundUrl(serverUrl, {
+        allowLoopbackHttp: false,
+        label: 'License Server URL',
+      });
+    } catch (err) {
+      return {
+        valid: false,
+        code: 'INVALID_SERVER_URL',
+        error: err?.message || 'Invalid license server URL.',
+        hwid,
+        serverUrl: '',
+      };
+    }
 
     if (!cleanKey) {
       return { valid: false, code: 'BAD_REQUEST', error: 'License key is required.', hwid, serverUrl };

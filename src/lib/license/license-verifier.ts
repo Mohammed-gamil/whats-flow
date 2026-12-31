@@ -5,6 +5,19 @@ import os from 'os';
 import axios from 'axios';
 import { getHardwareId } from './hwid';
 import { LICENSE_PUBLIC_KEY_PEM, DEFAULT_LICENSE_SERVER_URL, MASTER_LICENSE_KEY_HASH } from './public-key';
+import { assertSafeOutboundUrl, type ValidatedOutboundUrl } from '@/lib/outbound-url';
+
+async function validateLicenseServerUrl(rawServerUrl?: string): Promise<{
+  serverUrl: string;
+  safe: ValidatedOutboundUrl;
+}> {
+  const candidate = (rawServerUrl || DEFAULT_LICENSE_SERVER_URL).trim().replace(/\/+$/, '');
+  const safe = await assertSafeOutboundUrl(candidate, {
+    allowLoopbackHttp: false,
+    label: 'License Server URL',
+  });
+  return { serverUrl: candidate, safe };
+}
 
 const LEASE_MAX_CLOCK_DRIFT_MS = 5 * 60 * 1000;
 const APP_SALT = 'wa-sales-agent-ed25519-vault-v1';
@@ -417,7 +430,22 @@ export async function activateLicenseOnline(
 ): Promise<LicenseStatus> {
   const hwid = getHardwareId();
   const cleanKey = licenseKey.trim().toUpperCase();
-  const serverUrl = (serverUrlOverride || DEFAULT_LICENSE_SERVER_URL).trim().replace(/\/+$/, '');
+
+  let serverUrl: string;
+  let safe: ValidatedOutboundUrl;
+  try {
+    const validated = await validateLicenseServerUrl(serverUrlOverride);
+    serverUrl = validated.serverUrl;
+    safe = validated.safe;
+  } catch (err: any) {
+    return {
+      valid: false,
+      code: 'INVALID_SERVER_URL',
+      error: err?.message || 'Invalid license server URL.',
+      hwid,
+      serverUrl: '',
+    };
+  }
 
   if (!cleanKey) {
     return { valid: false, code: 'BAD_REQUEST', error: 'License key is required.', hwid, serverUrl };
@@ -445,7 +473,13 @@ export async function activateLicenseOnline(
         appVersion: getAppVersion(),
         termsVersionAccepted: termsVersionAccepted || '',
       },
-      { timeout: 10000, validateStatus: () => true }
+      {
+        timeout: 10000,
+        validateStatus: () => true,
+        maxRedirects: 0,
+        httpAgent: safe.httpAgent,
+        httpsAgent: safe.httpsAgent,
+      }
     );
 
     if (res.status >= 400 || !res.data?.success || !res.data?.leaseToken) {
@@ -495,12 +529,18 @@ export async function refreshLicenseOnline(): Promise<LicenseStatus> {
     return getLocalLicenseStatus();
   }
 
-  const serverUrl = (stored.serverUrl || DEFAULT_LICENSE_SERVER_URL).trim().replace(/\/+$/, '');
   try {
+    const { serverUrl, safe } = await validateLicenseServerUrl(stored.serverUrl);
     const res = await axios.post(
       `${serverUrl}/api/license/verify`,
       { licenseKey: stored.licenseKey, hwid, appVersion: getAppVersion() },
-      { timeout: 10000, validateStatus: () => true }
+      {
+        timeout: 10000,
+        validateStatus: () => true,
+        maxRedirects: 0,
+        httpAgent: safe.httpAgent,
+        httpsAgent: safe.httpsAgent,
+      }
     );
 
     if (res.status === 403 || res.status === 404) {
@@ -595,8 +635,8 @@ export async function syncLicenseOnlineWithUsage(
     };
   }
 
-  const serverUrl = (stored.serverUrl || DEFAULT_LICENSE_SERVER_URL).trim().replace(/\/+$/, '');
   try {
+    const { serverUrl, safe } = await validateLicenseServerUrl(stored.serverUrl);
     let res = await axios.post(
       `${serverUrl}/api/license/sync`,
       {
@@ -606,7 +646,13 @@ export async function syncLicenseOnlineWithUsage(
         batchId: String(batchId || '').trim(),
         appVersion: getAppVersion(),
       },
-      { timeout: 10000, validateStatus: () => true }
+      {
+        timeout: 10000,
+        validateStatus: () => true,
+        maxRedirects: 0,
+        httpAgent: safe.httpAgent,
+        httpsAgent: safe.httpsAgent,
+      }
     );
 
     // Fallback to /api/license/verify if deployed server does not yet expose /api/license/sync
@@ -618,7 +664,13 @@ export async function syncLicenseOnlineWithUsage(
           hwid,
           appVersion: getAppVersion(),
         },
-        { timeout: 10000, validateStatus: () => true }
+        {
+          timeout: 10000,
+          validateStatus: () => true,
+          maxRedirects: 0,
+          httpAgent: safe.httpAgent,
+          httpsAgent: safe.httpsAgent,
+        }
       );
     }
 
@@ -740,7 +792,21 @@ export async function startTrialOnline(
   termsVersionAccepted?: string
 ): Promise<LicenseStatus> {
   const hwid = getHardwareId();
-  const serverUrl = DEFAULT_LICENSE_SERVER_URL.trim().replace(/\/+$/, '');
+  let serverUrl: string;
+  let safe: ValidatedOutboundUrl;
+  try {
+    const validated = await validateLicenseServerUrl(DEFAULT_LICENSE_SERVER_URL);
+    serverUrl = validated.serverUrl;
+    safe = validated.safe;
+  } catch (err: any) {
+    return {
+      valid: false,
+      code: 'INVALID_SERVER_URL',
+      error: err?.message || 'Invalid license server URL.',
+      hwid,
+      serverUrl: '',
+    };
+  }
 
   try {
     const res = await axios.post(
@@ -754,7 +820,13 @@ export async function startTrialOnline(
         customerPhone: details?.customerPhone || '',
         customerEmail: details?.customerEmail || '',
       },
-      { timeout: 10000, validateStatus: () => true }
+      {
+        timeout: 10000,
+        validateStatus: () => true,
+        maxRedirects: 0,
+        httpAgent: safe.httpAgent,
+        httpsAgent: safe.httpsAgent,
+      }
     );
 
     if (res.status >= 400 || !res.data?.success || !res.data?.leaseToken || !res.data?.licenseKey) {
@@ -797,12 +869,18 @@ export async function deactivateLicenseOnline(): Promise<LicenseStatus> {
   const hwid = getHardwareId();
   const stored = readStored();
   if (stored?.licenseKey && !stored.isMaster) {
-    const serverUrl = (stored.serverUrl || DEFAULT_LICENSE_SERVER_URL).trim().replace(/\/+$/, '');
     try {
+      const { serverUrl, safe } = await validateLicenseServerUrl(stored.serverUrl);
       await axios.post(
         `${serverUrl}/api/license/deactivate`,
         { licenseKey: stored.licenseKey, hwid },
-        { timeout: 6000, validateStatus: () => true }
+        {
+          timeout: 6000,
+          validateStatus: () => true,
+          maxRedirects: 0,
+          httpAgent: safe.httpAgent,
+          httpsAgent: safe.httpsAgent,
+        }
       );
     } catch { /* ignore remote network error on deactivate */ }
   }

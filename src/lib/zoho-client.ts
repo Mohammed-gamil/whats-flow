@@ -1,5 +1,38 @@
 import axios from 'axios';
 import { prisma } from '@/lib/prisma';
+import { assertSafeOutboundUrl, OutboundUrlValidationError } from '@/lib/outbound-url';
+
+export const ALLOWED_ZOHO_DOMAINS = new Set([
+  'com',
+  'eu',
+  'in',
+  'com.au',
+  'jp',
+  'ca',
+  'sa',
+] as const);
+
+export const ZOHO_MODULE_REGEX = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
+
+export function validateZohoDomain(rawDomain?: string): string {
+  const domain = (rawDomain || 'com').trim().toLowerCase();
+  if (!ALLOWED_ZOHO_DOMAINS.has(domain as any)) {
+    throw new OutboundUrlValidationError(
+      `Invalid Zoho domain "${domain}". Allowed regions: com, eu, in, com.au, jp, ca, sa.`
+    );
+  }
+  return domain;
+}
+
+export function validateZohoModule(rawModule?: string): string {
+  const moduleName = (rawModule || 'Leads').trim();
+  if (!ZOHO_MODULE_REGEX.test(moduleName)) {
+    throw new OutboundUrlValidationError(
+      'Invalid Zoho module name. Must start with a letter or underscore and contain only letters, numbers, and underscores (max 64 characters).'
+    );
+  }
+  return moduleName;
+}
 
 export interface ZohoConfig {
   zohoEnabled: boolean;
@@ -33,11 +66,15 @@ export interface ZohoLeadPayload {
 }
 
 export async function getZohoAccessToken(config: ZohoConfig): Promise<string> {
-  const domain = config.zohoDomain || 'com';
-
   if (config.zohoWebhookUrl && config.zohoWebhookUrl.trim().length > 5) {
+    await assertSafeOutboundUrl(config.zohoWebhookUrl.trim(), {
+      allowLoopbackHttp: false,
+      label: 'Zoho Webhook URL',
+    });
     return 'WEBHOOK_MODE';
   }
+
+  const domain = validateZohoDomain(config.zohoDomain);
 
   if (config.zohoAccessToken && config.zohoAccessToken.trim().length > 10) {
     return config.zohoAccessToken.trim();
@@ -50,6 +87,10 @@ export async function getZohoAccessToken(config: ZohoConfig): Promise<string> {
   }
 
   const accountsUrl = `https://accounts.zoho.${domain}/oauth/v2/token`;
+  const safeAccounts = await assertSafeOutboundUrl(accountsUrl, {
+    allowLoopbackHttp: false,
+    label: 'Zoho OAuth URL',
+  });
   const params = new URLSearchParams({
     refresh_token: config.zohoRefreshToken.trim(),
     client_id: config.zohoClientId.trim(),
@@ -58,9 +99,12 @@ export async function getZohoAccessToken(config: ZohoConfig): Promise<string> {
   });
 
   try {
-    const res = await axios.post(accountsUrl, params.toString(), {
+    const res = await axios.post(safeAccounts.href, params.toString(), {
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       timeout: 12000,
+      maxRedirects: 0,
+      httpAgent: safeAccounts.httpAgent,
+      httpsAgent: safeAccounts.httpsAgent,
     });
 
     if (res.data && res.data.access_token) {
@@ -111,7 +155,20 @@ export async function sendPayloadToZoho(
 
   if (config.zohoWebhookUrl && config.zohoWebhookUrl.trim().length > 5) {
     try {
-      const res = await axios.post(config.zohoWebhookUrl.trim(), { data: payloads }, { timeout: 15000 });
+      const safeWebhook = await assertSafeOutboundUrl(config.zohoWebhookUrl.trim(), {
+        allowLoopbackHttp: false,
+        label: 'Zoho Webhook URL',
+      });
+      const res = await axios.post(
+        safeWebhook.href,
+        { data: payloads },
+        {
+          timeout: 15000,
+          maxRedirects: 0,
+          httpAgent: safeWebhook.httpAgent,
+          httpsAgent: safeWebhook.httpsAgent,
+        }
+      );
       return {
         success: true,
         syncedIds: payloads.map((_, i) => `WH_${Date.now()}_${i}`),
@@ -126,14 +183,18 @@ export async function sendPayloadToZoho(
     }
   }
 
+  const domain = validateZohoDomain(config.zohoDomain);
+  const moduleName = validateZohoModule(config.zohoModule);
   const token = await getZohoAccessToken(config);
-  const domain = config.zohoDomain || 'com';
-  const moduleName = config.zohoModule || 'Leads';
   const apiUrl = `https://www.zohoapis.${domain}/crm/v3/${moduleName}/upsert`;
+  const safeApi = await assertSafeOutboundUrl(apiUrl, {
+    allowLoopbackHttp: false,
+    label: 'Zoho CRM API URL',
+  });
 
   try {
     const res = await axios.post(
-      apiUrl,
+      safeApi.href,
       {
         data: payloads,
         duplicate_check_fields: ['Email', 'Company'],
@@ -144,6 +205,9 @@ export async function sendPayloadToZoho(
           'Content-Type': 'application/json',
         },
         timeout: 20000,
+        maxRedirects: 0,
+        httpAgent: safeApi.httpAgent,
+        httpsAgent: safeApi.httpsAgent,
       }
     );
 

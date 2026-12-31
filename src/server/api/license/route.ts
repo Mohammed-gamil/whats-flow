@@ -93,6 +93,11 @@ export async function POST(req: NextRequest) {
       }
 
       const [usage, meta] = await Promise.all([getDailyUsageSnapshot(), getSettingMeta()]);
+      const httpStatus = status.valid
+        ? 200
+        : status.code === 'INVALID_SERVER_URL' || status.code === 'BAD_REQUEST'
+        ? 400
+        : 403;
       return NextResponse.json(
         {
           success: status.valid,
@@ -102,7 +107,7 @@ export async function POST(req: NextRequest) {
           requiredTermsVersion: TERMS_VERSION,
           needsTermsAcceptance: Boolean(status.valid && meta.termsAcceptedVersion !== TERMS_VERSION),
         },
-        { status: status.valid ? 200 : 403 }
+        { status: httpStatus }
       );
     }
 

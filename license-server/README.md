@@ -61,4 +61,4 @@ Set `LICENSE_SERVER_URL=https://license.yourdomain.com` before running `npm run 
     }
     ```
     Set `type` to `"order.refunded"` to revoke the linked license.
-  - For **Lemon Squeezy**, configure `WEBHOOK_SECRET` (or `WEBHOOK_SECRET_LEMONSQUEEZY`) and `LS_VARIANT_PLAN_MAP` (JSON `{ "<variant_id>": "<plan-slug>" }`). Events `order_created` and `subscription_payment_success` fulfill orders; `order_refunded` and `subscription_payment_refunded` revoke them.
+  - For **Lemon Squeezy**, configure `WEBHOOK_SECRET` (or `WEBHOOK_SECRET_LEMONSQUEEZY`) and **required** `LS_VARIANT_PLAN_MAP` (JSON `{ "<variant_id>": "<plan-slug>" }`). Unmapped variants, non-`paid` statuses, currency/amount mismatches, and pending-order plan mismatches are rejected with HTTP 400. By default, paid totals are validated against server-side EGP catalog pricing (`priceEgp * 100` in `EGP`); optionally set `LS_VARIANT_PRICE_MAP` (JSON `{ "<variant_id>": { "currency": "USD", "minAmount": 1000 } }`) for non-EGP currencies or discount floors. Events `order_created` and `subscription_payment_success` fulfill orders; `order_refunded` and `subscription_payment_refunded` revoke them.

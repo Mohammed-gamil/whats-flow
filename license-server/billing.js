@@ -1,4 +1,4 @@
-const { PLAN_CATALOG } = require('./crypto');
+const { PLAN_CATALOG, getPlanPricing } = require('./crypto');
 
 /**
  * Normalizes phone numbers into wa.me digits format (handles Egyptian 01xxxxxxxxx numbers).
@@ -134,6 +134,114 @@ function parseVariantPlanMap(env = process.env) {
   }
 }
 
+function parseVariantPriceMap(env = process.env) {
+  const raw = String(env.LS_VARIANT_PRICE_MAP || '').trim();
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function parseMinorAmount(value) {
+  if (value === undefined || value === null || value === '') return undefined;
+  const num = Number(value);
+  return Number.isFinite(num) && num >= 0 ? num : undefined;
+}
+
+/**
+ * Resolves expected server-side currency and minimum minor-unit amount for a Lemon Squeezy variant/plan.
+ * Uses LS_VARIANT_PRICE_MAP[variantId] when configured, otherwise defaults to PLAN_CATALOG EGP price * 100.
+ */
+function resolveExpectedLemonSqueezyPrice(variantId, plan, env = process.env) {
+  const priceMap = parseVariantPriceMap(env);
+  if (variantId && Object.prototype.hasOwnProperty.call(priceMap, variantId)) {
+    const entry = priceMap[variantId];
+    const defaultCurrency = String(env.LS_DEFAULT_CURRENCY || 'EGP').trim().toUpperCase() || 'EGP';
+    if (typeof entry === 'number') {
+      if (Number.isFinite(entry) && entry > 0) {
+        return { currency: defaultCurrency, minAmount: Math.floor(entry) };
+      }
+      return null;
+    }
+    if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
+      const currency = String(entry.currency || defaultCurrency).trim().toUpperCase();
+      const rawAmount = entry.minAmount !== undefined ? entry.minAmount : entry.amount;
+      const minAmount = Number(rawAmount);
+      if (currency && Number.isFinite(minAmount) && minAmount > 0) {
+        return { currency, minAmount: Math.floor(minAmount) };
+      }
+    }
+    return null;
+  }
+
+  const pricing = getPlanPricing(plan, env);
+  if (!pricing || !Number.isFinite(pricing.priceEgp) || pricing.priceEgp <= 0) {
+    return null;
+  }
+  return {
+    currency: 'EGP',
+    minAmount: pricing.priceEgp * 100,
+  };
+}
+
+/**
+ * Validates a normalized Lemon Squeezy paid webhook event against server-side variant mapping,
+ * payment status, currency, and expected minimum amount.
+ */
+function validateLemonSqueezyPaidEvent(evt, env = process.env) {
+  if (!evt || typeof evt !== 'object') {
+    return { ok: false, code: 'INVALID_WEBHOOK', error: 'Invalid Lemon Squeezy webhook payload.' };
+  }
+  if (!evt.plan || !Object.prototype.hasOwnProperty.call(PLAN_CATALOG, evt.plan)) {
+    return {
+      ok: false,
+      code: 'UNMAPPED_VARIANT',
+      error: 'Lemon Squeezy variant is not mapped to a valid plan in LS_VARIANT_PLAN_MAP.',
+    };
+  }
+  if (evt.paymentStatusPresent && evt.paymentStatus !== 'paid') {
+    return {
+      ok: false,
+      code: 'PAYMENT_NOT_PAID',
+      error: `Lemon Squeezy payment status must be "paid" (received "${evt.paymentStatus || ''}").`,
+    };
+  }
+
+  const expected = resolveExpectedLemonSqueezyPrice(evt.variantId, evt.plan, env);
+  if (!expected) {
+    return {
+      ok: false,
+      code: 'INVALID_PLAN_PRICING',
+      error: 'Server-side pricing configuration for Lemon Squeezy variant is invalid.',
+    };
+  }
+
+  if (!evt.paymentCurrency || evt.paymentCurrency !== expected.currency) {
+    return {
+      ok: false,
+      code: 'PAYMENT_CURRENCY_MISMATCH',
+      error: `Payment currency "${evt.paymentCurrency || ''}" does not match expected currency "${expected.currency}".`,
+    };
+  }
+
+  if (!Number.isFinite(evt.paymentAmountMinor) || evt.paymentAmountMinor < expected.minAmount) {
+    return {
+      ok: false,
+      code: 'UNDERPAID_ORDER',
+      error: `Paid amount (${evt.paymentAmountMinor ?? 'missing'}) is below expected minimum (${expected.minAmount} ${expected.currency} minor units).`,
+    };
+  }
+
+  return {
+    ok: true,
+    expectedCurrency: expected.currency,
+    expectedAmountMinor: expected.minAmount,
+  };
+}
+
 /**
  * Normalizes incoming verified payment webhook payloads into a provider-agnostic structure.
  *
@@ -201,24 +309,42 @@ function normalizeWebhookPayload(provider, body, env = process.env) {
       ? dataId
       : String(attrs.order_id || dataId || '').trim();
 
-    const variantId = String(
-      (attrs.first_order_item && attrs.first_order_item.variant_id) ||
-        attrs.variant_id ||
-        ''
-    ).trim();
+    const rawVariantId =
+      attrs.first_order_item &&
+      attrs.first_order_item.variant_id !== undefined &&
+      attrs.first_order_item.variant_id !== null
+        ? attrs.first_order_item.variant_id
+        : attrs.variant_id;
+    const variantId = rawVariantId !== undefined && rawVariantId !== null ? String(rawVariantId).trim() : '';
     const variantMap = parseVariantPlanMap(env);
-    let plan = variantId && variantMap[variantId] ? String(variantMap[variantId]).trim() : '';
-    if (!plan && custom.plan && PLAN_CATALOG[String(custom.plan).trim()]) {
-      plan = String(custom.plan).trim();
-    }
+    const mappedPlan =
+      variantId && Object.prototype.hasOwnProperty.call(variantMap, variantId)
+        ? String(variantMap[variantId] || '').trim()
+        : '';
+    const plan = mappedPlan && Object.prototype.hasOwnProperty.call(PLAN_CATALOG, mappedPlan) ? mappedPlan : '';
+
+    const paymentStatusPresent = attrs.status !== undefined && attrs.status !== null;
+    const paymentStatus = paymentStatusPresent ? String(attrs.status).trim().toLowerCase() : '';
+    const paymentCurrency = String(attrs.currency || '').trim().toUpperCase();
+    const hasTotal = attrs.total !== undefined && attrs.total !== null && attrs.total !== '';
+    const paymentAmountMinor = hasTotal ? parseMinorAmount(attrs.total) : parseMinorAmount(attrs.subtotal);
+    const amountEgp =
+      paymentCurrency === 'EGP' && Number.isFinite(paymentAmountMinor)
+        ? Math.floor(paymentAmountMinor / 100)
+        : undefined;
 
     return {
       type,
       eventId: eventId.slice(0, 160),
       providerOrderRef: providerOrderRef.slice(0, 160),
       orderId: String(custom.orderId || custom.order_id || '').trim().toUpperCase().slice(0, 64),
+      variantId,
       plan,
-      amountEgp: undefined,
+      amountEgp,
+      paymentStatus,
+      paymentStatusPresent,
+      paymentCurrency,
+      paymentAmountMinor,
       customerName: String(attrs.user_name || custom.customerName || 'Customer').trim().slice(0, 120),
       customerPhone: String(custom.customerPhone || custom.phone || '').trim().slice(0, 32),
       customerEmail: String(attrs.user_email || custom.customerEmail || '').trim().slice(0, 160),
@@ -239,4 +365,5 @@ module.exports = {
   buildWhatsAppDeliveryUrl,
   sendLicenseEmail,
   normalizeWebhookPayload,
+  validateLemonSqueezyPaidEvent,
 };

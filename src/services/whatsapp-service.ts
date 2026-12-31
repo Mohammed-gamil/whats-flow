@@ -34,7 +34,37 @@ export interface PublicWhatsAppSettings {
 }
 
 export class WhatsAppService {
-  static getOpenWaApiKey(_settingsApiKey?: string): string {
+  static WEBHOOK_VERIFY_TTL_MS = 10 * 60 * 1000;
+  private static readonly QR_FETCH_CONCURRENCY = 5;
+  private static readonly WEBHOOK_CHECK_CONCURRENCY = 5;
+  private static webhookVerifiedAt = new Map<string, number>();
+  private static inFlightGetSessions: Promise<any[]> | null = null;
+
+  static resetSyncStateForTesting(): void {
+    this.webhookVerifiedAt.clear();
+    this.inFlightGetSessions = null;
+  }
+
+  private static async runWithConcurrency<T>(
+    items: T[],
+    limit: number,
+    worker: (item: T) => Promise<void>
+  ): Promise<void> {
+    if (items.length === 0) return;
+    const concurrency = Math.max(1, Math.min(limit, items.length));
+    let nextIndex = 0;
+
+    const workers = Array.from({ length: concurrency }, async () => {
+      while (nextIndex < items.length) {
+        const currentIndex = nextIndex++;
+        await worker(items[currentIndex]);
+      }
+    });
+
+    await Promise.all(workers);
+  }
+
+  static getOpenWaApiKey(settingsApiKey?: string): string {
     const candidatePaths = [
       path.join(process.cwd(), "openwa", "data", ".api-key"),
       path.join(process.cwd(), "data", ".api-key"),
@@ -133,9 +163,16 @@ export class WhatsAppService {
     return sessionId;
   }
 
-  static async ensureWebhook(sessionIdentifier: string, gatewayUrl: string, headers: Record<string, string>) {
+  static async ensureWebhook(
+    sessionIdentifier: string,
+    gatewayUrl: string,
+    headers: Record<string, string>,
+    resolvedSessionUuid?: string
+  ) {
     const base = await assertSafeGatewayUrl(gatewayUrl, { appendApiPath: false });
-    const sessionUuid = await this.resolveSessionUuid(sessionIdentifier, base, headers);
+    const sessionUuid =
+      resolvedSessionUuid ||
+      (await this.resolveSessionUuid(sessionIdentifier, base, headers));
     const webhookUrl =
       process.env.WHATSAPP_WEBHOOK_URL?.trim() ||
       `http://localhost:${process.env.PORT || 3000}/api/whatsapp/webhook`;
@@ -154,11 +191,19 @@ export class WhatsAppService {
       if (Array.isArray(existing.data)) {
         for (const w of existing.data) {
           if (w.url === webhookUrl) {
-            await axios.patch(
-              `${base}/api/sessions/${sessionUuid}/webhooks/${w.id}`,
-              { active: true, events: ["*"], ...secretField },
-              { headers, timeout: 3000, maxRedirects: 0 }
-            ).catch(() => {});
+            const hasWildcard = Array.isArray(w.events) && w.events.includes("*");
+            if (w.active === true && hasWildcard) {
+              this.webhookVerifiedAt.set(sessionUuid, Date.now());
+              return;
+            }
+            try {
+              await axios.patch(
+                `${base}/api/sessions/${sessionUuid}/webhooks/${w.id}`,
+                { active: true, events: ["*"], ...secretField },
+                { headers, timeout: 3000, maxRedirects: 0 }
+              );
+              this.webhookVerifiedAt.set(sessionUuid, Date.now());
+            } catch (e) {}
             return;
           }
         }
@@ -171,6 +216,7 @@ export class WhatsAppService {
         { url: webhookUrl, events: ["*"], ...secretField },
         { headers, timeout: 5000, maxRedirects: 0 }
       );
+      this.webhookVerifiedAt.set(sessionUuid, Date.now());
       console.log(`[WhatsAppService] ✅ Webhook registered for session ${sessionUuid} → ${webhookUrl}`);
     } catch (e: any) {
       console.warn(`[WhatsAppService] ⚠️ Could not register webhook: ${e.message}`);
@@ -405,67 +451,153 @@ CRITICAL LANGUAGE & EGYPTIAN/ARABIC RULE:
   }
 
   static async getSessions() {
+    if (this.inFlightGetSessions) {
+      return this.inFlightGetSessions;
+    }
+
+    const syncPromise = this.syncSessionsOnce().finally(() => {
+      if (this.inFlightGetSessions === syncPromise) {
+        this.inFlightGetSessions = null;
+      }
+    });
+
+    this.inFlightGetSessions = syncPromise;
+    return syncPromise;
+  }
+
+  private static async syncSessionsOnce() {
     const sessions = await prisma.whatsAppSession.findMany({
       orderBy: { createdAt: "desc" },
     });
+
+    if (sessions.length === 0) {
+      return sessions;
+    }
 
     const settings = await this.getSettings();
     const base = await assertSafeGatewayUrl(settings.gatewayUrl, { appendApiPath: false });
     const apiKey = this.getOpenWaApiKey();
     const headers = this.getHeaders(apiKey);
+    const base = this.normalizeGatewayUrl(settings.gatewayUrl);
+
+    let gatewaySessions: any[];
+    try {
+      const response = await axios.get(`${base}/api/sessions`, {
+        headers,
+        timeout: 3000,
+      });
+      if (!Array.isArray(response.data)) {
+        return sessions;
+      }
+      gatewaySessions = response.data;
+    } catch (err) {
+      return sessions;
+    }
+
+    const gatewayByKey = new Map<string, any>();
+    for (const gwSession of gatewaySessions) {
+      if (gwSession?.id && !gatewayByKey.has(gwSession.id)) {
+        gatewayByKey.set(gwSession.id, gwSession);
+      }
+      if (gwSession?.name && !gatewayByKey.has(gwSession.name)) {
+        gatewayByKey.set(gwSession.name, gwSession);
+      }
+    }
+
+    const matchedEntries: Array<{ session: (typeof sessions)[number]; matched: any }> = [];
+    const qrTargets: Array<{ sessionId: string; gatewayId: string }> = [];
 
     for (const session of sessions) {
-      try {
-        const response = await axios.get(`${base}/api/sessions`, {
-          headers,
-          timeout: 3000,
-          maxRedirects: 0,
-        });
+      const matched = gatewayByKey.get(session.sessionId);
+      if (!matched) continue;
 
-        if (Array.isArray(response.data)) {
-          const matched = response.data.find(
-            (s: any) => s.id === session.sessionId || s.name === session.sessionId
-          );
+      matchedEntries.push({ session, matched });
+      const upperStatus = matched.status?.toUpperCase() || session.status;
+      if (matched.status === "qr_ready" || upperStatus === "SCAN_QR_CODE") {
+        qrTargets.push({ sessionId: session.id, gatewayId: matched.id });
+      }
+    }
 
-          if (matched) {
-            let qrCodeUrl = session.qrCodeUrl;
-            let status = matched.status?.toUpperCase() || session.status;
-
-            if (matched.status === "qr_ready" || status === "SCAN_QR_CODE") {
-              status = "SCAN_QR_CODE";
-              try {
-                const qrRes = await axios.get(
-                  `${base}/api/sessions/${matched.id}/qr`,
-                  { headers, timeout: 3000, maxRedirects: 0 }
-                );
-                if (qrRes.data && (qrRes.data.qrCode || qrRes.data.qr)) {
-                  qrCodeUrl = qrRes.data.qrCode || qrRes.data.qr;
-                }
-              } catch (e) {}
-            } else if (
-              matched.status === "ready" ||
-              matched.status === "working" ||
-              matched.status === "connected"
-            ) {
-              status = "WORKING";
-              qrCodeUrl = null;
-              this.ensureWebhook(matched.id, base, headers).catch(() => {});
-            }
-
-            await prisma.whatsAppSession.update({
-              where: { id: session.id },
-              data: {
-                status,
-                qrCodeUrl,
-                phoneNumber: matched.phone || session.phoneNumber,
-              },
-            });
-            session.status = status;
-            session.qrCodeUrl = qrCodeUrl;
-            session.phoneNumber = matched.phone || session.phoneNumber;
+    const qrCodeBySessionId = new Map<string, string>();
+    await this.runWithConcurrency(
+      qrTargets,
+      this.QR_FETCH_CONCURRENCY,
+      async ({ sessionId, gatewayId }) => {
+        try {
+          const qrRes = await axios.get(`${base}/api/sessions/${gatewayId}/qr`, {
+            headers,
+            timeout: 3000,
+            maxRedirects: 0,
+          });
+          if (qrRes.data && (qrRes.data.qrCode || qrRes.data.qr)) {
+            qrCodeBySessionId.set(sessionId, qrRes.data.qrCode || qrRes.data.qr);
           }
+        } catch (e) {}
+      }
+    );
+
+    const webhookUuidsToEnsure: string[] = [];
+    const now = Date.now();
+
+    for (const { session, matched } of matchedEntries) {
+      const previousStatus = session.status;
+      let nextQrCodeUrl = session.qrCodeUrl;
+      let nextStatus = matched.status?.toUpperCase() || session.status;
+      const normalizedMatchedStatus = (matched.status || "").toLowerCase();
+
+      if (matched.status === "qr_ready" || nextStatus === "SCAN_QR_CODE") {
+        nextStatus = "SCAN_QR_CODE";
+        const fetchedQr = qrCodeBySessionId.get(session.id);
+        if (fetchedQr) {
+          nextQrCodeUrl = fetchedQr;
         }
-      } catch (err) {}
+      } else if (
+        normalizedMatchedStatus === "ready" ||
+        normalizedMatchedStatus === "working" ||
+        normalizedMatchedStatus === "connected"
+      ) {
+        nextStatus = "WORKING";
+        nextQrCodeUrl = null;
+        const transitionedToWorking = previousStatus !== "WORKING";
+        const lastVerified = this.webhookVerifiedAt.get(matched.id);
+        const ttlExpired =
+          lastVerified === undefined || now - lastVerified >= this.WEBHOOK_VERIFY_TTL_MS;
+
+        if (transitionedToWorking || ttlExpired) {
+          webhookUuidsToEnsure.push(matched.id);
+        }
+      }
+
+      const nextPhoneNumber = matched.phone || session.phoneNumber;
+      const hasChanged =
+        nextStatus !== session.status ||
+        nextQrCodeUrl !== session.qrCodeUrl ||
+        nextPhoneNumber !== session.phoneNumber;
+
+      if (hasChanged) {
+        await prisma.whatsAppSession.update({
+          where: { id: session.id },
+          data: {
+            status: nextStatus,
+            qrCodeUrl: nextQrCodeUrl,
+            phoneNumber: nextPhoneNumber,
+          },
+        });
+        session.status = nextStatus;
+        session.qrCodeUrl = nextQrCodeUrl;
+        session.phoneNumber = nextPhoneNumber;
+      }
+    }
+
+    if (webhookUuidsToEnsure.length > 0) {
+      const uniqueUuids = Array.from(new Set(webhookUuidsToEnsure));
+      await this.runWithConcurrency(
+        uniqueUuids,
+        this.WEBHOOK_CHECK_CONCURRENCY,
+        async (sessionUuid) => {
+          await this.ensureWebhook(sessionUuid, base, headers, sessionUuid).catch(() => {});
+        }
+      );
     }
 
     return sessions;
@@ -509,7 +641,7 @@ CRITICAL LANGUAGE & EGYPTIAN/ARABIC RULE:
       );
       const currentStatus = (statusRes.data?.status || "").toLowerCase();
       if (statusRes.data && (currentStatus === "ready" || currentStatus === "connected" || currentStatus === "working")) {
-        this.ensureWebhook(openwaSessionId, base, headers).catch(() => {});
+        this.ensureWebhook(openwaSessionId, base, headers, openwaSessionId).catch(() => {});
         const updated = await prisma.whatsAppSession.update({
           where: { id: dbSession.id },
           data: {
@@ -543,7 +675,7 @@ CRITICAL LANGUAGE & EGYPTIAN/ARABIC RULE:
     }
 
     if (!qrCodeUrl) {
-      this.ensureWebhook(openwaSessionId, base, headers).catch(() => {});
+      this.ensureWebhook(openwaSessionId, base, headers, openwaSessionId).catch(() => {});
     }
 
     const updated = await prisma.whatsAppSession.update({
@@ -569,6 +701,7 @@ CRITICAL LANGUAGE & EGYPTIAN/ARABIC RULE:
     });
 
     const openwaSessionId = await this.resolveSessionUuid(sessionId, base, headers);
+    this.webhookVerifiedAt.delete(openwaSessionId);
 
     try {
       await axios.post(
@@ -733,7 +866,7 @@ CRITICAL LANGUAGE & EGYPTIAN/ARABIC RULE:
     const apiKey = this.getOpenWaApiKey();
     const headers = this.getHeaders(apiKey);
     this.resolveSessionUuid(session.sessionId, base, headers)
-      .then((uuid) => this.ensureWebhook(uuid, base, headers).catch(() => {}))
+      .then((uuid) => this.ensureWebhook(uuid, base, headers, uuid).catch(() => {}))
       .catch(() => {});
 
     const createdOutreaches = [];

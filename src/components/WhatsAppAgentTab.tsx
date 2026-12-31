@@ -165,7 +165,11 @@ export function WhatsAppAgentTab() {
     autoReply: true,
   });
 
+  const isLoadingRef = useRef(false);
+
   const loadData = async () => {
+    if (isLoadingRef.current) return;
+    isLoadingRef.current = true;
     setLoading(true);
     try {
       const [sessRes, outRes, setRes] = await Promise.all([
@@ -180,6 +184,7 @@ export function WhatsAppAgentTab() {
     } catch (e) {
       console.error(e);
     } finally {
+      isLoadingRef.current = false;
       setLoading(false);
     }
   };

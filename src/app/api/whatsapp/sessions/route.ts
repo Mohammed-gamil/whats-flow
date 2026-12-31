@@ -1,9 +1,20 @@
 import { NextRequest, NextResponse } from "next/server";
 import { WhatsAppService } from "@/services/whatsapp-service";
 
+let inFlightSessionsSync: Promise<Awaited<ReturnType<typeof WhatsAppService.getSessions>>> | null = null;
+
 export async function GET() {
   try {
-    const sessions = await WhatsAppService.getSessions();
+    if (!inFlightSessionsSync) {
+      const pending = WhatsAppService.getSessions().finally(() => {
+        if (inFlightSessionsSync === pending) {
+          inFlightSessionsSync = null;
+        }
+      });
+      inFlightSessionsSync = pending;
+    }
+
+    const sessions = await inFlightSessionsSync;
     return NextResponse.json({ success: true, sessions });
   } catch (error: any) {
     return NextResponse.json(

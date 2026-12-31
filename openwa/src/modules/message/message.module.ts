@@ -9,9 +9,14 @@ import { SessionModule } from '../session/session.module';
 import { TemplateModule } from '../template/template.module';
 import { Message } from './entities/message.entity';
 import { MessageBatch } from './entities/message-batch.entity';
+import { MessageBatchResult } from './entities/message-batch-result.entity';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Message, MessageBatch], 'data'), SessionModule, TemplateModule],
+  imports: [
+    TypeOrmModule.forFeature([Message, MessageBatch, MessageBatchResult], 'data'),
+    SessionModule,
+    TemplateModule,
+  ],
   controllers: [MessageController],
   providers: [MessageService, BulkMessageService, MessageTypeBackfillService, PendingMessageReaperService],
   exports: [MessageService, BulkMessageService],

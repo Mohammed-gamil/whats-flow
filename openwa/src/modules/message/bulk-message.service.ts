@@ -9,6 +9,7 @@ import {
   BatchProgress,
   BatchMessageResult,
 } from './entities/message-batch.entity';
+import { MessageBatchResult } from './entities/message-batch-result.entity';
 import { SendBulkMessageDto } from './dto/bulk-message.dto';
 import { MessageStatus } from './entities/message.entity';
 import { EngineRegistry } from '../../engine/engine-registry.service';
@@ -70,9 +71,15 @@ export function resolveMaxConcurrentBatches(): number {
   return resolveNonNegativeIntEnv(process.env.BULK_MAX_CONCURRENT_BATCHES, DEFAULT_MAX_CONCURRENT_BATCHES); // 0 = unlimited
 }
 
+/** A newly produced batch outcome waiting to be flushed to `message_batch_results`. */
+interface PendingBatchResult {
+  itemIndex: number;
+  result: BatchMessageResult;
+}
+
 /** Per-run state threaded through the executeBatch pipeline stages (was local/closure state). */
 interface BatchExecutionState {
-  results: BatchMessageResult[];
+  pendingResults: PendingBatchResult[];
   stoppedOnError: boolean;
   cancelledByDb: boolean;
 }
@@ -86,6 +93,8 @@ export class BulkMessageService implements OnApplicationBootstrap {
   constructor(
     @InjectRepository(MessageBatch, 'data')
     private readonly batchRepository: Repository<MessageBatch>,
+    @InjectRepository(MessageBatchResult, 'data')
+    private readonly batchResultRepository: Repository<MessageBatchResult>,
     private readonly engines: EngineRegistry,
     private readonly messageService: MessageService,
     private readonly hookManager: HookManager,
@@ -214,6 +223,17 @@ export class BulkMessageService implements OnApplicationBootstrap {
       throw new NotFoundException(`Batch '${batchId}' not found`);
     }
 
+    const childRows = await this.batchResultRepository.find({
+      where: { batchId: batch.id },
+      order: { itemIndex: 'ASC' },
+    });
+
+    if (childRows.length > 0) {
+      batch.results = childRows.map(row => this.mapResultRow(row));
+    } else {
+      batch.results = batch.results ?? [];
+    }
+
     return batch;
   }
 
@@ -298,8 +318,7 @@ export class BulkMessageService implements OnApplicationBootstrap {
       return;
     }
 
-    const results: BatchMessageResult[] = batch.results || [];
-    const state: BatchExecutionState = { results, stoppedOnError: false, cancelledByDb: false };
+    const state: BatchExecutionState = { pendingResults: [], stoppedOnError: false, cancelledByDb: false };
     await this.processBatchMessages(batch, engine, state);
     await this.finalizeBatch(batch, state);
   }
@@ -353,7 +372,6 @@ export class BulkMessageService implements OnApplicationBootstrap {
     i: number,
     state: BatchExecutionState,
   ): Promise<boolean> {
-    const { results } = state;
     // Check for cancellation
     if (!this.processingBatches.get(batch.id)) {
       this.logger.log(`Batch ${batch.batchId} cancelled at index ${i}`);
@@ -435,24 +453,26 @@ export class BulkMessageService implements OnApplicationBootstrap {
       if (batch.options.stopOnError) {
         batch.status = BatchStatus.FAILED;
         state.stoppedOnError = true;
-        results.push(result);
+        state.pendingResults.push({ itemIndex: i, result });
+        batch.currentIndex = i + 1;
         return false;
       }
     }
 
-    results.push(result);
+    state.pendingResults.push({ itemIndex: i, result });
     batch.currentIndex = i + 1;
-    batch.results = results;
 
     // Save progress periodically (every 10 messages or last message)
     if (i % 10 === 0 || i === batch.messages.length - 1) {
+      await this.flushPendingResults(batch, state);
+
       // Honor a cancellation issued by ANY process — the in-memory Map only sees same-process
       // cancels. The guard lives IN the UPDATE (not a read-then-write), so a CANCELLED that
       // committed first can never be clobbered back to PROCESSING: zero affected rows means the
       // cancel won and the loop stops.
       const progressSaved = await this.batchRepository.update(
         { id: batch.id, status: Not(BatchStatus.CANCELLED) },
-        { progress: batch.progress, results, currentIndex: batch.currentIndex },
+        { progress: batch.progress, currentIndex: batch.currentIndex },
       );
       if (!progressSaved.affected) {
         state.cancelledByDb = true;
@@ -470,7 +490,9 @@ export class BulkMessageService implements OnApplicationBootstrap {
   }
 
   private async finalizeBatch(batch: MessageBatch, state: BatchExecutionState): Promise<void> {
-    const { results } = state;
+    // Flush any remaining buffered outcomes once (e.g. stopOnError or mid-batch cancellation).
+    await this.flushPendingResults(batch, state);
+
     // Final update. `batch` still holds the in-memory PROCESSING status from the start, so the
     // terminal status is re-derived from the cancellation signals (DB + in-memory flag) rather than
     // saved blindly. The re-read below narrows the race window so the reconciled counters stay
@@ -489,7 +511,6 @@ export class BulkMessageService implements OnApplicationBootstrap {
       batch.progress.pending = 0;
     }
     batch.completedAt = new Date();
-    batch.results = results;
     // The batch is terminal now (never resumed), so drop the base64 media payloads before persisting —
     // otherwise the message_batches row retains multi-MB media forever. Intermediate (cadence) saves
     // above keep the payload so a batch interrupted mid-run can still resume from currentIndex.
@@ -505,7 +526,6 @@ export class BulkMessageService implements OnApplicationBootstrap {
       const finalized = await this.batchRepository.update({ id: batch.id, status: Not(BatchStatus.CANCELLED) }, {
         status: batch.status,
         progress: batch.progress,
-        results,
         currentIndex: batch.currentIndex,
         completedAt: batch.completedAt,
         messages: batch.messages,
@@ -517,6 +537,49 @@ export class BulkMessageService implements OnApplicationBootstrap {
     }
 
     this.logger.log(`Batch ${batch.batchId} completed: ${batch.progress.sent} sent, ${batch.progress.failed} failed`);
+  }
+
+  /**
+   * Append all buffered per-message outcomes to `message_batch_results` in a single bulk insert
+   * and clear the buffer so each outcome is persisted exactly once.
+   */
+  private async flushPendingResults(batch: MessageBatch, state: BatchExecutionState): Promise<void> {
+    if (state.pendingResults.length === 0) return;
+
+    const rows: QueryDeepPartialEntity<MessageBatchResult>[] = state.pendingResults.map(({ itemIndex, result }) => ({
+      batchId: batch.id,
+      sessionId: batch.sessionId,
+      itemIndex,
+      chatId: result.chatId,
+      status: result.status,
+      messageId: result.messageId ?? null,
+      errorCode: result.error?.code ?? null,
+      errorMessage: result.error?.message ?? null,
+      sentAt: result.sentAt ?? null,
+    }));
+
+    await this.batchResultRepository.insert(rows);
+    state.pendingResults.length = 0;
+  }
+
+  private mapResultRow(row: MessageBatchResult): BatchMessageResult {
+    const result: BatchMessageResult = {
+      chatId: row.chatId,
+      status: row.status,
+    };
+    if (row.messageId != null) {
+      result.messageId = row.messageId;
+    }
+    if (row.errorCode != null || row.errorMessage != null) {
+      result.error = {
+        code: row.errorCode ?? 'SEND_FAILED',
+        message: row.errorMessage ?? '',
+      };
+    }
+    if (row.sentAt != null) {
+      result.sentAt = row.sentAt;
+    }
+    return result;
   }
 
   /**

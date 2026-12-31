@@ -9,6 +9,7 @@ import {
   resolveMaxConcurrentBatches,
 } from './bulk-message.service';
 import { MessageBatch, BatchStatus, BatchMessageStatus, BatchMessageResult } from './entities/message-batch.entity';
+import { MessageBatchResult } from './entities/message-batch-result.entity';
 import { MessageStatus } from './entities/message.entity';
 import { SendBulkMessageDto } from './dto/bulk-message.dto';
 import { EngineRegistry } from '../../engine/engine-registry.service';
@@ -68,6 +69,7 @@ describe('BulkMessageService.onApplicationBootstrap', () => {
       providers: [
         BulkMessageService,
         { provide: getRepositoryToken(MessageBatch, 'data'), useValue: repo },
+        { provide: getRepositoryToken(MessageBatchResult, 'data'), useValue: { insert: jest.fn(), find: jest.fn() } },
         EngineRegistry,
         { provide: MessageService, useValue: { saveOutgoingMessage: jest.fn() } },
         {
@@ -120,6 +122,7 @@ describe('sanitizeBatchError', () => {
 describe('BulkMessageService.processBatch', () => {
   let service: BulkMessageService;
   let repo: { findOne: jest.Mock; save: jest.Mock; update: jest.Mock };
+  let resultRepo: { insert: jest.Mock; find: jest.Mock };
   let messageService: { saveOutgoingMessage: jest.Mock };
   let engine: {
     sendTextMessage: jest.Mock;
@@ -161,10 +164,15 @@ describe('BulkMessageService.processBatch', () => {
       // Guarded status writes: default to "the row matched" (1 affected), as when no cancel committed.
       update: jest.fn().mockResolvedValue({ affected: 1 }),
     };
+    resultRepo = {
+      insert: jest.fn().mockResolvedValue({ identifiers: [] }),
+      find: jest.fn().mockResolvedValue([]),
+    };
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         BulkMessageService,
         { provide: getRepositoryToken(MessageBatch, 'data'), useValue: repo },
+        { provide: getRepositoryToken(MessageBatchResult, 'data'), useValue: resultRepo },
         { provide: EngineRegistry, useValue: engines },
         { provide: MessageService, useValue: messageService },
         { provide: HookManager, useValue: hookManager },
@@ -506,11 +514,16 @@ describe('BulkMessageService.processBatch', () => {
       expect(failedCall?.[1].type).toBe('image');
       expect(failedCall?.[1].error).toContain('exceeds the maximum allowed size');
       const finalPartial = (
-        repo.update.mock.calls as Array<[unknown, { status: BatchStatus; results: BatchMessageResult[] }]>
+        repo.update.mock.calls as Array<[unknown, { status: BatchStatus; results?: BatchMessageResult[] }]>
       ).at(-1)![1];
       expect(finalPartial.status).toBe(BatchStatus.FAILED); // the only item failed → batch FAILED
-      expect(finalPartial.results[0].status).toBe(BatchMessageStatus.FAILED);
-      expect(finalPartial.results[0].error?.message).toContain('exceeds the maximum allowed size');
+      expect(finalPartial.results).toBeUndefined();
+      const insertedRows = (resultRepo.insert.mock.calls as Array<[Array<Partial<MessageBatchResult>>]>).flatMap(
+        ([rows]) => rows,
+      );
+      expect(insertedRows).toHaveLength(1);
+      expect(insertedRows[0].status).toBe(BatchMessageStatus.FAILED);
+      expect(insertedRows[0].errorMessage).toContain('exceeds the maximum allowed size');
     } finally {
       delete process.env.MEDIA_DOWNLOAD_MAX_BYTES;
     }
@@ -541,13 +554,159 @@ describe('BulkMessageService.processBatch', () => {
 
       expect(engine.sendImageMessage).not.toHaveBeenCalled();
       const finalPartial = (
-        repo.update.mock.calls as Array<[unknown, { status: BatchStatus; results: BatchMessageResult[] }]>
+        repo.update.mock.calls as Array<[unknown, { status: BatchStatus; results?: BatchMessageResult[] }]>
       ).at(-1)![1];
-      expect(finalPartial.results[0].status).toBe(BatchMessageStatus.FAILED);
-      expect(finalPartial.results[0].error?.message).toContain('exceeds the maximum allowed size');
+      expect(finalPartial.results).toBeUndefined();
+      const insertedRows = (resultRepo.insert.mock.calls as Array<[Array<Partial<MessageBatchResult>>]>).flatMap(
+        ([rows]) => rows,
+      );
+      expect(insertedRows).toHaveLength(1);
+      expect(insertedRows[0].status).toBe(BatchMessageStatus.FAILED);
+      expect(insertedRows[0].errorMessage).toContain('exceeds the maximum allowed size');
     } finally {
       delete process.env.MEDIA_DOWNLOAD_MAX_BYTES;
     }
+  });
+
+  it('inserts exactly 100 delta rows for a 100-message batch and never writes results to message_batches', async () => {
+    repo.findOne.mockResolvedValueOnce(makeBatch(100)).mockResolvedValueOnce({ status: BatchStatus.PROCESSING });
+
+    await runProcessBatch();
+
+    // Every batchRepository.update call (start, checkpoints, finalization) must omit `results`.
+    for (const [, partial] of repo.update.mock.calls as Array<[unknown, Record<string, unknown>]>) {
+      expect(partial).not.toHaveProperty('results');
+    }
+
+    // Checkpoints occur at i = 0, 10, 20, ..., 90, 99 → 11 bulk inserts totaling 100 rows once.
+    const insertChunks = (resultRepo.insert.mock.calls as Array<[Array<Partial<MessageBatchResult>>]>).map(
+      ([rows]) => rows,
+    );
+    expect(insertChunks.map(c => c.length)).toEqual([1, 10, 10, 10, 10, 10, 10, 10, 10, 10, 9]);
+
+    const allInserted = insertChunks.flat();
+    expect(allInserted).toHaveLength(100);
+    expect(allInserted.map(r => r.itemIndex)).toEqual(Array.from({ length: 100 }, (_, i) => i));
+    expect(allInserted[0]).toMatchObject({
+      batchId: 'b1',
+      sessionId: 's1',
+      itemIndex: 0,
+      chatId: 'c0@c.us',
+      status: BatchMessageStatus.SENT,
+      messageId: 'wa1',
+    });
+  });
+
+  it('flushes pending delta results once on stopOnError and preserves FAILED status exclusivity', async () => {
+    const batch = makeBatch(5);
+    batch.options.stopOnError = true;
+    repo.findOne.mockResolvedValueOnce(batch).mockResolvedValueOnce({ status: BatchStatus.PROCESSING });
+    engine.sendTextMessage
+      .mockResolvedValueOnce({ id: 'wa0', timestamp: 1 })
+      .mockResolvedValueOnce({ id: 'wa1', timestamp: 2 })
+      .mockRejectedValueOnce(new Error('network timeout'));
+
+    await runProcessBatch();
+
+    const insertChunks = (resultRepo.insert.mock.calls as Array<[Array<Partial<MessageBatchResult>>]>).map(
+      ([rows]) => rows,
+    );
+    // Checkpoint at i=0 flushed [0]; stopOnError at i=2 flushed [1, 2] once in finalizeBatch.
+    expect(insertChunks.map(c => c.length)).toEqual([1, 2]);
+    const allInserted = insertChunks.flat();
+    expect(allInserted.map(r => r.itemIndex)).toEqual([0, 1, 2]);
+    expect(allInserted[2]).toMatchObject({
+      status: BatchMessageStatus.FAILED,
+      errorCode: 'SEND_FAILED',
+      errorMessage: 'network timeout',
+    });
+
+    const finalPartial = (repo.update.mock.calls as Array<[unknown, Record<string, unknown>]>).at(-1)![1];
+    expect(finalPartial.status).toBe(BatchStatus.FAILED);
+    expect(finalPartial).not.toHaveProperty('results');
+  });
+
+  it('flushes pending delta results once on mid-batch cancellation and preserves CANCELLED status', async () => {
+    const batch = makeBatch(5);
+    repo.findOne.mockResolvedValueOnce(batch).mockResolvedValueOnce({ status: BatchStatus.PROCESSING });
+    engine.sendTextMessage
+      .mockResolvedValueOnce({ id: 'wa0', timestamp: 1 })
+      .mockResolvedValueOnce({ id: 'wa1', timestamp: 2 })
+      .mockImplementationOnce(() => {
+        inFlightMarkers().set('b1', false); // cancel lands during item 2
+        return Promise.resolve({ id: 'wa2', timestamp: 3 });
+      });
+
+    await runProcessBatch();
+
+    const insertChunks = (resultRepo.insert.mock.calls as Array<[Array<Partial<MessageBatchResult>>]>).map(
+      ([rows]) => rows,
+    );
+    // Checkpoint at i=0 flushed [0]; cancel at i=3 flushed [1, 2] once in finalizeBatch.
+    expect(insertChunks.map(c => c.length)).toEqual([1, 2]);
+    expect(insertChunks.flat().map(r => r.itemIndex)).toEqual([0, 1, 2]);
+
+    const savedBatch = (repo.save.mock.calls as [MessageBatch][]).at(-1)![0];
+    expect(savedBatch.status).toBe(BatchStatus.CANCELLED);
+    expect(savedBatch.results).toEqual([]);
+  });
+
+  it('getBatchStatus returns ordered BatchMessageResult[] from message_batch_results and falls back to legacy results', async () => {
+    const sentAt = new Date('2026-03-01T10:00:00.000Z');
+    const newBatch = makeBatch(2);
+    newBatch.results = [];
+    repo.findOne.mockResolvedValueOnce(newBatch);
+    resultRepo.find.mockResolvedValueOnce([
+      {
+        id: 'r0',
+        batchId: 'b1',
+        sessionId: 's1',
+        itemIndex: 0,
+        chatId: 'c0@c.us',
+        status: BatchMessageStatus.SENT,
+        messageId: 'wa0',
+        errorCode: null,
+        errorMessage: null,
+        sentAt,
+      },
+      {
+        id: 'r1',
+        batchId: 'b1',
+        sessionId: 's1',
+        itemIndex: 1,
+        chatId: 'c1@c.us',
+        status: BatchMessageStatus.FAILED,
+        messageId: null,
+        errorCode: 'SEND_FAILED',
+        errorMessage: 'boom',
+        sentAt: null,
+      },
+    ]);
+
+    const status = await service.getBatchStatus('s1', 'bx');
+    expect(resultRepo.find).toHaveBeenCalledWith({
+      where: { batchId: 'b1' },
+      order: { itemIndex: 'ASC' },
+    });
+    expect(status.results).toEqual([
+      { chatId: 'c0@c.us', status: BatchMessageStatus.SENT, messageId: 'wa0', sentAt },
+      {
+        chatId: 'c1@c.us',
+        status: BatchMessageStatus.FAILED,
+        error: { code: 'SEND_FAILED', message: 'boom' },
+      },
+    ]);
+
+    // Legacy batch with no child rows falls back to message_batches.results.
+    const legacyBatch = makeBatch(1);
+    legacyBatch.results = [{ chatId: 'legacy@c.us', status: BatchMessageStatus.SENT, messageId: 'wa-old' }];
+    repo.findOne.mockResolvedValueOnce(legacyBatch);
+    resultRepo.find.mockResolvedValueOnce([]);
+
+    const legacyStatus = await service.getBatchStatus('s1', 'bx');
+    expect(legacyStatus.results).toEqual([
+      { chatId: 'legacy@c.us', status: BatchMessageStatus.SENT, messageId: 'wa-old' },
+    ]);
   });
 });
 
@@ -577,6 +736,7 @@ describe('BulkMessageService.cancelBatch', () => {
       providers: [
         BulkMessageService,
         { provide: getRepositoryToken(MessageBatch, 'data'), useValue: repo },
+        { provide: getRepositoryToken(MessageBatchResult, 'data'), useValue: { insert: jest.fn(), find: jest.fn() } },
         EngineRegistry,
         { provide: MessageService, useValue: {} },
         { provide: HookManager, useValue: { execute: jest.fn() } },
@@ -633,6 +793,7 @@ describe('BulkMessageService.cancelBatch', () => {
 describe('BulkMessageService.createBatch base64 media cap', () => {
   let service: BulkMessageService;
   let repo: { findOne: jest.Mock; save: jest.Mock; create: jest.Mock; update: jest.Mock };
+  let resultRepo: { insert: jest.Mock; find: jest.Mock };
   let engines: EngineRegistry;
   let messageService: { saveOutgoingMessage: jest.Mock };
 
@@ -643,6 +804,10 @@ describe('BulkMessageService.createBatch base64 media cap', () => {
       create: jest.fn().mockImplementation((b: MessageBatch) => Object.assign({ id: 'b1' }, b)),
       update: jest.fn().mockResolvedValue({ affected: 1 }),
     };
+    resultRepo = {
+      insert: jest.fn().mockResolvedValue({ identifiers: [] }),
+      find: jest.fn().mockResolvedValue([]),
+    };
     engines = new EngineRegistry();
     // These suites exercise batch bookkeeping across several session ids, so every session is
     // "started" here; the engine itself is never called.
@@ -652,6 +817,7 @@ describe('BulkMessageService.createBatch base64 media cap', () => {
       providers: [
         BulkMessageService,
         { provide: getRepositoryToken(MessageBatch, 'data'), useValue: repo },
+        { provide: getRepositoryToken(MessageBatchResult, 'data'), useValue: resultRepo },
         { provide: EngineRegistry, useValue: engines },
         { provide: MessageService, useValue: messageService },
         {
@@ -833,6 +999,9 @@ describe('BulkMessageService.createBatch base64 media cap', () => {
     expect(engine.sendTextMessage).toHaveBeenCalledWith('a@c.us', 'part 1');
     expect(engine.sendImageMessage).toHaveBeenCalledTimes(1);
     expect(batch.progress.sent).toBe(2);
-    expect(batch.results).toHaveLength(2);
+    const insertedRows = (resultRepo.insert.mock.calls as Array<[Array<Partial<MessageBatchResult>>]>).flatMap(
+      ([rows]) => rows,
+    );
+    expect(insertedRows).toHaveLength(2);
   });
 });

@@ -4,6 +4,7 @@ import { Repository, DataSource } from 'typeorm';
 import { Session, SessionStatus } from './entities/session.entity';
 import { Message } from '../message/entities/message.entity';
 import { MessageBatch } from '../message/entities/message-batch.entity';
+import { MessageBatchResult } from '../message/entities/message-batch-result.entity';
 import { Webhook } from '../webhook/entities/webhook.entity';
 import { Template } from '../template/entities/template.entity';
 import { BaileysStoredMessage } from '../../engine/adapters/baileys-stored-message.entity';
@@ -476,6 +477,7 @@ export class SessionEngineControls {
       // nothing left) and mirrors the restore path's explicit-clear ordering.
       await this.host.dataSource().transaction(async manager => {
         await manager.delete(Message, { sessionId: id });
+        await manager.delete(MessageBatchResult, { sessionId: id });
         await manager.delete(MessageBatch, { sessionId: id });
         await manager.delete(Webhook, { sessionId: id });
         await manager.delete(Template, { sessionId: id });

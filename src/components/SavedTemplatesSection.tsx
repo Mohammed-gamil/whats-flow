@@ -23,6 +23,7 @@ import {
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { FormField } from '@/components/ui/FormField';
 import { IconButton } from '@/components/ui/IconButton';
+import { ModalDialog } from './ModalDialog';
 
 interface SavedTemplatesSectionProps {
   csvHeaders: string[];
@@ -262,56 +263,64 @@ export function SavedTemplatesSection({
 
       {/* Save Template Modal */}
       {isSaveModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#0d2530] border border-white/10 rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl">
-            <h3 className="text-base font-bold text-white flex items-center gap-2">
-              <Bookmark className="w-5 h-5 text-[#ff8c5a]" />
+        <ModalDialog
+          open={true}
+          onClose={() => setIsSaveModalOpen(false)}
+          title={
+            <span className="flex items-center gap-2">
+              <Bookmark className="w-5 h-5 text-[#ff8c5a]" aria-hidden="true" />
               <span>Save Message Template</span>
-            </h3>
+            </span>
+          }
+          description={`Save your current ${currentVariations.length} message variation(s) for quick reuse on compatible CSV files.`}
+          showCloseButton={false}
+          maxWidthClassName="max-w-md"
+          backdropClassName="backdrop:bg-black/75 backdrop:backdrop-blur-sm"
+          panelClassName="bg-[#0d2530] border border-white/10 rounded-2xl w-full p-6 space-y-4 shadow-2xl"
+          headerClassName="flex items-center justify-between"
+          descriptionClassName="text-xs text-ink-dim"
+        >
+          <div className="space-y-3">
+            <FormField label="Template Name *">
+              <input
+                type="text"
+                value={newTemplateName}
+                onChange={(e) => setNewTemplateName(e.target.value)}
+                placeholder="e.g., Monthly Exam Results Broadcast"
+                className="w-full bg-[#081419] border border-control-rim rounded-xl p-2.5 text-xs text-white placeholder:text-ink-dim focus:border-[#f05a28]"
+              />
+            </FormField>
 
-            <p className="text-xs text-ink-dim">
-              Save your current {currentVariations.length} message variation(s) for quick reuse on compatible CSV files.
-            </p>
-
-            <div className="space-y-3">
-              <FormField label="Template Name *">
-                <input
-                  type="text"
-                  value={newTemplateName}
-                  onChange={(e) => setNewTemplateName(e.target.value)}
-                  placeholder="e.g., Monthly Exam Results Broadcast"
-                  className="w-full bg-[#081419] border border-control-rim rounded-xl p-2.5 text-xs text-white placeholder:text-ink-dim focus:border-[#f05a28]"
-                />
-              </FormField>
-
-              <FormField label="Optional Description">
-                <textarea
-                  value={newTemplateDesc}
-                  onChange={(e) => setNewTemplateDesc(e.target.value)}
-                  placeholder="e.g., Requires name, result, and course columns"
-                  rows={3}
-                  className="w-full bg-[#081419] border border-control-rim rounded-xl p-2.5 text-xs text-white placeholder:text-ink-dim focus:border-[#f05a28]"
-                />
-              </FormField>
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-white/10">
-              <button
-                onClick={() => setIsSaveModalOpen(false)}
-                className="px-4 py-2 text-xs font-medium text-ink-dim hover:text-white"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleSaveCurrentBuilder}
-                disabled={!newTemplateName.trim()}
-                className="px-4 py-2 text-xs font-bold rounded-xl bg-brand-gradient hover:opacity-90 text-ink-on-brand disabled:opacity-50 transition-all shadow-md"
-              >
-                Save Template
-              </button>
+            <FormField label="Optional Description">
+              <textarea
+                value={newTemplateDesc}
+                onChange={(e) => setNewTemplateDesc(e.target.value)}
+                placeholder="e.g., Requires name, result, and course columns"
+                rows={3}
+                className="w-full bg-[#081419] border border-control-rim rounded-xl p-2.5 text-xs text-white placeholder:text-ink-dim focus:border-[#f05a28]"
+              />
+            </FormField>
             </div>
           </div>
-        </div>
+
+          <div className="flex items-center justify-end gap-2 pt-2 border-t border-white/10">
+            <button
+              type="button"
+              onClick={() => setIsSaveModalOpen(false)}
+              className="px-4 py-2 text-xs font-medium text-white/50 hover:text-white"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={handleSaveCurrentBuilder}
+              disabled={!newTemplateName.trim()}
+              className="px-4 py-2 text-xs font-semibold rounded-xl bg-brand-gradient hover:opacity-90 text-white font-bold disabled:opacity-50 transition-all shadow-md"
+            >
+              Save Template
+            </button>
+          </div>
+        </ModalDialog>
       )}
 
       <ConfirmDialog

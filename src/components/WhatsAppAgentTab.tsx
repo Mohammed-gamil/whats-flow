@@ -36,6 +36,7 @@ import { AlertBanner } from '@/components/ui/AlertBanner';
 import { useToast } from '@/components/ui/ToastProvider';
 import { FormField } from '@/components/ui/FormField';
 import { IconButton } from '@/components/ui/IconButton';
+import { ModalDialog } from './ModalDialog';
 
 interface WhatsAppSession {
   id: string;
@@ -1355,21 +1356,24 @@ export function WhatsAppAgentTab() {
       </TabPanel>
 
       {showCustomModal && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="bg-[#11131c] border border-zinc-800/80 rounded-2xl p-5 w-full max-w-lg space-y-4 shadow-2xl animate-in fade-in max-h-[90vh] flex flex-col">
-            <div className="flex items-center justify-between border-b border-zinc-800/40 pb-3 shrink-0">
-              <h3 className="text-sm font-semibold text-white flex items-center gap-2">
-                <Phone className="w-4 h-4 text-emerald-400" />
-                Start New Direct WhatsApp Outreach
-              </h3>
-              <IconButton
-                onClick={() => setShowCustomModal(false)}
-                aria-label="Close new outreach modal"
-                className="text-zinc-400 hover:text-white text-xs p-1 rounded-lg border border-control-rim hover:bg-zinc-800"
-              >
-                ✕
-              </IconButton>
-            </div>
+        <ModalDialog
+          open={true}
+          onClose={() => setShowCustomModal(false)}
+          title={
+            <span className="flex items-center gap-2">
+              <Phone className="w-4 h-4 text-emerald-400" aria-hidden="true" />
+              <span>Start New Direct WhatsApp Outreach</span>
+            </span>
+          }
+          showCloseButton={true}
+          closeLabel="Close dialog"
+          maxWidthClassName="max-w-lg"
+          backdropClassName="backdrop:bg-black/75 backdrop:backdrop-blur-md"
+          panelClassName="bg-[#11131c] border border-zinc-800/80 rounded-2xl p-5 w-full space-y-4 shadow-2xl animate-in fade-in max-h-[90vh] flex flex-col"
+          headerClassName="flex items-center justify-between border-b border-zinc-800/40 pb-3 shrink-0"
+          titleClassName="text-sm font-semibold text-white"
+          closeButtonClassName="p-1 rounded-lg text-zinc-400 hover:text-white border border-control-rim hover:bg-zinc-800 transition-colors shrink-0"
+        >
 
             <div className="space-y-3.5 text-xs overflow-y-auto pr-1 flex-1">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1520,31 +1524,26 @@ export function WhatsAppAgentTab() {
                 <span>{autoSend ? 'Send & Start Chat' : 'Save to Queue'}</span>
               </button>
             </div>
-          </div>
-        </div>
+        </ModalDialog>
       )}
 
       {showDossierModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md animate-in fade-in duration-150">
-          <div className="bg-[#11131c] border border-cyan-900/50 rounded-2xl w-full max-w-2xl p-5 space-y-4 shadow-2xl overflow-hidden max-h-[85vh] flex flex-col">
-            <div className="flex items-center justify-between border-b border-zinc-800/40 pb-3 shrink-0">
-              <div className="flex items-center gap-2">
-                <Bot className="w-5 h-5 text-cyan-400" />
-                <div>
-                  <h3 className="text-sm font-semibold text-white">Client Custom System Prompt & Intelligence Dossier</h3>
-                  <p className="text-[11px] text-zinc-400">
-                    Auto-generated AI Sales Representative instructions and knowledge base for this exact client.
-                  </p>
-                </div>
-              </div>
-              <IconButton
-                onClick={() => setShowDossierModal(false)}
-                aria-label="Close dossier modal"
-                className="p-1 rounded-lg text-zinc-400 hover:text-white bg-zinc-900/60 border border-control-rim transition-colors"
-              >
-                <X className="w-4 h-4" />
-              </IconButton>
-            </div>
+        <ModalDialog
+          open={true}
+          onClose={() => setShowDossierModal(false)}
+          title="Client Custom System Prompt & Intelligence Dossier"
+          subtitle="Auto-generated AI Sales Representative instructions and knowledge base for this exact client."
+          icon={<Bot className="w-5 h-5 text-cyan-400 shrink-0" aria-hidden="true" />}
+          showCloseButton={true}
+          closeLabel="Close dialog"
+          maxWidthClassName="max-w-2xl"
+          backdropClassName="backdrop:bg-black/75 backdrop:backdrop-blur-md"
+          panelClassName="bg-[#11131c] border border-cyan-900/50 rounded-2xl w-full p-5 space-y-4 shadow-2xl overflow-hidden max-h-[85vh] flex flex-col"
+          headerClassName="flex items-center justify-between border-b border-zinc-800/40 pb-3 shrink-0"
+          titleClassName="text-sm font-semibold text-white"
+          subtitleClassName="text-[11px] text-zinc-400"
+          closeButtonClassName="p-1 rounded-lg text-zinc-400 hover:text-white bg-zinc-900/60 border border-control-rim transition-colors shrink-0"
+        >
 
             <div className="flex-1 overflow-y-auto space-y-3 font-mono text-xs text-zinc-300 pr-1">
               {dossierLoading ? (
@@ -1602,8 +1601,7 @@ export function WhatsAppAgentTab() {
                 Close
               </button>
             </div>
-          </div>
-        </div>
+        </ModalDialog>
       )}
     </Tabs>
   );

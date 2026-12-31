@@ -89,6 +89,19 @@ interface MessageBatchRow {
   completed_at: string | null;
 }
 
+interface MessageBatchResultRow {
+  id: string;
+  batch_id: string;
+  session_id: string;
+  item_index: number;
+  chat_id: string;
+  status: string;
+  message_id: string | null;
+  error_code: string | null;
+  error_message: string | null;
+  sent_at: string | null;
+}
+
 // templates + baileys_stored_messages both FK sessions ON DELETE CASCADE, so import's
 // `DELETE FROM sessions` wipes them; they must be exported and re-inserted or the documented
 // backup flow loses them permanently.
@@ -220,6 +233,7 @@ interface MigrationTables {
   webhooks: WebhookRow[];
   messages: MessageRow[];
   messageBatches: MessageBatchRow[];
+  messageBatchResults: MessageBatchResultRow[];
   templates: TemplateRow[];
   baileysStoredMessages: BaileysStoredMessageRow[];
   lidMappings: LidMappingRow[];
@@ -371,6 +385,27 @@ const TABLE_IMPORTERS: TableImporter[] = [
       batch.updated_at,
       batch.started_at,
       batch.completed_at,
+    ],
+  }),
+
+  // Import message batch results (optional; child of message_batches restored above)
+  defineTableImporter({
+    key: 'messageBatchResults',
+    label: 'message batch result',
+    sql: `INSERT INTO message_batch_results (id, batch_id, session_id, item_index, chat_id, status, message_id, error_code, error_message, sent_at)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+    id: (row: MessageBatchResultRow) => row.id,
+    map: (row: MessageBatchResultRow) => [
+      row.id,
+      row.batch_id,
+      row.session_id,
+      row.item_index,
+      row.chat_id,
+      row.status,
+      row.message_id ?? null,
+      row.error_code ?? null,
+      row.error_message ?? null,
+      row.sent_at ?? null,
     ],
   }),
 
@@ -603,6 +638,7 @@ export class InfraDataController {
       webhooks: number;
       messages: number;
       messageBatches: number;
+      messageBatchResults: number;
       templates: number;
       baileysStoredMessages: number;
       lidMappings: number;
@@ -647,6 +683,7 @@ export class InfraDataController {
       delete row.body_ts;
     }
     const messageBatches = await queryOptionalTable<MessageBatchRow>('message_batches');
+    const messageBatchResults = await queryOptionalTable<MessageBatchResultRow>('message_batch_results');
     const templates = await queryOptionalTable<TemplateRow>('templates');
     const baileysStoredMessages = await queryOptionalTable<BaileysStoredMessageRow>('baileys_stored_messages');
     const lidMappings = await queryOptionalTable<LidMappingRow>('lid_mappings');
@@ -666,6 +703,7 @@ export class InfraDataController {
       webhooks: webhooks.length,
       messages: messages.length,
       messageBatches: messageBatches.length,
+      messageBatchResults: messageBatchResults.length,
       templates: templates.length,
       baileysStoredMessages: baileysStoredMessages.length,
       lidMappings: lidMappings.length,
@@ -690,6 +728,7 @@ export class InfraDataController {
         webhooks,
         messages,
         messageBatches,
+        messageBatchResults,
         templates,
         baileysStoredMessages,
         lidMappings,
@@ -892,6 +931,7 @@ export class InfraDataController {
         );
       await queryRunner.query('DELETE FROM webhooks');
       await clearTable('messages');
+      await clearTable('message_batch_results');
       await clearTable('message_batches');
       await clearTable('templates');
       await clearTable('baileys_stored_messages');

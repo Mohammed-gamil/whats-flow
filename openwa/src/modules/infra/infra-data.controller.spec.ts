@@ -26,7 +26,8 @@ import { InfraDataController } from './infra-data.controller';
 import { Session, SessionStatus } from '../session/entities/session.entity';
 import { Webhook } from '../webhook/entities/webhook.entity';
 import { Message, MessageDirection, MessageStatus } from '../message/entities/message.entity';
-import { MessageBatch, BatchStatus } from '../message/entities/message-batch.entity';
+import { MessageBatch, BatchStatus, BatchMessageStatus } from '../message/entities/message-batch.entity';
+import { MessageBatchResult } from '../message/entities/message-batch-result.entity';
 import { Template } from '../template/entities/template.entity';
 import { BaileysStoredMessage } from '../../engine/adapters/baileys-stored-message.entity';
 import { LidMapping } from '../../engine/identity/lid-mapping.entity';
@@ -55,6 +56,7 @@ describe('InfraDataController.importData round-trips export-data (no silent mess
         Webhook,
         Message,
         MessageBatch,
+        MessageBatchResult,
         PluginInstance,
         ConversationMapping,
         IngressEvent,
@@ -147,6 +149,108 @@ describe('InfraDataController.importData round-trips export-data (no silent mess
     const b = await ds.getRepository(MessageBatch).findOneByOrFail({ id: 'b1' });
     expect(b.batchId).toBe('BATCH1');
     expect(b.status).toBe(BatchStatus.COMPLETED);
+  });
+
+  it('round-trips message_batch_results alongside legacy message_batches.results without data loss', async () => {
+    await seedSession('s1');
+    const sentAt = new Date('2026-02-03T04:05:06.000Z');
+    await ds.getRepository(MessageBatch).save(
+      ds.getRepository(MessageBatch).create({
+        id: 'b-new',
+        batchId: 'BATCH-NEW',
+        sessionId: 's1',
+        status: BatchStatus.COMPLETED,
+        messages: [{ chatId: 'c1@c.us', type: 'text', content: { text: 'hi' } }],
+        options: { delayBetweenMessages: 0, randomizeDelay: false, stopOnError: false },
+        progress: { total: 2, sent: 1, failed: 1, pending: 0, cancelled: 0 },
+        results: null as never,
+        currentIndex: 2,
+        startedAt: sentAt,
+        completedAt: sentAt,
+      }),
+    );
+    await ds.getRepository(MessageBatch).save(
+      ds.getRepository(MessageBatch).create({
+        id: 'b-legacy',
+        batchId: 'BATCH-LEGACY',
+        sessionId: 's1',
+        status: BatchStatus.COMPLETED,
+        messages: [{ chatId: 'c9@c.us', type: 'text', content: { text: 'old' } }],
+        options: { delayBetweenMessages: 0, randomizeDelay: false, stopOnError: false },
+        progress: { total: 1, sent: 1, failed: 0, pending: 0, cancelled: 0 },
+        results: [{ chatId: 'c9@c.us', status: BatchMessageStatus.SENT, messageId: 'wa-old' }],
+        currentIndex: 1,
+        startedAt: sentAt,
+        completedAt: sentAt,
+      }),
+    );
+    const resultRepo = ds.getRepository(MessageBatchResult);
+    await resultRepo.save([
+      resultRepo.create({
+        id: 'r1',
+        batchId: 'b-new',
+        sessionId: 's1',
+        itemIndex: 0,
+        chatId: 'c1@c.us',
+        status: BatchMessageStatus.SENT,
+        messageId: 'wa-1',
+        errorCode: null,
+        errorMessage: null,
+        sentAt,
+      }),
+      resultRepo.create({
+        id: 'r2',
+        batchId: 'b-new',
+        sessionId: 's1',
+        itemIndex: 1,
+        chatId: 'c2@c.us',
+        status: BatchMessageStatus.FAILED,
+        messageId: null,
+        errorCode: 'SEND_FAILED',
+        errorMessage: 'recipient not registered',
+        sentAt: null,
+      }),
+    ]);
+
+    const dump = await controller.exportData();
+    expect(dump.counts.messageBatches).toBe(2);
+    expect(dump.counts.messageBatchResults).toBe(2);
+
+    const res = await controller.importData({ tables: dump.tables });
+    expect(res.warnings).toEqual([]);
+    expect(res.imported).toBe(true);
+    expect(res.counts.messageBatches).toBe(2);
+    expect(res.counts.messageBatchResults).toBe(2);
+
+    const restoredRows = await resultRepo.find({ where: { batchId: 'b-new' }, order: { itemIndex: 'ASC' } });
+    expect(restoredRows).toHaveLength(2);
+    expect(restoredRows[0]).toMatchObject({
+      id: 'r1',
+      sessionId: 's1',
+      itemIndex: 0,
+      chatId: 'c1@c.us',
+      status: BatchMessageStatus.SENT,
+      messageId: 'wa-1',
+      errorCode: null,
+      errorMessage: null,
+      sentAt,
+    });
+    expect(restoredRows[1]).toMatchObject({
+      id: 'r2',
+      sessionId: 's1',
+      itemIndex: 1,
+      chatId: 'c2@c.us',
+      status: BatchMessageStatus.FAILED,
+      messageId: null,
+      errorCode: 'SEND_FAILED',
+      errorMessage: 'recipient not registered',
+      sentAt: null,
+    });
+
+    const restoredLegacy = await ds.getRepository(MessageBatch).findOneByOrFail({ id: 'b-legacy' });
+    expect(restoredLegacy.results).toEqual([
+      { chatId: 'c9@c.us', status: BatchMessageStatus.SENT, messageId: 'wa-old' },
+    ]);
   });
 
   it('round-trips plugin instances + integration delivery failures (Integration Fabric + DLQ)', async () => {
@@ -707,6 +811,7 @@ describe('InfraDataController.importData status_updates + runtime reconciliation
         Webhook,
         Message,
         MessageBatch,
+        MessageBatchResult,
         Template,
         BaileysStoredMessage,
         LidMapping,

@@ -57,12 +57,22 @@ export interface DelaySettings {
   customSeconds?: number; // Total seconds
 }
 
+export type QueueFilter = 'all' | 'sent' | 'failed' | 'queued';
+
+export type QueueExportMode = 'all' | 'failed';
+
+export interface AutomationPagination {
+  page: number;
+  pageSize: number;
+  totalFiltered: number;
+  totalPages: number;
+}
+
 export interface RecipientQueueItem {
   id: string;
   recipientId: string;
   recipientContact: string; // Phone / Email / Name
-  rowData: CsvRow;
-  assignedVariation: MessageVariation;
+  variationTitle: string;
   resolvedMessage: string;
   imageUrl?: string; // Resolved image URL from the assigned variation
   status: 'queued' | 'sending' | 'sent' | 'failed' | 'skipped';
@@ -82,12 +92,15 @@ export interface ExecutionLog {
 export interface AutomationExecutionState {
   status: 'idle' | 'running' | 'paused' | 'completed' | 'stopped';
   currentIndex: number;
+  currentItemId?: string;
   totalRecipients: number;
   sentCount: number;
   failedCount: number;
+  queuedCount: number;
   remainingSecondsForNext: number;
   queue: RecipientQueueItem[];
   logs: ExecutionLog[];
   startedAt?: string;
   completedAt?: string;
+  pagination?: AutomationPagination;
 }

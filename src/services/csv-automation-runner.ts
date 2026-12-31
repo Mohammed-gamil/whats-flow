@@ -1,15 +1,82 @@
 import axios from 'axios';
 import {
   AutomationExecutionState,
+  AutomationPagination,
   DelaySettings,
   ExecutionLog,
+  QueueExportMode,
+  QueueFilter,
   RecipientQueueItem,
 } from '@/types/automation';
 import { formatWhatsAppPhone } from '@/lib/phone-formatter';
 import { WhatsAppService } from './whatsapp-service';
 import { getKv } from '@/lib/redis';
 
-const KV_STATE_KEY = 'wa:csv_automation:state';
+export const KV_META_KEY = 'wa:csv_automation:meta';
+export const KV_QUEUE_KEY = 'wa:csv_automation:queue';
+export const LEGACY_KV_STATE_KEY = 'wa:csv_automation:state';
+
+const DEFAULT_PAGE_SIZE = 50;
+const MAX_PAGE_SIZE = 200;
+
+export interface GetStateOptions {
+  filter?: QueueFilter | string;
+  page?: number;
+  pageSize?: number;
+  exportMode?: QueueExportMode | string;
+}
+
+function normalizeFilter(filter?: string): QueueFilter {
+  if (filter === 'sent' || filter === 'failed' || filter === 'queued' || filter === 'all') {
+    return filter;
+  }
+  return 'all';
+}
+
+function normalizeExportMode(mode?: string): QueueExportMode | undefined {
+  if (mode === 'all' || mode === 'failed') {
+    return mode;
+  }
+  return undefined;
+}
+
+function normalizePositiveInt(value: number | undefined, fallback: number, max?: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 1) {
+    return fallback;
+  }
+  const floored = Math.floor(value);
+  return max !== undefined ? Math.min(floored, max) : floored;
+}
+
+export function normalizeQueueItem(raw: any): RecipientQueueItem {
+  const variationTitle =
+    typeof raw?.variationTitle === 'string'
+      ? raw.variationTitle
+      : typeof raw?.assignedVariation?.title === 'string'
+      ? raw.assignedVariation.title
+      : '';
+
+  const normalized: RecipientQueueItem = {
+    id: String(raw?.id ?? ''),
+    recipientId: String(raw?.recipientId ?? ''),
+    recipientContact: String(raw?.recipientContact ?? ''),
+    variationTitle,
+    resolvedMessage: String(raw?.resolvedMessage ?? ''),
+    status: raw?.status || 'queued',
+  };
+
+  if (raw?.imageUrl) {
+    normalized.imageUrl = String(raw.imageUrl);
+  }
+  if (raw?.sentAt) {
+    normalized.sentAt = String(raw.sentAt);
+  }
+  if (raw?.error) {
+    normalized.error = String(raw.error);
+  }
+
+  return normalized;
+}
 
 export class CsvAutomationRunner {
   private static instance: CsvAutomationRunner | null = null;
@@ -20,6 +87,7 @@ export class CsvAutomationRunner {
     totalRecipients: 0,
     sentCount: 0,
     failedCount: 0,
+    queuedCount: 0,
     remainingSecondsForNext: 0,
     queue: [],
     logs: [],
@@ -37,7 +105,7 @@ export class CsvAutomationRunner {
   private runId: number = 0;
   private isPaused: boolean = false;
   private isStopped: boolean = false;
-  private initialized: boolean = false;
+  private initPromise: Promise<void> | null = null;
 
   private constructor() {
     this.loadStateFromKv().catch(() => {});
@@ -50,21 +118,121 @@ export class CsvAutomationRunner {
     return CsvAutomationRunner.instance;
   }
 
-  private async loadStateFromKv(): Promise<void> {
-    if (this.initialized) return;
-    this.initialized = true;
+  public static resetInstanceForTesting(): void {
+    if (CsvAutomationRunner.instance) {
+      CsvAutomationRunner.instance.runId += 1;
+      CsvAutomationRunner.instance.isStopped = true;
+    }
+    CsvAutomationRunner.instance = null;
+  }
+
+  private computeCounts(queue: RecipientQueueItem[]): {
+    totalRecipients: number;
+    sentCount: number;
+    failedCount: number;
+    queuedCount: number;
+  } {
+    let sentCount = 0;
+    let failedCount = 0;
+    let queuedCount = 0;
+    for (let i = 0; i < queue.length; i++) {
+      const st = queue[i].status;
+      if (st === 'sent') {
+        sentCount += 1;
+      } else if (st === 'failed') {
+        failedCount += 1;
+      } else if (st === 'queued' || st === 'sending') {
+        queuedCount += 1;
+      }
+    }
+    return {
+      totalRecipients: queue.length,
+      sentCount,
+      failedCount,
+      queuedCount,
+    };
+  }
+
+  private syncCounters(): void {
+    const counts = this.computeCounts(this.state.queue);
+    this.state.totalRecipients = counts.totalRecipients;
+    this.state.sentCount = counts.sentCount;
+    this.state.failedCount = counts.failedCount;
+    this.state.queuedCount = counts.queuedCount;
+  }
+
+  private loadStateFromKv(): Promise<void> {
+    if (!this.initPromise) {
+      this.initPromise = this.performLoadStateFromKv();
+    }
+    return this.initPromise;
+  }
+
+  private async performLoadStateFromKv(): Promise<void> {
     try {
       const kv = await getKv();
-      const raw = await kv.get(KV_STATE_KEY);
-      if (raw) {
-        const saved = JSON.parse(raw);
-        if (saved && saved.queue && Array.isArray(saved.queue)) {
-          // If server was restarted while running, mark as paused so user can resume
-          if (saved.status === 'running') {
-            saved.status = 'paused';
-            saved.remainingSecondsForNext = 0;
-          }
-          this.state = saved;
+      const [metaRaw, queueRaw] = await Promise.all([
+        kv.get(KV_META_KEY),
+        kv.get(KV_QUEUE_KEY),
+      ]);
+
+      if (metaRaw) {
+        const meta = JSON.parse(metaRaw);
+        const parsedQueue = queueRaw ? JSON.parse(queueRaw) : [];
+        const normalizedQueue = Array.isArray(parsedQueue)
+          ? parsedQueue.map(normalizeQueueItem)
+          : [];
+
+        const status = meta.status === 'running' ? 'paused' : meta.status || 'idle';
+        const remainingSecondsForNext =
+          meta.status === 'running' ? 0 : meta.remainingSecondsForNext || 0;
+        const counts = this.computeCounts(normalizedQueue);
+
+        this.state = {
+          status,
+          currentIndex: typeof meta.currentIndex === 'number' ? meta.currentIndex : 0,
+          totalRecipients: counts.totalRecipients,
+          sentCount: counts.sentCount,
+          failedCount: counts.failedCount,
+          queuedCount: counts.queuedCount,
+          remainingSecondsForNext,
+          queue: normalizedQueue,
+          logs: Array.isArray(meta.logs) ? meta.logs : [],
+          startedAt: meta.startedAt,
+          completedAt: meta.completedAt,
+        };
+
+        if (meta.delaySettings) {
+          this.delaySettings = meta.delaySettings;
+        }
+        return;
+      }
+
+      // Fallback to legacy single-key KV record
+      const legacyRaw = await kv.get(LEGACY_KV_STATE_KEY);
+      if (legacyRaw) {
+        const saved = JSON.parse(legacyRaw);
+        if (saved && Array.isArray(saved.queue)) {
+          const normalizedQueue = saved.queue.map(normalizeQueueItem);
+          const status = saved.status === 'running' ? 'paused' : saved.status || 'idle';
+          const remainingSecondsForNext =
+            saved.status === 'running' ? 0 : saved.remainingSecondsForNext || 0;
+          const counts = this.computeCounts(normalizedQueue);
+
+          this.state = {
+            status,
+            currentIndex: typeof saved.currentIndex === 'number' ? saved.currentIndex : 0,
+            totalRecipients: counts.totalRecipients,
+            sentCount: counts.sentCount,
+            failedCount: counts.failedCount,
+            queuedCount: counts.queuedCount,
+            remainingSecondsForNext,
+            queue: normalizedQueue,
+            logs: Array.isArray(saved.logs) ? saved.logs : [],
+            startedAt: saved.startedAt,
+            completedAt: saved.completedAt,
+          };
+
           if (saved.delaySettings) {
             this.delaySettings = saved.delaySettings;
           }
@@ -75,16 +243,34 @@ export class CsvAutomationRunner {
     }
   }
 
-  private async persistState(): Promise<void> {
+  private async persistMeta(): Promise<void> {
     try {
       const kv = await getKv();
+      const { queue: _queue, pagination: _pagination, ...metaState } = this.state;
       const toSave = {
-        ...this.state,
+        ...metaState,
         delaySettings: this.delaySettings,
       };
-      await kv.set(KV_STATE_KEY, JSON.stringify(toSave));
+      await kv.set(KV_META_KEY, JSON.stringify(toSave));
     } catch (e) {
-      console.warn('[CsvAutomationRunner] failed to persist state:', e);
+      console.warn('[CsvAutomationRunner] failed to persist meta:', e);
+    }
+  }
+
+  private async persistQueue(): Promise<void> {
+    try {
+      const kv = await getKv();
+      await kv.set(KV_QUEUE_KEY, JSON.stringify(this.state.queue));
+    } catch (e) {
+      console.warn('[CsvAutomationRunner] failed to persist queue:', e);
+    }
+  }
+
+  private async persistState(includeQueue: boolean = true): Promise<void> {
+    if (includeQueue) {
+      await Promise.all([this.persistMeta(), this.persistQueue()]);
+    } else {
+      await this.persistMeta();
     }
   }
 
@@ -105,15 +291,98 @@ export class CsvAutomationRunner {
     this.state.logs = [newLog, ...this.state.logs.slice(0, 99)];
   }
 
-  public async getState(): Promise<{
+  private buildStateSnapshot(options?: GetStateOptions): {
     state: AutomationExecutionState;
     delaySettings: DelaySettings;
+    pagination: AutomationPagination;
+  } {
+    const filter = normalizeFilter(options?.filter);
+    const exportMode = normalizeExportMode(options?.exportMode);
+    const requestedPage = normalizePositiveInt(options?.page, 1);
+    const pageSize = normalizePositiveInt(options?.pageSize, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE);
+
+    let sentCount = 0;
+    let failedCount = 0;
+    let queuedCount = 0;
+    const matchedItems: RecipientQueueItem[] = [];
+
+    for (let i = 0; i < this.state.queue.length; i++) {
+      const item = this.state.queue[i];
+      const st = item.status;
+      if (st === 'sent') {
+        sentCount += 1;
+      } else if (st === 'failed') {
+        failedCount += 1;
+      } else if (st === 'queued' || st === 'sending') {
+        queuedCount += 1;
+      }
+
+      if (exportMode === 'all') {
+        matchedItems.push(item);
+      } else if (exportMode === 'failed') {
+        if (st === 'failed') matchedItems.push(item);
+      } else if (filter === 'all') {
+        matchedItems.push(item);
+      } else if (filter === 'sent' && st === 'sent') {
+        matchedItems.push(item);
+      } else if (filter === 'failed' && st === 'failed') {
+        matchedItems.push(item);
+      } else if (filter === 'queued' && (st === 'queued' || st === 'sending')) {
+        matchedItems.push(item);
+      }
+    }
+
+    const totalRecipients = this.state.queue.length;
+    const totalFiltered = matchedItems.length;
+    const currentItemId = this.state.queue[this.state.currentIndex]?.id;
+
+    let queueSlice: RecipientQueueItem[];
+    let pagination: AutomationPagination;
+
+    if (exportMode) {
+      queueSlice = matchedItems;
+      pagination = {
+        page: 1,
+        pageSize: totalFiltered || pageSize,
+        totalFiltered,
+        totalPages: 1,
+      };
+    } else {
+      const totalPages = Math.max(1, Math.ceil(totalFiltered / pageSize));
+      const safePage = Math.min(requestedPage, totalPages);
+      const startIndex = (safePage - 1) * pageSize;
+      queueSlice = matchedItems.slice(startIndex, startIndex + pageSize);
+      pagination = {
+        page: safePage,
+        pageSize,
+        totalFiltered,
+        totalPages,
+      };
+    }
+
+    return {
+      state: {
+        ...this.state,
+        currentItemId,
+        totalRecipients,
+        sentCount,
+        failedCount,
+        queuedCount,
+        queue: queueSlice,
+        pagination,
+      },
+      delaySettings: this.delaySettings,
+      pagination,
+    };
+  }
+
+  public async getState(options?: GetStateOptions): Promise<{
+    state: AutomationExecutionState;
+    delaySettings: DelaySettings;
+    pagination: AutomationPagination;
   }> {
     await this.loadStateFromKv();
-    return {
-      state: this.state,
-      delaySettings: this.delaySettings,
-    };
+    return this.buildStateSnapshot(options);
   }
 
   private getEffectiveDelaySeconds(): number {
@@ -260,8 +529,10 @@ export class CsvAutomationRunner {
     queue: RecipientQueueItem[],
     delaySettings?: DelaySettings,
     defaultCountryCode: string = '20',
-    simulateTyping: boolean = true
+    simulateTyping: boolean = true,
+    viewOptions?: GetStateOptions
   ): Promise<AutomationExecutionState> {
+    await this.loadStateFromKv();
     this.runId += 1;
     const currentRunId = this.runId;
     this.isPaused = false;
@@ -274,24 +545,30 @@ export class CsvAutomationRunner {
     this.simulateTyping = simulateTyping;
 
     const delaySec = this.getEffectiveDelaySeconds();
+    const normalizedQueue = queue.map((q) => ({
+      ...normalizeQueueItem(q),
+      status: 'queued' as const,
+      error: undefined,
+    }));
 
     this.state = {
       status: 'running',
       currentIndex: 0,
-      totalRecipients: queue.length,
+      totalRecipients: normalizedQueue.length,
       sentCount: 0,
       failedCount: 0,
+      queuedCount: normalizedQueue.length,
       remainingSecondsForNext: 0,
-      queue: queue.map((q) => ({ ...q, status: 'queued', error: undefined })),
+      queue: normalizedQueue,
       logs: [],
       startedAt: new Date().toISOString(),
     };
 
     this.addLog(
       'info',
-      `🚀 Background server automation started for ${queue.length} recipient(s). Pacing delay: ${delaySec}s.`
+      `🚀 Background server automation started for ${normalizedQueue.length} recipient(s). Pacing delay: ${delaySec}s.`
     );
-    await this.persistState();
+    await this.persistState(true);
 
     const targetIndices = this.state.queue.map((_, i) => i);
     // Run execution loop in background without blocking response
@@ -299,26 +576,30 @@ export class CsvAutomationRunner {
       console.error('[CsvAutomationRunner] run loop error:', err);
     });
 
-    return this.state;
+    return this.buildStateSnapshot(viewOptions).state;
   }
 
   /**
    * Pauses the server-side runner.
    */
-  public async pause(): Promise<AutomationExecutionState> {
+  public async pause(viewOptions?: GetStateOptions): Promise<AutomationExecutionState> {
+    await this.loadStateFromKv();
     this.isPaused = true;
     this.state.status = 'paused';
     this.state.remainingSecondsForNext = 0;
     this.addLog('warning', '⏸️ Server automation paused. Background worker halted.');
-    await this.persistState();
-    return this.state;
+    await this.persistMeta();
+    return this.buildStateSnapshot(viewOptions).state;
   }
 
   /**
    * Resumes the server-side runner.
    */
-  public async resume(): Promise<AutomationExecutionState> {
-    if (this.state.status !== 'paused') return this.state;
+  public async resume(viewOptions?: GetStateOptions): Promise<AutomationExecutionState> {
+    await this.loadStateFromKv();
+    if (this.state.status !== 'paused') {
+      return this.buildStateSnapshot(viewOptions).state;
+    }
 
     this.runId += 1;
     const currentRunId = this.runId;
@@ -335,8 +616,8 @@ export class CsvAutomationRunner {
 
     if (uncompletedIndices.length === 0) {
       this.state.status = 'completed';
-      await this.persistState();
-      return this.state;
+      await this.persistMeta();
+      return this.buildStateSnapshot(viewOptions).state;
     }
 
     const delaySec = this.getEffectiveDelaySeconds();
@@ -344,19 +625,20 @@ export class CsvAutomationRunner {
       'info',
       `▶️ Server automation resumed in background (${uncompletedIndices.length} remaining).`
     );
-    await this.persistState();
+    await this.persistMeta();
 
     this.runExecutionLoop(uncompletedIndices, currentRunId, delaySec).catch((err) => {
       console.error('[CsvAutomationRunner] resume loop error:', err);
     });
 
-    return this.state;
+    return this.buildStateSnapshot(viewOptions).state;
   }
 
   /**
    * Stops and resets the server runner.
    */
-  public async stop(): Promise<AutomationExecutionState> {
+  public async stop(viewOptions?: GetStateOptions): Promise<AutomationExecutionState> {
+    await this.loadStateFromKv();
     this.runId += 1;
     this.isPaused = false;
     this.isStopped = true;
@@ -364,14 +646,18 @@ export class CsvAutomationRunner {
     this.state.status = 'stopped';
     this.state.remainingSecondsForNext = 0;
     this.addLog('warning', '⏹️ Automation stopped by user.');
-    await this.persistState();
-    return this.state;
+    await this.persistMeta();
+    return this.buildStateSnapshot(viewOptions).state;
   }
 
   /**
    * Resends/Retries ALL failed numbers in background.
    */
-  public async retryFailed(delaySettings?: DelaySettings): Promise<AutomationExecutionState> {
+  public async retryFailed(
+    delaySettings?: DelaySettings,
+    viewOptions?: GetStateOptions
+  ): Promise<AutomationExecutionState> {
+    await this.loadStateFromKv();
     if (delaySettings) {
       this.delaySettings = delaySettings;
     }
@@ -389,7 +675,7 @@ export class CsvAutomationRunner {
     });
 
     if (failedIndices.length === 0) {
-      return this.state;
+      return this.buildStateSnapshot(viewOptions).state;
     }
 
     this.runId += 1;
@@ -397,43 +683,49 @@ export class CsvAutomationRunner {
     this.isPaused = false;
     this.isStopped = false;
     this.state.status = 'running';
+    this.syncCounters();
 
     const delaySec = this.getEffectiveDelaySeconds();
     this.addLog(
       'info',
       `🔄 Background retry started for ${failedIndices.length} failed number(s) with ${delaySec}s delay.`
     );
-    await this.persistState();
+    await this.persistState(true);
 
     this.runExecutionLoop(failedIndices, currentRunId, delaySec).catch((err) => {
       console.error('[CsvAutomationRunner] retry loop error:', err);
     });
 
-    return this.state;
+    return this.buildStateSnapshot(viewOptions).state;
   }
 
   /**
    * Retries a single failed recipient immediately.
    */
   public async retrySingle(
-    recipientId: string
+    recipientId: string,
+    viewOptions?: GetStateOptions
   ): Promise<{ success: boolean; state: AutomationExecutionState; error?: string }> {
+    await this.loadStateFromKv();
     const index = this.state.queue.findIndex((q) => q.id === recipientId);
     if (index === -1) {
-      return { success: false, state: this.state, error: 'Recipient not found in queue' };
+      return {
+        success: false,
+        state: this.buildStateSnapshot(viewOptions).state,
+        error: 'Recipient not found in queue',
+      };
     }
 
     const item = this.state.queue[index];
     this.state.queue[index] = { ...item, status: 'sending', error: undefined };
+    this.syncCounters();
     this.addLog('step', `[RETRY SINGLE] Resending to ${item.recipientContact}...`, item.recipientContact);
-    await this.persistState();
+    await this.persistState(true);
 
     const res = await this.dispatchSingleRecipient(item);
     const nowIso = new Date().toISOString();
 
     if (res.success) {
-      if (this.state.failedCount > 0) this.state.failedCount -= 1;
-      this.state.sentCount += 1;
       this.state.queue[index] = {
         ...this.state.queue[index],
         status: 'sent',
@@ -458,8 +750,13 @@ export class CsvAutomationRunner {
       );
     }
 
-    await this.persistState();
-    return { success: res.success, state: this.state, error: res.error };
+    this.syncCounters();
+    await this.persistState(true);
+    return {
+      success: res.success,
+      state: this.buildStateSnapshot(viewOptions).state,
+      error: res.error,
+    };
   }
 
   /**
@@ -484,13 +781,14 @@ export class CsvAutomationRunner {
       this.state.currentIndex = index;
       this.state.remainingSecondsForNext = 0;
       this.state.queue[index] = { ...item, status: 'sending', error: undefined };
+      this.syncCounters();
       this.addLog(
         'step',
-        `[DISPATCH] (${step + 1}/${targetIndices.length}) Sending to ${item.recipientContact} using "${item.assignedVariation.title}"`,
+        `[DISPATCH] (${step + 1}/${targetIndices.length}) Sending to ${item.recipientContact} using "${item.variationTitle}"`,
         item.recipientContact,
-        item.assignedVariation.title
+        item.variationTitle
       );
-      await this.persistState();
+      await this.persistState(true);
 
       // 2. Dispatch
       const res = await this.dispatchSingleRecipient(item);
@@ -502,10 +800,6 @@ export class CsvAutomationRunner {
       // 3. Record outcome
       const nowIso = new Date().toISOString();
       if (res.success) {
-        if (item.status === 'failed' && this.state.failedCount > 0) {
-          this.state.failedCount -= 1;
-        }
-        this.state.sentCount += 1;
         this.state.queue[index] = {
           ...this.state.queue[index],
           status: 'sent',
@@ -518,9 +812,6 @@ export class CsvAutomationRunner {
           item.recipientContact
         );
       } else {
-        if (item.status !== 'failed') {
-          this.state.failedCount += 1;
-        }
         this.state.queue[index] = {
           ...this.state.queue[index],
           status: 'failed',
@@ -532,14 +823,15 @@ export class CsvAutomationRunner {
           item.recipientContact
         );
       }
-      await this.persistState();
+      this.syncCounters();
+      await this.persistState(true);
 
       // 4. Delay countdown before next message
       if (step < targetIndices.length - 1) {
         let remaining = delaySec;
         this.state.remainingSecondsForNext = remaining;
         this.addLog('info', `⏳ Pacing Delay: Waiting ${delaySec}s before sending next message...`);
-        await this.persistState();
+        await this.persistMeta();
 
         while (remaining > 0) {
           if (this.runId !== currentRunId || this.isPaused || this.isStopped) {
@@ -551,9 +843,9 @@ export class CsvAutomationRunner {
           }
           remaining -= 1;
           this.state.remainingSecondsForNext = Math.max(0, remaining);
-          // Persist every 5s or at end of countdown
+          // Persist metadata only every 5s or at end of countdown
           if (remaining % 5 === 0 || remaining === 0) {
-            await this.persistState();
+            await this.persistMeta();
           }
         }
 
@@ -565,8 +857,9 @@ export class CsvAutomationRunner {
 
     // 5. Completion handling
     if (this.runId === currentRunId && !this.isPaused && !this.isStopped) {
-      const remainingFailed = this.state.queue.filter((q) => q.status === 'failed').length;
-      const finalSent = this.state.queue.filter((q) => q.status === 'sent').length;
+      this.syncCounters();
+      const remainingFailed = this.state.failedCount;
+      const finalSent = this.state.sentCount;
 
       this.state.status = 'completed';
       this.state.remainingSecondsForNext = 0;
@@ -577,7 +870,7 @@ export class CsvAutomationRunner {
           ? `⚠️ Background batch finished: ${finalSent} sent, ${remainingFailed} failed. You can click "Resend to Failed" to retry.`
           : `🎉 Bulk automation completed successfully! All ${finalSent} message(s) delivered.`
       );
-      await this.persistState();
+      await this.persistMeta();
     }
   }
 }

@@ -18,6 +18,7 @@ const {
   buildWhatsAppDeliveryUrl,
   sendLicenseEmail,
   normalizeWebhookPayload,
+  validateLemonSqueezyPaidEvent,
 } = require('./billing');
 const { renderCheckoutPage, renderStatusPage } = require('./checkout-pages');
 
@@ -1713,6 +1714,18 @@ async function handleRequest(req, res) {
       }
 
       if (evt.type === 'paid') {
+        if (provider === 'lemonsqueezy') {
+          const validation = validateLemonSqueezyPaidEvent(evt, process.env);
+          if (!validation.ok) {
+            return sendJson(
+              res,
+              400,
+              { success: false, code: validation.code, error: validation.error },
+              req
+            );
+          }
+        }
+
         if (evt.eventId) {
           const existingEvt = await store.findOrderByProviderEventId(evt.eventId);
           if (existingEvt && existingEvt.status === 'paid') {
@@ -1736,6 +1749,18 @@ async function handleRequest(req, res) {
         if (evt.orderId) {
           const maybePending = await store.getOrder(evt.orderId);
           if (maybePending && maybePending.status === 'pending') {
+            if (!evt.plan || evt.plan !== maybePending.plan) {
+              return sendJson(
+                res,
+                400,
+                {
+                  success: false,
+                  code: 'ORDER_PLAN_MISMATCH',
+                  error: 'Webhook plan does not match the referenced pending order.',
+                },
+                req
+              );
+            }
             targetOrder = await store.updateOrder(maybePending.orderId, {
               ...(evt.eventId ? { providerEventId: evt.eventId } : {}),
               ...(evt.providerOrderRef ? { providerOrderRef: evt.providerOrderRef } : {}),

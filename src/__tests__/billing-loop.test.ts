@@ -521,6 +521,115 @@ describe('Closed-Loop Billing & Trial System', () => {
     expect('issuedLicenseKey' in status.body).toBe(false);
   });
 
+  it('enforces strict variant mapping, paid totals, and pending-order plan parity for Lemon Squeezy webhooks', async () => {
+    const secret = 'ls-webhook-secret';
+    const srvDir = makeTmpDir();
+    const { privateKey } = crypto.generateKeyPairSync('ed25519', {
+      publicKeyEncoding: { type: 'spki', format: 'pem' },
+      privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+    });
+    process.env.LICENSE_DATA_DIR = srvDir;
+    process.env.WEBHOOK_SECRET = secret;
+    process.env.ADMIN_API_SECRET = 'admin-test';
+    process.env.LICENSE_PRIVATE_KEY_B64 = Buffer.from(privateKey, 'utf8').toString('base64');
+    process.env.LS_VARIANT_PLAN_MAP = JSON.stringify({
+      MAPPED_STARTER: 'starter-monthly',
+      MAPPED_AGENCY: 'agency-monthly',
+    });
+    delete process.env.LS_VARIANT_PRICE_MAP;
+
+    let srv: any;
+    jest.isolateModules(() => {
+      srv = require('../../license-server/server');
+    });
+
+    const sign = (raw: string) => crypto.createHmac('sha256', secret).update(raw).digest('hex');
+
+    // 1. Unmapped variant with custom_data.plan override -> 400
+    const unmappedPayload = JSON.stringify({
+      meta: { event_name: 'order_created', custom_data: { plan: 'agency-monthly' } },
+      data: {
+        id: 'LS_UNMAPPED_1',
+        attributes: { variant_id: 'UNMAPPED_VARIANT', total: 100, currency: 'USD', status: 'paid' },
+      },
+    });
+    const unmappedRes = await invokeServer(srv.handleRequest, {
+      method: 'POST',
+      url: '/api/webhooks/payment/lemonsqueezy',
+      body: unmappedPayload,
+      headers: { 'x-signature': sign(unmappedPayload) },
+    });
+    expect(unmappedRes.statusCode).toBe(400);
+    expect(unmappedRes.body.code).toBe('UNMAPPED_VARIANT');
+
+    // 2. Underpaid mapped variant -> 400
+    const underpaidPayload = JSON.stringify({
+      meta: { event_name: 'order_created' },
+      data: {
+        id: 'LS_UNDERPAID_1',
+        attributes: { variant_id: 'MAPPED_STARTER', total: 100, currency: 'EGP', status: 'paid' },
+      },
+    });
+    const underpaidRes = await invokeServer(srv.handleRequest, {
+      method: 'POST',
+      url: '/api/webhooks/payment/lemonsqueezy',
+      body: underpaidPayload,
+      headers: { 'x-signature': sign(underpaidPayload) },
+    });
+    expect(underpaidRes.statusCode).toBe(400);
+    expect(underpaidRes.body.code).toBe('UNDERPAID_ORDER');
+
+    // 3. Pending order plan mismatch via custom_data.orderId -> 400
+    const pendingAgency = await srv.store.createOrder({
+      provider: 'manual_instapay',
+      plan: 'agency-monthly',
+      customerName: 'Agency Buyer',
+      customerPhone: '01012345678',
+    });
+    const mismatchPayload = JSON.stringify({
+      meta: { event_name: 'order_created', custom_data: { orderId: pendingAgency.orderId } },
+      data: {
+        id: 'LS_MISMATCH_1',
+        attributes: { variant_id: 'MAPPED_STARTER', total: 47500, currency: 'EGP', status: 'paid' },
+      },
+    });
+    const mismatchRes = await invokeServer(srv.handleRequest, {
+      method: 'POST',
+      url: '/api/webhooks/payment/lemonsqueezy',
+      body: mismatchPayload,
+      headers: { 'x-signature': sign(mismatchPayload) },
+    });
+    expect(mismatchRes.statusCode).toBe(400);
+    expect(mismatchRes.body.code).toBe('ORDER_PLAN_MISMATCH');
+    expect((await srv.store.list()).length).toBe(0);
+
+    // 4. Valid mapped variant with matching amount fulfills and ignores custom_data.plan override
+    const validPayload = JSON.stringify({
+      meta: { event_name: 'order_created', custom_data: { plan: 'agency-monthly' } },
+      data: {
+        id: 'LS_VALID_1',
+        attributes: {
+          first_order_item: { variant_id: 'MAPPED_STARTER' },
+          total: 47500,
+          currency: 'EGP',
+          status: 'paid',
+          user_name: 'Starter Buyer',
+          user_email: 'starter@example.com',
+        },
+      },
+    });
+    const validRes = await invokeServer(srv.handleRequest, {
+      method: 'POST',
+      url: '/api/webhooks/payment/lemonsqueezy',
+      body: validPayload,
+      headers: { 'x-signature': sign(validPayload) },
+    });
+    expect(validRes.statusCode).toBe(200);
+    expect(validRes.body.success).toBe(true);
+    const issued = await srv.store.get(validRes.body.licenseKey);
+    expect(issued.plan).toBe('starter-monthly');
+  });
+
   it('normalizes Egyptian local numbers to WhatsApp format', () => {
     expect(toWaPhone('01012345678')).toBe('201012345678');
   });

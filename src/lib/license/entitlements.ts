@@ -37,6 +37,24 @@ const SYNC_COOLDOWN_MS = 30_000;
 let lastSyncAttemptAt = 0;
 let inFlightSync: Promise<{ synced: boolean; offline: boolean; status: LicenseStatus }> | null = null;
 
+export const LOCKED_ENTITLEMENTS: LicenseEntitlements = {
+  maxSessions: 0,
+  maxMessagesPerDay: 0,
+  maxNumberCheckLimit: 0,
+  allowDuplicateCheck: false,
+  allowAiAutoReply: false,
+  allowHotLeadAlerts: false,
+  allowIntentRadar: false,
+  allowGroupSuite: false,
+  allowMultiSessionCampaign: false,
+  allowAutoReact: false,
+  allowReadReceipts: false,
+  maxVariations: 0,
+  maxFollowUpSteps: 0,
+  maxFollowUps: 0,
+  allowMediaSteps: false,
+};
+
 export function getEffectiveEntitlements(): EffectiveEntitlementsResult {
   const status = getLocalLicenseStatus();
   return {
@@ -46,7 +64,9 @@ export function getEffectiveEntitlements(): EffectiveEntitlementsResult {
     isMaster: Boolean(status.isMaster),
     serverUrl: status.serverUrl,
     daysRemaining: status.daysRemaining,
-    entitlements: status.entitlements || { ...DEFAULT_ENTITLEMENTS },
+    entitlements: status.valid
+      ? status.entitlements || { ...DEFAULT_ENTITLEMENTS }
+      : { ...LOCKED_ENTITLEMENTS },
   };
 }
 

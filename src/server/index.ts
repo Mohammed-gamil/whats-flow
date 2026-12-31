@@ -6,6 +6,21 @@ import path from 'path';
 import { Readable } from 'stream';
 import { routes } from './routes.generated';
 import { NextRequest } from './next-shim';
+import { requireValidLicense } from '../lib/license/guard';
+
+const PUBLIC_API_ROUTES = new Set([
+  '/api/license',
+  '/api/updates',
+  '/api/telemetry',
+  '/api/electron/notify',
+  '/api/whatsapp/health',
+  '/api/whatsapp/webhook',
+]);
+
+function isPublicApiRoute(pathname: string): boolean {
+  const normalized = pathname.replace(/\/+$/, '') || '/';
+  return PUBLIC_API_ROUTES.has(normalized);
+}
 
 const PORT = parseInt(process.env.PORT || '3000', 10);
 const HOST = '127.0.0.1';
@@ -56,7 +71,13 @@ async function handleApi(req: http.IncomingMessage, res: http.ServerResponse, ur
       method, headers, body: hasBody ? new Uint8Array(await readBody(req)) : undefined,
     });
     try {
-      const out: Response = await handler(webReq, { params: Promise.resolve(params) });
+      let out: Response;
+      if (!isPublicApiRoute(url.pathname)) {
+        const lic = await requireValidLicense(webReq);
+        out = lic.valid ? await handler(webReq, { params: Promise.resolve(params) }) : lic.response;
+      } else {
+        out = await handler(webReq, { params: Promise.resolve(params) });
+      }
       const outHeaders: Record<string, string | string[]> = {};
       out.headers.forEach((v, k) => { outHeaders[k] = v; });
       res.writeHead(out.status, outHeaders);

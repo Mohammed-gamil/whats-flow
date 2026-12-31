@@ -8,6 +8,7 @@ import {
   setLastSentAt,
 } from "@/lib/chat-store";
 import { WhatsAppService } from "./whatsapp-service";
+import { enforceDailyMessageQuota, incrementDailySentCount } from "@/lib/license/entitlements";
 
 export interface QueuedSend {
   id: string;
@@ -98,6 +99,20 @@ async function processItem(item: QueuedSend): Promise<boolean> {
     return false;
   }
 
+  const quota = await enforceDailyMessageQuota();
+  if (!quota.allowed) {
+    console.warn(
+      `[send-queue] quota blocked for outreach ${item.outreachId}: ${quota.code || "DAILY_LIMIT_REACHED"} (${quota.used}/${quota.limit})`
+    );
+    await prisma.whatsAppOutreach
+      .update({
+        where: { id: item.outreachId },
+        data: { status: "failed", updatedAt: new Date() },
+      })
+      .catch(() => {});
+    return false;
+  }
+
   let session = outreach.session;
   if (!session || !(await WhatsAppService.isSessionReady(session))) {
     const activeSession =
@@ -128,6 +143,8 @@ async function processItem(item: QueuedSend): Promise<boolean> {
   if (!sent) {
     throw new Error("Gateway returned non-success status");
   }
+
+  await incrementDailySentCount(1);
 
   if (item.kind !== "reply") {
     const existing = await prisma.whatsAppMessage.findFirst({

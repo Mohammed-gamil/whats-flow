@@ -112,7 +112,6 @@ export function CreateSessionModal({
               }
               placeholder="e.g., sales-agent-1"
               maxLength={50}
-              aria-invalid={Boolean(errorMessage) || undefined}
               className="w-full bg-[#081419] border border-control-rim rounded-xl p-3 text-xs text-white placeholder:text-ink-dim font-mono focus:border-[#f05a28]"
             />
           </FormField>

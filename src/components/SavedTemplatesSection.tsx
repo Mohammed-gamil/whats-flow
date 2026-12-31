@@ -184,7 +184,7 @@ export function SavedTemplatesSection({
                     <div className="flex items-center gap-1.5">
                       <button
                         type="button"
-                        onClick={() => handleDeleteTemplate(template.id)}
+                        onClick={() => handleDeleteTemplate(template)}
                         aria-label={`Delete template ${template.name}`}
                         title="Delete template"
                         className="p-1.5 rounded-lg text-white/50 hover:text-rose-400 hover:bg-rose-500/10 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
@@ -309,14 +309,13 @@ export function SavedTemplatesSection({
                 className="w-full bg-[#081419] border border-control-rim rounded-xl p-2.5 text-xs text-white placeholder:text-ink-dim focus:border-[#f05a28]"
               />
             </FormField>
-            </div>
           </div>
 
           <div className="flex items-center justify-end gap-2 pt-2 border-t border-white/10">
             <button
               type="button"
               onClick={() => setIsSaveModalOpen(false)}
-              className="px-4 py-2 text-xs font-medium text-white/50 hover:text-white"
+              className="px-4 py-2 text-xs font-medium text-ink-dim hover:text-white"
             >
               Cancel
             </button>
@@ -324,7 +323,7 @@ export function SavedTemplatesSection({
               type="button"
               onClick={handleSaveCurrentBuilder}
               disabled={!newTemplateName.trim()}
-              className="px-4 py-2 text-xs font-semibold rounded-xl bg-brand-gradient hover:opacity-90 text-white font-bold disabled:opacity-50 transition-all shadow-md"
+              className="px-4 py-2 text-xs font-bold rounded-xl bg-brand-gradient hover:opacity-90 text-ink-on-brand disabled:opacity-50 transition-all shadow-md"
             >
               Save Template
             </button>

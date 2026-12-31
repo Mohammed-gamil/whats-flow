@@ -34,16 +34,7 @@ export async function POST(req: NextRequest) {
     const safeBase = await assertSafeGatewayUrl(rawUrl, { appendApiPath: false });
     const targetUrl = `${safeBase}/api`;
 
-    const headers: Record<string, string> = {
-      "Content-Type": "application/json",
-      "Accept": "application/json",
-    };
-    
-    const key = WhatsAppService.getOpenWaApiKey();
-    if (key) {
-      headers["X-API-Key"] = key;
-      headers["Authorization"] = `Bearer ${key}`;
-    }
+    const headers = WhatsAppService.getHeaders();
 
     // Increased timeout to 60 seconds (60000ms) to prevent 15000ms timeout aborts
     const HTTP_TIMEOUT = 60000;

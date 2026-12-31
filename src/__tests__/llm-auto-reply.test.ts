@@ -1,4 +1,15 @@
-import { encryptSecret, decryptSecret, maskSecret } from '../lib/crypto-vault';
+import crypto from 'crypto';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import {
+  encryptSecret,
+  decryptSecret,
+  maskSecret,
+  clearVaultKeyCache,
+} from '../lib/crypto-vault';
+import { getHardwareId } from '../lib/license/hwid';
+import { WhatsAppService } from '../services/whatsapp-service';
 import {
   isWithinActiveHours,
   matchFaqRule,
@@ -15,15 +26,129 @@ import {
 describe('BYOK LLM Auto-Reply Optimization', () => {
   afterEach(() => {
     clearDebouncerForTesting();
+    clearVaultKeyCache();
+    WhatsAppService.clearOpenWaApiKeyCache();
   });
 
-  it('encrypts, decrypts, and masks API keys without exposing plaintext', () => {
-    const raw = 'sk-proj-abc123456789xyz9988';
-    const encrypted = encryptSecret(raw);
-    expect(encrypted).toMatch(/^enc:v1:/);
-    expect(encrypted).not.toContain(raw);
-    expect(decryptSecret(encrypted)).toBe(raw);
-    expect(maskSecret(encrypted)).toBe('sk-pro••••••9988');
+  it('encrypts with enc:v2:, decrypts, and masks API keys without exposing plaintext', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wf-vault-v2-'));
+    const origDir = process.env.LICENSE_DATA_DIR;
+    const origSecret = process.env.LLM_VAULT_SECRET;
+    try {
+      process.env.LICENSE_DATA_DIR = tmpDir;
+      delete process.env.LLM_VAULT_SECRET;
+      clearVaultKeyCache();
+
+      const raw = 'sk-proj-abc123456789xyz9988';
+      const encrypted1 = encryptSecret(raw);
+      const encrypted2 = encryptSecret(raw);
+
+      expect(encrypted1).toMatch(/^enc:v2:[0-9a-f]{32}:[0-9a-f]{24}:[0-9a-f]{32}:[0-9a-f]+$/);
+      expect(encrypted1).not.toContain(raw);
+      // Per-secret salt and IV produce distinct ciphertexts for identical plaintext
+      expect(encrypted1).not.toBe(encrypted2);
+      expect(decryptSecret(encrypted1)).toBe(raw);
+      expect(decryptSecret(encrypted2)).toBe(raw);
+      expect(maskSecret(encrypted1)).toBe('sk-pro••••••9988');
+
+      // Tampering with salt or ciphertext must fail authentication
+      const parts = encrypted1.slice('enc:v2:'.length).split(':');
+      const tampered = `enc:v2:${parts[0]}:${parts[1]}:${parts[2]}:${parts[3].slice(0, -2)}00`;
+      expect(decryptSecret(tampered)).toBe('');
+
+      // Persisted .vault-key should be created with 0600 permissions on POSIX
+      const keyFile = path.join(tmpDir, '.vault-key');
+      expect(fs.existsSync(keyFile)).toBe(true);
+      if (process.platform !== 'win32') {
+        expect(fs.statSync(keyFile).mode & 0o777).toBe(0o600);
+      }
+    } finally {
+      if (origDir === undefined) delete process.env.LICENSE_DATA_DIR;
+      else process.env.LICENSE_DATA_DIR = origDir;
+      if (origSecret === undefined) delete process.env.LLM_VAULT_SECRET;
+      else process.env.LLM_VAULT_SECRET = origSecret;
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('fails closed when LICENSE_DATA_DIR is unwritable and LLM_VAULT_SECRET is unset', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wf-vault-failclosed-'));
+    const blockingFile = path.join(tmpDir, 'not-a-directory');
+    fs.writeFileSync(blockingFile, 'blocker', 'utf8');
+
+    const origDir = process.env.LICENSE_DATA_DIR;
+    const origSecret = process.env.LLM_VAULT_SECRET;
+    try {
+      process.env.LICENSE_DATA_DIR = blockingFile;
+      delete process.env.LLM_VAULT_SECRET;
+      clearVaultKeyCache();
+
+      expect(() => encryptSecret('MARKER_SECRET_VALUE')).toThrow(
+        /Failed to load or persist vault key/i
+      );
+    } finally {
+      if (origDir === undefined) delete process.env.LICENSE_DATA_DIR;
+      else process.env.LICENSE_DATA_DIR = origDir;
+      if (origSecret === undefined) delete process.env.LLM_VAULT_SECRET;
+      else process.env.LLM_VAULT_SECRET = origSecret;
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('preserves backward-compatible enc:v1: decryption and upgrades to enc:v2: on re-encrypt', () => {
+    const origSecret = process.env.LLM_VAULT_SECRET;
+    try {
+      const vaultSecret = 'test-high-entropy-vault-secret-0123456789abcdef';
+      process.env.LLM_VAULT_SECRET = vaultSecret;
+      clearVaultKeyCache();
+
+      const raw = 'sk-legacy-v1-secret-998877';
+      const hwid = getHardwareId();
+      const v1Key = crypto.createHash('sha256').update(`${hwid}:${vaultSecret}`).digest();
+      const iv = crypto.randomBytes(12);
+      const cipher = crypto.createCipheriv('aes-256-gcm', v1Key, iv);
+      const encrypted = Buffer.concat([cipher.update(raw, 'utf8'), cipher.final()]);
+      const tag = cipher.getAuthTag();
+      const v1Record = `enc:v1:${iv.toString('hex')}:${tag.toString('hex')}:${encrypted.toString('hex')}`;
+
+      expect(decryptSecret(v1Record)).toBe(raw);
+      const upgraded = encryptSecret(v1Record);
+      expect(upgraded).toMatch(/^enc:v2:/);
+      expect(decryptSecret(upgraded)).toBe(raw);
+    } finally {
+      if (origSecret === undefined) delete process.env.LLM_VAULT_SECRET;
+      else process.env.LLM_VAULT_SECRET = origSecret;
+    }
+  });
+
+  it('rejects unprovisioned OpenWA API key without falling back to a hardcoded default', () => {
+    const emptyCwd = fs.mkdtempSync(path.join(os.tmpdir(), 'wf-openwa-empty-'));
+    const origCwd = process.cwd();
+    const origOpenwa = process.env.OPENWA_API_KEY;
+    const origMaster = process.env.API_MASTER_KEY;
+    const origAppData = process.env.APPDATA;
+    try {
+      delete process.env.OPENWA_API_KEY;
+      delete process.env.API_MASTER_KEY;
+      delete process.env.APPDATA;
+      process.chdir(emptyCwd);
+      WhatsAppService.clearOpenWaApiKeyCache();
+
+      const resolved = WhatsAppService.getOpenWaApiKey();
+      expect(resolved).toBe('');
+      expect(resolved).not.toBe('whats-flow-default-master-key');
+      expect(() => WhatsAppService.getHeaders()).toThrow(/OpenWA API key is not configured/i);
+    } finally {
+      process.chdir(origCwd);
+      if (origOpenwa === undefined) delete process.env.OPENWA_API_KEY;
+      else process.env.OPENWA_API_KEY = origOpenwa;
+      if (origMaster === undefined) delete process.env.API_MASTER_KEY;
+      else process.env.API_MASTER_KEY = origMaster;
+      if (origAppData === undefined) delete process.env.APPDATA;
+      else process.env.APPDATA = origAppData;
+      WhatsAppService.clearOpenWaApiKeyCache();
+      fs.rmSync(emptyCwd, { recursive: true, force: true });
+    }
   });
 
   it('handles legacy plaintext keys transparently in decryptSecret', () => {

@@ -769,17 +769,8 @@ export class CsvAutomationRunner {
 
     const targetUrl = await this.resolveGatewayUrl();
 
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-    };
-    const key = WhatsAppService.getOpenWaApiKey();
-    if (key) {
-      headers['X-API-Key'] = key;
-      headers['Authorization'] = `Bearer ${key}`;
-    }
-
     try {
+      const headers = WhatsAppService.getHeaders();
       // 1. Resolve connected/WORKING session from OpenWA Gateway (never pick a disconnected session)
       const listRes = await axios
         .get(`${targetUrl}/sessions`, { headers, timeout: 10000 })

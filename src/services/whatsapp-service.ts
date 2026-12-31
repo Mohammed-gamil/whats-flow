@@ -100,20 +100,22 @@ export class WhatsAppService {
       if (decrypted) return decrypted;
     }
 
-    return "whats-flow-default-master-key";
+    return "";
   }
 
   static getHeaders(apiKey?: string) {
-    const headers: Record<string, string> = {
+    const validKey = this.getOpenWaApiKey(apiKey);
+    if (!validKey) {
+      throw new Error(
+        "OpenWA API key is not configured. Set OPENWA_API_KEY or API_MASTER_KEY, configure an API key in WhatsApp settings, or provision openwa/data/.api-key."
+      );
+    }
+    return {
       "Content-Type": "application/json",
       "Accept": "application/json",
+      "X-API-Key": validKey,
+      "Authorization": `Bearer ${validKey}`,
     };
-    const validKey = this.getOpenWaApiKey(apiKey);
-    if (validKey) {
-      headers["X-API-Key"] = validKey;
-      headers["Authorization"] = `Bearer ${validKey}`;
-    }
-    return headers;
   }
 
   static normalizeGatewayUrl(rawUrl?: string): string {

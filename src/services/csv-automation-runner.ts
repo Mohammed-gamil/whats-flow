@@ -8,6 +8,7 @@ import {
 import { formatWhatsAppPhone } from '@/lib/phone-formatter';
 import { WhatsAppService } from './whatsapp-service';
 import { getKv } from '@/lib/redis';
+import { assertSafeGatewayUrl } from '@/lib/gateway-url-server';
 
 const KV_STATE_KEY = 'wa:csv_automation:state';
 
@@ -146,10 +147,7 @@ export class CsvAutomationRunner {
 
     const rawUrl =
       process.env.OPENWA_GATEWAY_URL || process.env.OPENWA_URL || 'http://localhost:2785';
-    let targetUrl = rawUrl.trim().replace(/\/+$/, '');
-    if (!targetUrl.endsWith('/api')) {
-      targetUrl = `${targetUrl}/api`;
-    }
+    const targetUrl = await assertSafeGatewayUrl(rawUrl, { appendApiPath: true });
 
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
@@ -164,7 +162,7 @@ export class CsvAutomationRunner {
     try {
       // 1. Resolve active session from OpenWA Gateway
       const listRes = await axios
-        .get(`${targetUrl}/sessions`, { headers, timeout: 10000 })
+        .get(`${targetUrl}/sessions`, { headers, timeout: 10000, maxRedirects: 0 })
         .catch(() => null);
 
       let activeSessionId: string | null = null;
@@ -208,7 +206,7 @@ export class CsvAutomationRunner {
           .post(
             `${targetUrl}/sessions/${encodeURIComponent(activeSessionId)}/messages/send-image`,
             sendPayload,
-            { headers, timeout: 60000 }
+            { headers, timeout: 60000, maxRedirects: 0 }
           )
           .catch((err) => ({ data: { success: false, error: err.message } }));
 
@@ -232,7 +230,7 @@ export class CsvAutomationRunner {
       const textRes = await axios.post(
         `${targetUrl}/sessions/${encodeURIComponent(activeSessionId)}/messages/send-text`,
         { chatId: formattedChatId, text: item.resolvedMessage },
-        { headers, timeout: 60000 }
+        { headers, timeout: 60000, maxRedirects: 0 }
       );
 
       if (textRes.data?.success) {

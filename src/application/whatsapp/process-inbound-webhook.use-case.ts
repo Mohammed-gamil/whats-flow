@@ -9,6 +9,7 @@ import {
 import { enqueueSend, startSendWorker } from "@/services/send-queue";
 import { WhatsAppAiAgent } from "@/domain/whatsapp/ai-agent";
 import { VoiceTranscriptionService } from "@/services/voice-transcription-service";
+import { validateSafeMediaUrl } from "@/lib/safe-media-url";
 import { applyLeadScore } from "@/services/whatsapp-lead-qualifier";
 
 export interface ProcessInboundPayload {
@@ -80,32 +81,41 @@ export class ProcessInboundWebhookUseCase {
     ).trim();
 
     if (VoiceTranscriptionService.isVoiceMessage(rawMsgType) && !body) {
-      const mediaUrl: string =
+      const rawMediaUrl =
         data.mediaUrl ||
         data.body ||
         data.media?.url ||
         data.message?.audioMessage?.url ||
         data.url ||
         "";
+      const mediaUrl = typeof rawMediaUrl === "string" ? rawMediaUrl.trim() : "";
 
-      if (mediaUrl && mediaUrl.startsWith("http")) {
-        const mimeType =
-          data.mimetype ||
-          data.message?.audioMessage?.mimetype ||
-          "audio/ogg; codecs=opus";
-        const transcription = await VoiceTranscriptionService.transcribeUrl(
-          mediaUrl,
-          mimeType
-        );
-        if (transcription) {
-          body = `[Voice message transcribed]: ${transcription}`;
-          console.log(`[webhook] PTT transcribed for ${fromJid}: ${transcription.slice(0, 60)}`);
-        } else {
-          console.warn(`[webhook] PTT from ${fromJid} — no transcription provider, skipping AI reply`);
-          return { success: true, status: "voice_no_transcription" };
-        }
-      } else {
+      if (!mediaUrl) {
         return { success: true, status: "voice_no_media_url" };
+      }
+
+      const validation = await validateSafeMediaUrl(mediaUrl);
+      if (!validation.ok) {
+        console.warn(
+          `[webhook] Rejected unsafe voice mediaUrl from ${fromJid} (${validation.reason})`
+        );
+        return { success: true, status: "voice_invalid_media_url" };
+      }
+
+      const mimeType =
+        data.mimetype ||
+        data.message?.audioMessage?.mimetype ||
+        "audio/ogg; codecs=opus";
+      const transcription = await VoiceTranscriptionService.transcribeUrl(
+        mediaUrl,
+        mimeType
+      );
+      if (transcription) {
+        body = `[Voice message transcribed]: ${transcription}`;
+        console.log(`[webhook] PTT transcribed for ${fromJid}: ${transcription.slice(0, 60)}`);
+      } else {
+        console.warn(`[webhook] PTT from ${fromJid} — no transcription provider, skipping AI reply`);
+        return { success: true, status: "voice_no_transcription" };
       }
     }
 

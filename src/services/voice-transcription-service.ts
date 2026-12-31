@@ -1,17 +1,34 @@
+import http from "http";
+import https from "https";
 import axios from "axios";
 import FormData from "form-data";
+import {
+  createPinnedLookup,
+  MAX_VOICE_MEDIA_BYTES,
+  validateSafeMediaUrl,
+} from "@/lib/safe-media-url";
 
 export class VoiceTranscriptionService {
   static async transcribeUrl(
     mediaUrl: string,
     mimeType: string = "audio/ogg; codecs=opus"
   ): Promise<string> {
+    const validation = await validateSafeMediaUrl(mediaUrl);
+    if (!validation.ok) {
+      console.warn(
+        `[VoiceTranscription] Blocked unsafe mediaUrl (${validation.reason})`
+      );
+      return "";
+    }
+
+    const safeUrl = validation.url.toString();
+
     const deepgramKey = process.env.DEEPGRAM_API_KEY;
     if (deepgramKey) {
       try {
         const res = await axios.post(
           "https://api.deepgram.com/v1/listen?model=nova-2&language=ar&detect_language=true&punctuate=true",
-          { url: mediaUrl },
+          { url: safeUrl },
           {
             headers: {
               Authorization: `Token ${deepgramKey}`,
@@ -37,9 +54,27 @@ export class VoiceTranscriptionService {
     const openaiKey = process.env.OPENAI_API_KEY;
     if (openaiKey) {
       try {
-        const audioRes = await axios.get<Buffer>(mediaUrl, {
+        const pinnedLookup = createPinnedLookup(
+          validation.pinnedAddress,
+          validation.pinnedFamily
+        );
+        const httpAgent = new http.Agent({
+          keepAlive: false,
+          lookup: pinnedLookup as unknown as typeof import("dns").lookup,
+        });
+        const httpsAgent = new https.Agent({
+          keepAlive: false,
+          lookup: pinnedLookup as unknown as typeof import("dns").lookup,
+        });
+
+        const audioRes = await axios.get<Buffer>(safeUrl, {
           responseType: "arraybuffer",
           timeout: 20000,
+          maxRedirects: 0,
+          maxContentLength: MAX_VOICE_MEDIA_BYTES,
+          maxBodyLength: MAX_VOICE_MEDIA_BYTES,
+          httpAgent,
+          httpsAgent,
         });
         const buffer = Buffer.from(audioRes.data);
 

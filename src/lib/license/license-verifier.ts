@@ -5,6 +5,7 @@ import os from 'os';
 import axios from 'axios';
 import { getHardwareId } from './hwid';
 import { LICENSE_PUBLIC_KEY_PEM, DEFAULT_LICENSE_SERVER_URL, MASTER_LICENSE_KEY_HASH } from './public-key';
+import { sanitizeExternalUrl } from '../safe-url';
 
 const LEASE_MAX_CLOCK_DRIFT_MS = 5 * 60 * 1000;
 const APP_SALT = 'wa-sales-agent-ed25519-vault-v1';
@@ -722,7 +723,14 @@ export async function syncLicenseOnlineWithUsage(
 
 export function buildCheckoutUrl(opts: { renew: boolean; plan?: string }): string {
   const creds = getRawActiveCredentials();
-  const serverUrl = (creds?.serverUrl || DEFAULT_LICENSE_SERVER_URL).trim().replace(/\/+$/, '');
+  const allowLocalHttp = process.env.NODE_ENV !== 'production';
+  const safeServerUrl =
+    sanitizeExternalUrl(creds?.serverUrl, { allowLocalHttp }) ||
+    sanitizeExternalUrl(DEFAULT_LICENSE_SERVER_URL, { allowLocalHttp });
+  if (!safeServerUrl) {
+    return '';
+  }
+  const serverUrl = safeServerUrl.replace(/\/+$/, '');
   const hwid = getHardwareId();
   const params = new URLSearchParams();
   params.set('hwid', hwid);

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
+import { openSafeExternalUrl, sanitizeExternalUrl } from '@/lib/safe-url';
 import {
   ShieldCheck,
   KeyRound,
@@ -211,11 +212,12 @@ export function LicenseGate({ children }: LicenseGateProps) {
         body: JSON.stringify({ action: 'checkout-url', renew }),
       });
       const data = await res.json();
-      if (!res.ok || !data?.url) {
+      const safeUrl = sanitizeExternalUrl(data?.url, { allowLocalHttp: true });
+      if (!res.ok || !safeUrl) {
         setErrorMsg(data?.error || 'Could not open checkout page.');
         return;
       }
-      window.open(data.url, '_blank', 'noopener,noreferrer');
+      openSafeExternalUrl(safeUrl);
     } catch (err: any) {
       setErrorMsg(err?.message || 'Could not open checkout page.');
     }

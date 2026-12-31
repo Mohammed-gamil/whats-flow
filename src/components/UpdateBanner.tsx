@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { openSafeExternalUrl, sanitizeExternalUrl } from '@/lib/safe-url';
 import {
   Download,
   RefreshCw,
@@ -121,13 +122,15 @@ export function UpdateBanner() {
     }
   }, [electronAPI]);
 
+  const safeDownloadUrl = sanitizeExternalUrl(info?.downloadUrl, { allowLocalHttp: true });
+
   const handleDownload = () => {
     setErrorMsg('');
     setDismissed(false);
     if (hasDesktopUpdater) {
       electronAPI.downloadUpdate();
-    } else if (info?.downloadUrl) {
-      window.open(info.downloadUrl, '_blank', 'noopener,noreferrer');
+    } else if (safeDownloadUrl) {
+      openSafeExternalUrl(safeDownloadUrl);
     }
   };
 
@@ -256,7 +259,7 @@ export function UpdateBanner() {
             ) : (
               <button
                 type="button"
-                disabled={status === 'verifying' || (!hasDesktopUpdater && !info.downloadUrl)}
+                disabled={status === 'verifying' || (!hasDesktopUpdater && !safeDownloadUrl)}
                 onClick={handleDownload}
                 className="flex-1 py-2.5 px-5 rounded-full bg-[var(--quart-cta-bg)] text-[var(--quart-cta-ink)] font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
               >
@@ -269,9 +272,9 @@ export function UpdateBanner() {
               </button>
             )}
 
-            {info.downloadUrl && (
+            {safeDownloadUrl && (
               <a
-                href={info.downloadUrl}
+                href={safeDownloadUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="px-4 py-2.5 rounded-full wa-pill-secondary text-xs font-semibold flex items-center gap-1.5"

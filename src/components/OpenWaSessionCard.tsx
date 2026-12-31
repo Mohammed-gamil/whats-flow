@@ -20,6 +20,7 @@ import {
 import { OpenWaSessionDto, SessionStatus } from '@/types/openwa-session';
 import { OpenWaClient } from '@/lib/openwa-client';
 import { OpenWaQrPairingModal } from './OpenWaQrPairingModal';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 
 interface OpenWaSessionCardProps {
   session: OpenWaSessionDto;
@@ -39,6 +40,7 @@ export function OpenWaSessionCard({
   const [loadingAction, setLoadingAction] = useState<string | null>(null);
   const [showQrModal, setShowQrModal] = useState<boolean>(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState<boolean>(false);
+  const [showForceKillConfirm, setShowForceKillConfirm] = useState<boolean>(false);
 
   const client = new OpenWaClient(baseUrl, apiKey);
   const statusLower = (session.status || '').toLowerCase();
@@ -139,11 +141,15 @@ export function OpenWaSessionCard({
     }
   };
 
-  const handleForceKill = async () => {
-    if (!confirm('Force-kill SIGKILL this engine process? Use only if session is stuck.')) return;
+  const handleForceKill = () => {
+    setShowForceKillConfirm(true);
+  };
+
+  const handleForceKillConfirmed = async () => {
     setLoadingAction('force-kill');
     try {
       await client.forceKillSession(session.id);
+      setShowForceKillConfirm(false);
       onRefresh();
     } catch (err: any) {
       if (onActionError) onActionError(err.message || 'Failed to force-kill session.');
@@ -354,6 +360,18 @@ export function OpenWaSessionCard({
           onSessionUpdated={onRefresh}
         />
       )}
+
+      <ConfirmDialog
+        isOpen={showForceKillConfirm}
+        title="Force-kill engine process?"
+        description="Send SIGKILL to this session engine process. Use only if the session is stuck or unresponsive."
+        confirmLabel="Force Kill"
+        cancelLabel="Cancel"
+        variant="warning"
+        isLoading={loadingAction === 'force-kill'}
+        onConfirm={() => void handleForceKillConfirmed()}
+        onCancel={() => setShowForceKillConfirm(false)}
+      />
 
       {/* Delete Confirmation Modal Dialog */}
       {showDeleteConfirm && (

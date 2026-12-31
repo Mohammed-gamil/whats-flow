@@ -18,6 +18,7 @@ import {
   findCompatibleTemplates,
   TemplateCompatibility,
 } from '@/lib/template-store';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 
 interface SavedTemplatesSectionProps {
   csvHeaders: string[];
@@ -38,6 +39,7 @@ export function SavedTemplatesSection({
   const [newTemplateName, setNewTemplateName] = useState('');
   const [newTemplateDesc, setNewTemplateDesc] = useState('');
   const [justAppliedId, setJustAppliedId] = useState<string | null>(null);
+  const [pendingDeleteTemplateId, setPendingDeleteTemplateId] = useState<string | null>(null);
 
   const loadTemplates = async () => {
     const list = await fetchServerTemplates();
@@ -60,13 +62,17 @@ export function SavedTemplatesSection({
     setIsSaveModalOpen(false);
   };
 
-  const handleDeleteTemplate = async (id: string, e: React.MouseEvent) => {
+  const handleDeleteTemplate = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (confirm('Are you sure you want to delete this template?')) {
-      const nextList = await deleteTemplateAsync(id);
-      setTemplates(nextList);
-      setCompatibilities(findCompatibleTemplates(csvHeaders, nextList));
-    }
+    setPendingDeleteTemplateId(id);
+  };
+
+  const handleConfirmDeleteTemplate = async () => {
+    if (!pendingDeleteTemplateId) return;
+    const nextList = await deleteTemplateAsync(pendingDeleteTemplateId);
+    setTemplates(nextList);
+    setCompatibilities(findCompatibleTemplates(csvHeaders, nextList));
+    setPendingDeleteTemplateId(null);
   };
 
   const handleApply = (tpl: SavedTemplate) => {
@@ -299,6 +305,17 @@ export function SavedTemplatesSection({
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        isOpen={pendingDeleteTemplateId !== null}
+        title="Delete template?"
+        description="This permanently removes the saved message template from your library."
+        confirmLabel="Delete"
+        cancelLabel="Cancel"
+        variant="danger"
+        onConfirm={() => void handleConfirmDeleteTemplate()}
+        onCancel={() => setPendingDeleteTemplateId(null)}
+      />
     </div>
   );
 }

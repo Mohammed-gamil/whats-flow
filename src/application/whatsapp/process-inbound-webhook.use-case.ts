@@ -20,6 +20,7 @@ import { checkAndApplyAutoDnc, recordInboundLeadReply } from "@/lib/lead-profile
 import { trackContactReach, trackEvent } from "@/lib/telemetry";
 import { sendAutoReactionIfMatched } from "@/lib/auto-react-store";
 import { WhatsAppService } from "@/services/whatsapp-service";
+import { validateSafeMediaUrl } from "@/lib/safe-media-url";
 
 async function findOutreachByPhone(phoneOrJid: string, digits: string) {
   const exactCandidates = Array.from(
@@ -163,6 +164,13 @@ export class ProcessInboundWebhookUseCase {
         "";
 
       if (mediaUrl && mediaUrl.startsWith("http")) {
+        const mediaCheck = await validateSafeMediaUrl(mediaUrl);
+        if (!mediaCheck.ok) {
+          console.warn(
+            `[webhook] Rejected unsafe voice mediaUrl from ${fromJid} (${mediaCheck.reason})`
+          );
+          return { success: true, status: "voice_invalid_media_url" };
+        }
         const mimeType =
           data.mimetype ||
           data.message?.audioMessage?.mimetype ||

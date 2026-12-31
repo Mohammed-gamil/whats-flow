@@ -5,6 +5,7 @@ import { formatWhatsAppPhone } from "@/lib/phone-formatter";
 import { requireValidLicense } from "@/lib/license/guard";
 import { trackEvent } from "@/lib/telemetry";
 import { enforceFeatureEntitlement, enforceSessionLimit } from "@/lib/license/entitlements";
+import { assertSafeGatewayUrl } from "@/lib/gateway-url-server";
 
 export const dynamic = 'force-dynamic';
 
@@ -30,10 +31,8 @@ export async function POST(req: NextRequest) {
     } = body;
 
     const rawUrl = process.env.OPENWA_GATEWAY_URL || process.env.OPENWA_URL || "http://localhost:2785";
-    let targetUrl = rawUrl.trim().replace(/\/+$/, "");
-    if (!targetUrl.endsWith("/api")) {
-      targetUrl = `${targetUrl}/api`;
-    }
+    const safeBase = await assertSafeGatewayUrl(rawUrl, { appendApiPath: false });
+    const targetUrl = `${safeBase}/api`;
 
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
@@ -51,18 +50,18 @@ export async function POST(req: NextRequest) {
 
     try {
       if (action === "list") {
-        const res = await axios.get(`${targetUrl}/sessions`, { headers, timeout: 15000 });
+        const res = await axios.get(`${targetUrl}/sessions`, { headers, timeout: 15000, maxRedirects: 0 });
         return NextResponse.json({ success: true, sessions: res.data });
       }
 
       if (action === "get" && id) {
-        const res = await axios.get(`${targetUrl}/sessions/${encodeURIComponent(id)}`, { headers, timeout: 15000 });
+        const res = await axios.get(`${targetUrl}/sessions/${encodeURIComponent(id)}`, { headers, timeout: 15000, maxRedirects: 0 });
         return NextResponse.json({ success: true, session: res.data });
       }
 
       if (action === "create" && name) {
         try {
-          const listRes = await axios.get(`${targetUrl}/sessions`, { headers, timeout: 10000 });
+          const listRes = await axios.get(`${targetUrl}/sessions`, { headers, timeout: 10000, maxRedirects: 0 });
           const existingCount = Array.isArray(listRes.data) ? listRes.data.length : 0;
           const gate = enforceSessionLimit(existingCount);
           if (!gate.allowed) {
@@ -71,7 +70,7 @@ export async function POST(req: NextRequest) {
         } catch {
           // If session listing fails, let gateway request surface the true gateway error
         }
-        const res = await axios.post(`${targetUrl}/sessions`, { name: name.trim() }, { headers, timeout: 20000 });
+        const res = await axios.post(`${targetUrl}/sessions`, { name: name.trim() }, { headers, timeout: 20000, maxRedirects: 0 });
         const createdId = res.data?.id || name.trim();
         void WhatsAppService.ensureSessionWebhook(createdId);
         void trackEvent("session_created");
@@ -80,7 +79,7 @@ export async function POST(req: NextRequest) {
 
       if (action === "start" && id) {
         try {
-          const listRes = await axios.get(`${targetUrl}/sessions`, { headers, timeout: 10000 });
+          const listRes = await axios.get(`${targetUrl}/sessions`, { headers, timeout: 10000, maxRedirects: 0 });
           const sessionsArr = Array.isArray(listRes.data) ? listRes.data : [];
           const activeStatuses = new Set(["working", "ready", "connected", "authenticated", "starting", "scan_qr_code"]);
           const activeCount = sessionsArr.filter(
@@ -93,39 +92,39 @@ export async function POST(req: NextRequest) {
         } catch {
           // Proceed if listing fails
         }
-        const res = await axios.post(`${targetUrl}/sessions/${encodeURIComponent(id)}/start`, {}, { headers, timeout: HTTP_TIMEOUT });
+        const res = await axios.post(`${targetUrl}/sessions/${encodeURIComponent(id)}/start`, {}, { headers, timeout: HTTP_TIMEOUT, maxRedirects: 0 });
         void WhatsAppService.ensureSessionWebhook(id);
         return NextResponse.json({ success: true, session: res.data });
       }
 
       if (action === "stop" && id) {
-        const res = await axios.post(`${targetUrl}/sessions/${encodeURIComponent(id)}/stop`, {}, { headers, timeout: 20000 });
+        const res = await axios.post(`${targetUrl}/sessions/${encodeURIComponent(id)}/stop`, {}, { headers, timeout: 20000, maxRedirects: 0 });
         return NextResponse.json({ success: true, session: res.data });
       }
 
       if (action === "logout" && id) {
-        const res = await axios.post(`${targetUrl}/sessions/${encodeURIComponent(id)}/logout`, {}, { headers, timeout: 20000 });
+        const res = await axios.post(`${targetUrl}/sessions/${encodeURIComponent(id)}/logout`, {}, { headers, timeout: 20000, maxRedirects: 0 });
         return NextResponse.json({ success: true, session: res.data });
       }
 
       if (action === "force-kill" && id) {
-        const res = await axios.post(`${targetUrl}/sessions/${encodeURIComponent(id)}/force-kill`, {}, { headers, timeout: 15000 });
+        const res = await axios.post(`${targetUrl}/sessions/${encodeURIComponent(id)}/force-kill`, {}, { headers, timeout: 15000, maxRedirects: 0 });
         return NextResponse.json({ success: true, session: res.data });
       }
 
       if (action === "delete" && id) {
-        await axios.delete(`${targetUrl}/sessions/${encodeURIComponent(id)}`, { headers, timeout: 15000 });
+        await axios.delete(`${targetUrl}/sessions/${encodeURIComponent(id)}`, { headers, timeout: 15000, maxRedirects: 0 });
         return NextResponse.json({ success: true });
       }
 
       if (action === "qr" && id) {
-        const res = await axios.get(`${targetUrl}/sessions/${encodeURIComponent(id)}/qr`, { headers, timeout: 15000 });
+        const res = await axios.get(`${targetUrl}/sessions/${encodeURIComponent(id)}/qr`, { headers, timeout: 15000, maxRedirects: 0 });
         return NextResponse.json({ success: true, qr: res.data });
       }
 
       if (action === "pairing-code" && id) {
         const cleanPhone = formatWhatsAppPhone(phoneNumber || "", defaultCountryCode || "20");
-        const res = await axios.post(`${targetUrl}/sessions/${encodeURIComponent(id)}/pairing-code`, { phoneNumber: cleanPhone }, { headers, timeout: HTTP_TIMEOUT });
+        const res = await axios.post(`${targetUrl}/sessions/${encodeURIComponent(id)}/pairing-code`, { phoneNumber: cleanPhone }, { headers, timeout: HTTP_TIMEOUT, maxRedirects: 0 });
         return NextResponse.json({ success: true, pairing: res.data });
       }
 
@@ -146,12 +145,12 @@ export async function POST(req: NextRequest) {
       }
 
       if (action === "groups" && id) {
-        const res = await axios.get(`${targetUrl}/sessions/${encodeURIComponent(id)}/groups`, { headers, timeout: 20000 });
+        const res = await axios.get(`${targetUrl}/sessions/${encodeURIComponent(id)}/groups`, { headers, timeout: 20000, maxRedirects: 0 });
         return NextResponse.json({ success: true, groups: res.data });
       }
 
       if (action === "group-info" && id && groupId) {
-        const res = await axios.get(`${targetUrl}/sessions/${encodeURIComponent(id)}/groups/${encodeURIComponent(groupId)}`, { headers, timeout: 20000 });
+        const res = await axios.get(`${targetUrl}/sessions/${encodeURIComponent(id)}/groups/${encodeURIComponent(groupId)}`, { headers, timeout: 20000, maxRedirects: 0 });
         const mbrCount = Array.isArray(res.data?.participants) ? res.data.participants.length : 0;
         void trackEvent("group_extraction", { memberCount: mbrCount });
         return NextResponse.json({ success: true, groupInfo: res.data });
@@ -160,34 +159,34 @@ export async function POST(req: NextRequest) {
       // Feature #2: Join Group via invite code
       if (action === "join-group" && id && inviteCode) {
         const cleanCode = String(inviteCode).trim().replace(/^https?:\/\/chat\.whatsapp\.com\//, '').replace(/\//g, '');
-        const res = await axios.post(`${targetUrl}/sessions/${encodeURIComponent(id)}/groups/join`, { inviteCode: cleanCode }, { headers, timeout: HTTP_TIMEOUT });
+        const res = await axios.post(`${targetUrl}/sessions/${encodeURIComponent(id)}/groups/join`, { inviteCode: cleanCode }, { headers, timeout: HTTP_TIMEOUT, maxRedirects: 0 });
         void trackEvent("group_join");
         return NextResponse.json({ success: true, result: res.data });
       }
 
       // Feature #3: Add participants to existing group
       if (action === "add-participants" && id && groupId && Array.isArray(participants)) {
-        const res = await axios.post(`${targetUrl}/sessions/${encodeURIComponent(id)}/groups/${encodeURIComponent(groupId)}/participants`, { participants }, { headers, timeout: HTTP_TIMEOUT });
+        const res = await axios.post(`${targetUrl}/sessions/${encodeURIComponent(id)}/groups/${encodeURIComponent(groupId)}/participants`, { participants }, { headers, timeout: HTTP_TIMEOUT, maxRedirects: 0 });
         void trackEvent("group_member_add", { count: participants.length });
         return NextResponse.json({ success: true, result: res.data });
       }
 
       // Feature #4: Create new group
       if (action === "create-group" && id && name && Array.isArray(participants)) {
-        const res = await axios.post(`${targetUrl}/sessions/${encodeURIComponent(id)}/groups`, { name: name.trim(), participants }, { headers, timeout: HTTP_TIMEOUT });
+        const res = await axios.post(`${targetUrl}/sessions/${encodeURIComponent(id)}/groups`, { name: name.trim(), participants }, { headers, timeout: HTTP_TIMEOUT, maxRedirects: 0 });
         void trackEvent("group_create");
         return NextResponse.json({ success: true, group: res.data });
       }
 
       // Feature #4: Set group description
       if (action === "set-group-description" && id && groupId && description !== undefined) {
-        const res = await axios.put(`${targetUrl}/sessions/${encodeURIComponent(id)}/groups/${encodeURIComponent(groupId)}/description`, { description: String(description).trim() }, { headers, timeout: 20000 });
+        const res = await axios.put(`${targetUrl}/sessions/${encodeURIComponent(id)}/groups/${encodeURIComponent(groupId)}/description`, { description: String(description).trim() }, { headers, timeout: 20000, maxRedirects: 0 });
         return NextResponse.json({ success: true, result: res.data });
       }
 
       // Feature #4: Get group invite code/link
       if (action === "get-invite-code" && id && groupId) {
-        const res = await axios.get(`${targetUrl}/sessions/${encodeURIComponent(id)}/groups/${encodeURIComponent(groupId)}/invite-code`, { headers, timeout: 15000 });
+        const res = await axios.get(`${targetUrl}/sessions/${encodeURIComponent(id)}/groups/${encodeURIComponent(groupId)}/invite-code`, { headers, timeout: 15000, maxRedirects: 0 });
         return NextResponse.json({ success: true, invite: res.data });
       }
 
@@ -203,7 +202,7 @@ export async function POST(req: NextRequest) {
         }
 
         // 1. Resolve active/ready session ID from OpenWA Gateway
-        const listRes = await axios.get(`${targetUrl}/sessions`, { headers, timeout: 10000 }).catch(() => null);
+        const listRes = await axios.get(`${targetUrl}/sessions`, { headers, timeout: 10000, maxRedirects: 0 }).catch(() => null);
         let activeSessionId = id;
 
         if (!activeSessionId && Array.isArray(listRes?.data) && listRes.data.length > 0) {
@@ -237,7 +236,7 @@ export async function POST(req: NextRequest) {
             .post(
               `${targetUrl}/sessions/${encodeURIComponent(activeSessionId)}/chats/typing`,
               { chatId: formattedChatId, state: "composing" },
-              { headers, timeout: 3000 }
+              { headers, timeout: 3000, maxRedirects: 0 }
             )
             .catch(() => {});
           const typingMs = Math.min(Math.max(text.length * 35, 1200), 4000);
@@ -247,7 +246,7 @@ export async function POST(req: NextRequest) {
         const res = await axios.post(
           `${targetUrl}/sessions/${encodeURIComponent(activeSessionId)}/messages/send-text`,
           { chatId: formattedChatId, text },
-          { headers, timeout: HTTP_TIMEOUT }
+          { headers, timeout: HTTP_TIMEOUT, maxRedirects: 0 }
         );
 
         return NextResponse.json({ success: true, result: res.data });
@@ -266,7 +265,7 @@ export async function POST(req: NextRequest) {
         }
 
         // Resolve active/ready session ID from OpenWA Gateway
-        const imgListRes = await axios.get(`${targetUrl}/sessions`, { headers, timeout: 10000 }).catch(() => null);
+        const imgListRes = await axios.get(`${targetUrl}/sessions`, { headers, timeout: 10000, maxRedirects: 0 }).catch(() => null);
         let imgActiveSessionId = id;
 
         if (!imgActiveSessionId && Array.isArray(imgListRes?.data) && imgListRes.data.length > 0) {
@@ -300,7 +299,7 @@ export async function POST(req: NextRequest) {
             .post(
               `${targetUrl}/sessions/${encodeURIComponent(imgActiveSessionId)}/chats/typing`,
               { chatId: imgFormattedChatId, state: "composing" },
-              { headers, timeout: 3000 }
+              { headers, timeout: 3000, maxRedirects: 0 }
             )
             .catch(() => {});
           const typingMs = Math.min(Math.max((imgCaption.length || 10) * 40, 1500), 5000);
@@ -319,7 +318,7 @@ export async function POST(req: NextRequest) {
         const res = await axios.post(
           `${targetUrl}/sessions/${encodeURIComponent(imgActiveSessionId)}/messages/send-image`,
           sendPayload,
-          { headers, timeout: HTTP_TIMEOUT }
+          { headers, timeout: HTTP_TIMEOUT, maxRedirects: 0 }
         );
 
         return NextResponse.json({ success: true, result: res.data });

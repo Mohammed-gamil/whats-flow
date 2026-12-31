@@ -226,14 +226,18 @@ export async function startSendWorker(): Promise<void> {
     for (;;) {
       try {
         const kv = await getKv();
-        const lockAcquired = await kv.setnx(WORKER_LOCK_KEY, Date.now().toString(), WORKER_LOCK_TTL_SECONDS);
+        const lockToken = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+        const lockAcquired = await kv.setnx(WORKER_LOCK_KEY, lockToken, WORKER_LOCK_TTL_SECONDS);
         if (lockAcquired) {
           try {
             await drainQueueOnce(async () => {
-              await kv.setex(WORKER_LOCK_KEY, WORKER_LOCK_TTL_SECONDS, Date.now().toString());
+              const renewed = await kv.extendLock(WORKER_LOCK_KEY, lockToken, WORKER_LOCK_TTL_SECONDS);
+              if (!renewed) {
+                throw new Error("worker lease lost");
+              }
             });
           } finally {
-            await kv.del(WORKER_LOCK_KEY);
+            await kv.releaseLock(WORKER_LOCK_KEY, lockToken).catch(() => {});
           }
         }
       } catch (err) {

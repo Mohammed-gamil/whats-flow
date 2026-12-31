@@ -4,6 +4,22 @@ import { enqueueSend, drainQueueOnce } from "./send-queue";
 import axios from "axios";
 import fs from "fs";
 import path from "path";
+import { validateGatewayUrl } from "@/lib/gateway-url";
+import {
+  UpdateWhatsAppSettingsSchema,
+  type UpdateWhatsAppSettingsInput,
+} from "@/domain/whatsapp/validation";
+
+export interface PublicWhatsAppSettings {
+  id: string;
+  gatewayUrl: string;
+  systemPrompt: string;
+  delaySeconds: number;
+  autoReply: boolean;
+  slangEnabled: boolean;
+  updatedAt: Date;
+  hasApiKey: boolean;
+}
 
 export interface ConnectLeadsInput {
   leadIds: string[];
@@ -20,6 +36,13 @@ export interface ConnectLeadsInput {
 }
 
 export class WhatsAppService {
+  private static readonly API_KEY_CACHE_TTL_MS = 30_000;
+  private static apiKeyCache: { value: string; expiresAt: number } | null = null;
+
+  static clearOpenWaApiKeyCache(): void {
+    this.apiKeyCache = null;
+  }
+
   static getOpenWaApiKey(settingsApiKey?: string): string {
     const isCleanKey = (k?: string) => !!k && /^[a-zA-Z0-9._-]{16,256}$/.test(k);
 
@@ -32,30 +55,41 @@ export class WhatsAppService {
       return process.env.API_MASTER_KEY!.trim();
     }
 
-    // 2. Fallback to persisted .api-key files (current whats-flow userData, dev openwa/, legacy paths)
-    const appData = process.env.APPDATA || '';
-    const candidatePaths = [
-      ...(appData ? [
-        path.join(appData, "whats-flow", "openwa-runtime", "data", ".api-key"),
-        path.join(appData, "Whats-Flow", "openwa-runtime", "data", ".api-key"),
-      ] : []),
-      path.join(process.cwd(), "openwa", "data", ".api-key"),
-      path.join(process.cwd(), "data", ".api-key"),
-      path.join(__dirname, "..", "..", "openwa", "data", ".api-key"),
-      path.join(__dirname, "..", "..", "..", "openwa", "data", ".api-key"),
-      ...(appData ? [
-        path.join(appData, "whatsapp-ai-sales-agent", "openwa-runtime", "data", ".api-key"),
-        path.join(appData, "WhatsApp AI Sales Agent", "openwa-runtime", "data", ".api-key"),
-      ] : []),
-    ];
+    // 2. Fallback to persisted .api-key files (cached for 30s to avoid repeated sync disk I/O)
+    const now = Date.now();
+    if (this.apiKeyCache && now < this.apiKeyCache.expiresAt) {
+      if (this.apiKeyCache.value) return this.apiKeyCache.value;
+    } else {
+      const appData = process.env.APPDATA || '';
+      const candidatePaths = [
+        ...(appData ? [
+          path.join(appData, "whats-flow", "openwa-runtime", "data", ".api-key"),
+          path.join(appData, "Whats-Flow", "openwa-runtime", "data", ".api-key"),
+        ] : []),
+        path.join(process.cwd(), "openwa", "data", ".api-key"),
+        path.join(process.cwd(), "data", ".api-key"),
+        path.join(__dirname, "..", "..", "openwa", "data", ".api-key"),
+        path.join(__dirname, "..", "..", "..", "openwa", "data", ".api-key"),
+        ...(appData ? [
+          path.join(appData, "whatsapp-ai-sales-agent", "openwa-runtime", "data", ".api-key"),
+          path.join(appData, "WhatsApp AI Sales Agent", "openwa-runtime", "data", ".api-key"),
+        ] : []),
+      ];
 
-    for (const keyPath of candidatePaths) {
-      try {
-        if (fs.existsSync(keyPath)) {
-          const key = fs.readFileSync(keyPath, "utf-8").trim();
-          if (isCleanKey(key)) return key;
-        }
-      } catch (e) {}
+      let foundKey = "";
+      for (const keyPath of candidatePaths) {
+        try {
+          if (fs.existsSync(keyPath)) {
+            const key = fs.readFileSync(keyPath, "utf-8").trim();
+            if (isCleanKey(key)) {
+              foundKey = key;
+              break;
+            }
+          }
+        } catch (e) {}
+      }
+      this.apiKeyCache = { value: foundKey, expiresAt: now + this.API_KEY_CACHE_TTL_MS };
+      if (foundKey) return foundKey;
     }
 
     if (settingsApiKey && settingsApiKey.trim()) {
@@ -83,12 +117,8 @@ export class WhatsAppService {
       process.env.OPENWA_GATEWAY_URL?.trim() ||
       process.env.OPENWA_URL?.trim() ||
       "http://localhost:2785";
-    let clean = (rawUrl && rawUrl.trim()) || fallback;
-    clean = clean.replace(/\/+$/, "");
-    if (clean.endsWith("/api")) {
-      clean = clean.substring(0, clean.length - 4).replace(/\/+$/, "");
-    }
-    return clean;
+    const candidate = (rawUrl && rawUrl.trim()) || fallback;
+    return validateGatewayUrl(candidate, { appendApiPath: false });
   }
 
   static getEffectiveGatewayUrl(settingsGatewayUrl?: string): string {
@@ -164,7 +194,7 @@ export class WhatsAppService {
       const createRes = await axios.post(
         `${base}/api/sessions`,
         { name: sessionId },
-        { headers, timeout: 5000 }
+        { headers, timeout: 5000, maxRedirects: 0 }
       );
       if (createRes.data && createRes.data.id) {
         return createRes.data.id;
@@ -180,18 +210,19 @@ export class WhatsAppService {
     const webhookUrl =
       process.env.WHATSAPP_WEBHOOK_URL?.trim() ||
       `http://localhost:${process.env.PORT || 3000}/api/whatsapp/webhook`;
+    const webhookSecret = process.env.WHATSAPP_WEBHOOK_SECRET?.trim();
     try {
       const existing = await axios.get(
         `${base}/api/sessions/${sessionUuid}/webhooks`,
-        { headers, timeout: 3000 }
+        { headers, timeout: 3000, maxRedirects: 0 }
       );
       if (Array.isArray(existing.data)) {
         for (const w of existing.data) {
           if (w.url === webhookUrl) {
             await axios.patch(
               `${base}/api/sessions/${sessionUuid}/webhooks/${w.id}`,
-              { active: true, events: ["*"] },
-              { headers, timeout: 3000 }
+              { active: true, events: ["*"], ...(webhookSecret ? { secret: webhookSecret } : {}) },
+              { headers, timeout: 3000, maxRedirects: 0 }
             ).catch(() => {});
             return;
           }
@@ -202,8 +233,8 @@ export class WhatsAppService {
     try {
       await axios.post(
         `${base}/api/sessions/${sessionUuid}/webhooks`,
-        { url: webhookUrl, events: ["*"] },
-        { headers, timeout: 5000 }
+        { url: webhookUrl, events: ["*"], ...(webhookSecret ? { secret: webhookSecret } : {}) },
+        { headers, timeout: 5000, maxRedirects: 0 }
       );
       console.log(`[WhatsAppService] ✅ Webhook registered for session ${sessionUuid} → ${webhookUrl}`);
     } catch (e: any) {
@@ -230,7 +261,7 @@ export class WhatsAppService {
       const res = await axios.post(
         `${base}/api/sessions/${sessionUuid}/messages/send-text`,
         { chatId: targetChatId, text },
-        { headers, timeout: 10000 }
+        { headers, timeout: 10000, maxRedirects: 0 }
       );
       if (!res.data || res.status >= 400) {
         throw new Error(`OpenWA send failed (${res.status})`);
@@ -275,7 +306,7 @@ export class WhatsAppService {
       const res = await axios.post(
         `${base}/api/sessions/${sessionUuid}/messages/send-image`,
         sendPayload,
-        { headers, timeout: 30000 }
+        { headers, timeout: 30000, maxRedirects: 0 }
       );
       if (!res.data || res.status >= 400) {
         throw new Error(`OpenWA send-image failed (${res.status})`);
@@ -309,7 +340,7 @@ export class WhatsAppService {
     try {
       const checkRes = await axios.get(
         `${gatewayUrl}/api/sessions/${sessionUuid}/contacts/check/${digits}`,
-        { headers, timeout: 3000 }
+        { headers, timeout: 3000, maxRedirects: 0 }
       );
       if (checkRes.data?.whatsappId) {
         return checkRes.data.whatsappId;
@@ -398,25 +429,42 @@ Core Guidelines:
     return { ...settings, gatewayUrl: this.normalizeGatewayUrl(settings.gatewayUrl) };
   }
 
-  static async updateSettings(data: {
-    gatewayUrl?: string;
-    apiKey?: string;
-    systemPrompt?: string;
-    delaySeconds?: number;
-    autoReply?: boolean;
-    slangEnabled?: boolean;
-  }) {
+  static toPublicSettings(settings: {
+    id: string;
+    gatewayUrl: string;
+    apiKey?: string | null;
+    systemPrompt: string;
+    delaySeconds: number;
+    autoReply: boolean;
+    slangEnabled: boolean;
+    updatedAt: Date;
+  }): PublicWhatsAppSettings {
+    return {
+      id: settings.id,
+      gatewayUrl: settings.gatewayUrl,
+      systemPrompt: settings.systemPrompt,
+      delaySeconds: settings.delaySeconds,
+      autoReply: settings.autoReply,
+      slangEnabled: settings.slangEnabled,
+      updatedAt: settings.updatedAt,
+      hasApiKey: Boolean(settings.apiKey && settings.apiKey.trim()),
+    };
+  }
+
+  static async updateSettings(data: UpdateWhatsAppSettingsInput) {
+    const validated = UpdateWhatsAppSettingsSchema.parse(data);
+    const gatewayUrl = this.getEffectiveGatewayUrl();
     return prisma.whatsAppSetting.upsert({
       where: { id: "default" },
-      update: data,
+      update: validated,
       create: {
         id: "default",
-        gatewayUrl: data.gatewayUrl || "http://localhost:2785",
-        apiKey: data.apiKey || "",
-        systemPrompt: data.systemPrompt || this.MASTER_SYSTEM_PROMPT,
-        delaySeconds: data.delaySeconds ?? 5,
-        autoReply: data.autoReply ?? true,
-        slangEnabled: data.slangEnabled ?? true,
+        gatewayUrl,
+        apiKey: "",
+        systemPrompt: validated.systemPrompt || this.MASTER_SYSTEM_PROMPT,
+        delaySeconds: validated.delaySeconds ?? 5,
+        autoReply: validated.autoReply ?? true,
+        slangEnabled: validated.slangEnabled ?? true,
       },
     });
   }
@@ -451,7 +499,7 @@ Core Guidelines:
               try {
                 const qrRes = await axios.get(
                   `${settings.gatewayUrl}/api/sessions/${matched.id}/qr`,
-                  { headers, timeout: 3000 }
+                  { headers, timeout: 3000, maxRedirects: 0 }
                 );
                 if (qrRes.data && (qrRes.data.qrCode || qrRes.data.qr)) {
                   qrCodeUrl = qrRes.data.qrCode || qrRes.data.qr;
@@ -512,14 +560,14 @@ Core Guidelines:
       await axios.post(
         `${settings.gatewayUrl}/api/sessions/${openwaSessionId}/start`,
         {},
-        { headers, timeout: 60000 }
+        { headers, timeout: 60000, maxRedirects: 0 }
       );
     } catch (e: any) {}
 
     try {
       const statusRes = await axios.get(
         `${settings.gatewayUrl}/api/sessions/${openwaSessionId}`,
-        { headers, timeout: 5000 }
+        { headers, timeout: 5000, maxRedirects: 0 }
       );
       const currentStatus = (statusRes.data?.status || "").toLowerCase();
       if (statusRes.data && (currentStatus === "ready" || currentStatus === "connected" || currentStatus === "working")) {
@@ -542,7 +590,7 @@ Core Guidelines:
       try {
         const qrRes = await axios.get(
           `${settings.gatewayUrl}/api/sessions/${openwaSessionId}/qr`,
-          { headers, timeout: 4000 }
+          { headers, timeout: 4000, maxRedirects: 0 }
         );
 
         if (qrRes.data) {
@@ -587,14 +635,14 @@ Core Guidelines:
       await axios.post(
         `${settings.gatewayUrl}/api/sessions/${openwaSessionId}/stop`,
         {},
-        { headers, timeout: 5000 }
+        { headers, timeout: 5000, maxRedirects: 0 }
       );
     } catch (e) {}
 
     try {
       await axios.delete(
         `${settings.gatewayUrl}/api/sessions/${openwaSessionId}`,
-        { headers, timeout: 5000 }
+        { headers, timeout: 5000, maxRedirects: 0 }
       );
     } catch (e) {}
 
@@ -605,7 +653,7 @@ Core Guidelines:
       const createRes = await axios.post(
         `${settings.gatewayUrl}/api/sessions`,
         { name: sessionId },
-        { headers, timeout: 8000 }
+        { headers, timeout: 8000, maxRedirects: 0 }
       );
       if (createRes.data && createRes.data.id) {
         newOpenwaId = createRes.data.id;
@@ -616,7 +664,7 @@ Core Guidelines:
       await axios.post(
         `${settings.gatewayUrl}/api/sessions/${newOpenwaId}/start`,
         {},
-        { headers, timeout: 60000 }
+        { headers, timeout: 60000, maxRedirects: 0 }
       );
     } catch (e) {}
 
@@ -625,7 +673,7 @@ Core Guidelines:
       try {
         const qrRes = await axios.get(
           `${settings.gatewayUrl}/api/sessions/${newOpenwaId}/qr`,
-          { headers, timeout: 4000 }
+          { headers, timeout: 4000, maxRedirects: 0 }
         );
 
         if (qrRes.data) {
@@ -680,7 +728,7 @@ Core Guidelines:
       await axios.post(
         `${settings.gatewayUrl}/api/sessions/${openwaSessionId}/start`,
         {},
-        { headers, timeout: 8000 }
+        { headers, timeout: 8000, maxRedirects: 0 }
       );
     } catch (e) {}
 
@@ -688,7 +736,7 @@ Core Guidelines:
       const res = await axios.post(
         `${settings.gatewayUrl}/api/sessions/${openwaSessionId}/pairing-code`,
         { phoneNumber },
-        { headers, timeout: 10000 }
+        { headers, timeout: 10000, maxRedirects: 0 }
       );
 
       const pairingCode = res.data?.pairingCode || res.data?.code || res.data;
@@ -976,7 +1024,7 @@ Core Guidelines:
     const res = await axios.post(
       `${base}/api/sessions/${sessionUuid}/messages/send-text`,
       { chatId: formattedChatId, text },
-      { headers, timeout: 10000 }
+      { headers, timeout: 10000, maxRedirects: 0 }
     );
     if (res.status >= 400) throw new Error(`OpenWA send failed (${res.status})`);
     await setLastSentAt(outreach.contactPhone);

@@ -36,6 +36,7 @@ import {
 import { buildRecipientQueue } from '@/lib/template-engine';
 import { addExecutionLog, createInitialExecutionState } from '@/lib/automation-engine';
 import { QuartPixelAccent } from '@/components/ui/MotionPrimitives';
+import { useToast } from '@/components/ui/ToastProvider';
 import type { VariationInsightItem } from './CampaignRightRail';
 
 interface AutomationMonitorSectionProps {
@@ -65,6 +66,7 @@ export function AutomationMonitorSection({
   onStateChange,
   onInsightsChange,
 }: AutomationMonitorSectionProps) {
+  const { showError, showStatus } = useToast();
   const [executionState, setExecutionState] = useState<AutomationExecutionState>({
     status: 'idle',
     currentIndex: 0,
@@ -252,11 +254,11 @@ export function AutomationMonitorSection({
    */
   const handleStartAutomation = async () => {
     if (rows.length === 0) {
-      alert('Please upload a CSV file with valid recipient rows first.');
+      showError('Please upload a CSV file with valid recipient rows first.');
       return;
     }
     if (variations.every((v) => !v.content.trim())) {
-      alert('Please compose at least one message variation before starting.');
+      showError('Please compose at least one message variation before starting.');
       return;
     }
 
@@ -305,10 +307,10 @@ export function AutomationMonitorSection({
       if (data.success && data.state) {
         setExecutionState(data.state);
       } else {
-        alert(data.error || 'Failed to start background automation');
+        showError(data.error || 'Failed to start background automation');
       }
     } catch (e: any) {
-      alert('Network error starting background automation: ' + (e.message || String(e)));
+      showError('Network error starting background automation: ' + (e.message || String(e)));
     } finally {
       setIsActionLoading(false);
     }
@@ -349,11 +351,11 @@ export function AutomationMonitorSection({
       if (data.success && data.state) {
         setExecutionState(data.state);
       } else {
-        alert(data.error || 'Failed to restore saved campaign');
+        showError(data.error || 'Failed to restore saved campaign');
       }
       if (Array.isArray(data.savedCampaigns)) setSavedCampaigns(data.savedCampaigns);
     } catch (e: any) {
-      alert('Network error restoring campaign: ' + (e.message || String(e)));
+      showError('Network error restoring campaign: ' + (e.message || String(e)));
     } finally {
       setIsActionLoading(false);
     }
@@ -477,10 +479,10 @@ export function AutomationMonitorSection({
       if (data.success && data.state) {
         setExecutionState(data.state);
       } else {
-        alert(data.error || 'Failed to retry messages');
+        showError(data.error || 'Failed to retry messages');
       }
     } catch (e: any) {
-      alert('Error retrying failed messages: ' + (e.message || String(e)));
+      showError('Error retrying failed messages: ' + (e.message || String(e)));
     } finally {
       setIsActionLoading(false);
     }
@@ -572,7 +574,7 @@ export function AutomationMonitorSection({
   const handleExportFailedCsv = () => {
     const failedItems = executionState.queue.filter((q) => q.status === 'failed');
     if (failedItems.length === 0) {
-      alert('No failed recipients to export.');
+      showStatus('No failed recipients to export.');
       return;
     }
 

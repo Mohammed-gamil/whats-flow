@@ -18,6 +18,7 @@ import { LicenseGate, ClientLicenseStatus } from '@/components/LicenseGate';
 import { LicenseBadge } from '@/components/LicenseBadge';
 import { TermsModal } from '@/components/TermsModal';
 import { UpdateBanner } from '@/components/UpdateBanner';
+import { ToastProvider } from '@/components/ui/ToastProvider';
 import { CsvParseResult } from '@/types/automation';
 import {
   QuartLogoMark,
@@ -487,10 +488,12 @@ function WorkspaceShell({
 
 export default function HomePage() {
   return (
-    <LicenseGate>
-      {(licStatus, refreshLic) => (
-        <WorkspaceShell licStatus={licStatus} refreshLic={refreshLic} />
-      )}
-    </LicenseGate>
+    <ToastProvider>
+      <LicenseGate>
+        {(licStatus, refreshLic) => (
+          <WorkspaceShell licStatus={licStatus} refreshLic={refreshLic} />
+        )}
+      </LicenseGate>
+    </ToastProvider>
   );
 }

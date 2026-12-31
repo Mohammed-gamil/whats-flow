@@ -15,6 +15,7 @@ import {
   CreditCard,
 } from 'lucide-react';
 import type { ClientLicenseStatus } from './LicenseGate';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 
 interface LicenseBadgeProps {
   status: ClientLicenseStatus;
@@ -26,6 +27,7 @@ export function LicenseBadge({ status, onRefresh, compact = false }: LicenseBadg
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [confirmDeactivateOpen, setConfirmDeactivateOpen] = useState(false);
 
   const days = status.usage?.daysRemaining ?? status.daysRemaining ?? 0;
   const isExpiringSoon = days <= 5;
@@ -63,8 +65,7 @@ export function LicenseBadge({ status, onRefresh, compact = false }: LicenseBadg
     setOpen(false);
   };
 
-  const handleDeactivate = async () => {
-    if (!confirm('Deactivate this PC so you can transfer your license to another machine?')) return;
+  const handleDeactivateConfirmed = async () => {
     setBusy(true);
     try {
       await fetch('/api/license', {
@@ -72,6 +73,7 @@ export function LicenseBadge({ status, onRefresh, compact = false }: LicenseBadg
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'deactivate' }),
       });
+      setConfirmDeactivateOpen(false);
       setOpen(false);
       await onRefresh();
     } finally {
@@ -290,7 +292,7 @@ export function LicenseBadge({ status, onRefresh, compact = false }: LicenseBadg
 
               <button
                 type="button"
-                onClick={() => void handleDeactivate()}
+                onClick={() => setConfirmDeactivateOpen(true)}
                 disabled={busy}
                 className="py-2 px-3 rounded-full bg-red-50 hover:bg-red-100 dark:bg-red-500/15 dark:hover:bg-red-500/25 border border-red-300 dark:border-red-500/30 text-xs font-semibold text-[#EA0038] dark:text-red-300 flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
@@ -301,6 +303,18 @@ export function LicenseBadge({ status, onRefresh, compact = false }: LicenseBadg
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        isOpen={confirmDeactivateOpen}
+        title="Deactivate this PC?"
+        description="This releases your license seat on this computer so you can transfer it to another machine."
+        confirmLabel="Deactivate"
+        cancelLabel="Cancel"
+        variant="danger"
+        isLoading={busy}
+        onConfirm={() => void handleDeactivateConfirmed()}
+        onCancel={() => setConfirmDeactivateOpen(false)}
+      />
     </>
   );
 }

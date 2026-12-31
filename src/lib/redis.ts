@@ -7,6 +7,8 @@ export interface Kv {
   setex(key: string, ttlSeconds: number, value: string): Promise<void>;
   setnx(key: string, value: string, ttlSeconds?: number): Promise<boolean>;
   del(key: string): Promise<void>;
+  extendLock(key: string, token: string, ttlSeconds: number): Promise<boolean>;
+  releaseLock(key: string, token: string): Promise<boolean>;
   exists(key: string): Promise<boolean>;
   hset(key: string, field: string, value: string): Promise<void>;
   hget(key: string, field: string): Promise<string | null>;
@@ -49,6 +51,20 @@ class RedisKv implements Kv {
   async del(key: string) {
     if (!key) return;
     await this.client.del(key);
+  }
+  async extendLock(key: string, token: string, ttlSeconds: number) {
+    if (!key || !token) return false;
+    const script =
+      "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('EXPIRE', KEYS[1], ARGV[2]) else return 0 end";
+    const res = await this.client.eval(script, 1, key, token, String(ttlSeconds));
+    return Number(res) === 1;
+  }
+  async releaseLock(key: string, token: string) {
+    if (!key || !token) return false;
+    const script =
+      "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) else return 0 end";
+    const res = await this.client.eval(script, 1, key, token);
+    return Number(res) === 1;
   }
   async exists(key: string) {
     if (!key) return false;
@@ -150,6 +166,20 @@ class MemoryKv implements Kv {
     this.store.delete(key);
     this.lists.delete(key);
     this.zsets.delete(key);
+  }
+  async extendLock(key: string, token: string, ttlSeconds: number) {
+    if (!key || !token || this.isExpired(key)) return false;
+    const entry = this.store.get(key);
+    if (!entry || entry.value !== token) return false;
+    this.store.set(key, { value: entry.value, expiresAt: Date.now() + ttlSeconds * 1000 });
+    return true;
+  }
+  async releaseLock(key: string, token: string) {
+    if (!key || !token || this.isExpired(key)) return false;
+    const entry = this.store.get(key);
+    if (!entry || entry.value !== token) return false;
+    this.store.delete(key);
+    return true;
   }
   async exists(key: string) {
     this.prune(key);

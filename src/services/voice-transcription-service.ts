@@ -1,21 +1,62 @@
+import http from "http";
+import https from "https";
 import axios from "axios";
 import FormData from "form-data";
+import {
+  createPinnedLookup,
+  MAX_VOICE_MEDIA_BYTES,
+  validateSafeMediaUrl,
+} from "@/lib/safe-media-url";
 
 export class VoiceTranscriptionService {
   static async transcribeUrl(
     mediaUrl: string,
     mimeType: string = "audio/ogg; codecs=opus"
   ): Promise<string> {
+    const validation = await validateSafeMediaUrl(mediaUrl);
+    if (!validation.ok) {
+      console.warn(
+        `[VoiceTranscription] Blocked unsafe media URL (${validation.reason})`
+      );
+      return "";
+    }
+
+    let buffer: Buffer;
+    try {
+      const lookup = createPinnedLookup(
+        validation.pinnedAddress,
+        validation.pinnedFamily
+      );
+      const httpAgent = new http.Agent({ lookup, keepAlive: false });
+      const httpsAgent = new https.Agent({ lookup, keepAlive: false });
+      const audioRes = await axios.get<Buffer>(mediaUrl, {
+        responseType: "arraybuffer",
+        timeout: 20000,
+        maxRedirects: 0,
+        maxContentLength: MAX_VOICE_MEDIA_BYTES,
+        maxBodyLength: MAX_VOICE_MEDIA_BYTES,
+        httpAgent,
+        httpsAgent,
+      });
+      buffer = Buffer.from(audioRes.data);
+    } catch (err: any) {
+      console.warn(
+        "[VoiceTranscription] Media download failed:",
+        err?.message
+      );
+      return "";
+    }
+
     const deepgramKey = process.env.DEEPGRAM_API_KEY;
     if (deepgramKey) {
       try {
         const res = await axios.post(
           "https://api.deepgram.com/v1/listen?model=nova-2&language=ar&detect_language=true&punctuate=true",
-          { url: mediaUrl },
+          buffer,
           {
             headers: {
               Authorization: `Token ${deepgramKey}`,
-              "Content-Type": "application/json",
+              "Content-Type": mimeType,
             },
             timeout: 20000,
           }
@@ -37,12 +78,6 @@ export class VoiceTranscriptionService {
     const openaiKey = process.env.OPENAI_API_KEY;
     if (openaiKey) {
       try {
-        const audioRes = await axios.get<Buffer>(mediaUrl, {
-          responseType: "arraybuffer",
-          timeout: 20000,
-        });
-        const buffer = Buffer.from(audioRes.data);
-
         const form = new FormData();
         form.append("file", buffer, {
           filename: "voice.ogg",

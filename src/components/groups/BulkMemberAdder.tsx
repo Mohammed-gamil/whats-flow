@@ -258,7 +258,7 @@ export function BulkMemberAdder({ sessions, selectedSessionId }: BulkMemberAdder
               value={targetGroupId}
               onChange={(e) => setTargetGroupId(e.target.value)}
               disabled={isRunning || loadingGroups}
-              className="w-full bg-[#0d2530] border border-white/10 rounded-lg p-2.5 text-xs text-white font-mono font-bold focus:outline-none focus:border-[#f05a28]"
+              className="w-full bg-[#0d2530] border border-white/10 rounded-lg p-2.5 text-xs text-white font-mono font-bold focus:border-[#f05a28]"
             >
               {groups.map((g) => (
                 <option key={g.id} value={g.id}>
@@ -289,7 +289,7 @@ export function BulkMemberAdder({ sessions, selectedSessionId }: BulkMemberAdder
               placeholder="01012345678&#10;01198765432&#10;201234567890"
               rows={6}
               disabled={isRunning}
-              className="w-full bg-[#081419] border border-white/10 rounded-xl p-3 text-xs font-mono text-white focus:outline-none focus:border-[#f05a28]"
+              className="w-full bg-[#081419] border border-white/10 rounded-xl p-3 text-xs font-mono text-white focus:border-[#f05a28]"
             />
           </div>
 

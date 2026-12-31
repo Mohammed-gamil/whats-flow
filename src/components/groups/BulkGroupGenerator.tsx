@@ -337,7 +337,7 @@ export function BulkGroupGenerator({ sessions, selectedSessionId }: BulkGroupGen
                 onChange={(e) => setGroupName(e.target.value)}
                 placeholder="e.g., VIP Sales Leads 2026"
                 disabled={isRunning}
-                className="w-full bg-[#0d2530] border border-white/10 rounded-xl p-2.5 text-xs text-white focus:outline-none focus:border-[#f05a28]"
+                className="w-full bg-[#0d2530] border border-white/10 rounded-xl p-2.5 text-xs text-white focus:border-[#f05a28]"
               />
             </div>
 
@@ -349,7 +349,7 @@ export function BulkGroupGenerator({ sessions, selectedSessionId }: BulkGroupGen
                 placeholder="Welcome to our official WhatsApp sales group!"
                 rows={2}
                 disabled={isRunning}
-                className="w-full bg-[#0d2530] border border-white/10 rounded-xl p-2 text-xs text-white focus:outline-none focus:border-[#f05a28]"
+                className="w-full bg-[#0d2530] border border-white/10 rounded-xl p-2 text-xs text-white focus:border-[#f05a28]"
               />
             </div>
           </div>
@@ -375,7 +375,7 @@ export function BulkGroupGenerator({ sessions, selectedSessionId }: BulkGroupGen
               placeholder="01012345678&#10;01198765432&#10;201234567890"
               rows={5}
               disabled={isRunning}
-              className="w-full bg-[#081419] border border-white/10 rounded-xl p-3 text-xs font-mono text-white focus:outline-none focus:border-[#f05a28]"
+              className="w-full bg-[#081419] border border-white/10 rounded-xl p-3 text-xs font-mono text-white focus:border-[#f05a28]"
             />
           </div>
 

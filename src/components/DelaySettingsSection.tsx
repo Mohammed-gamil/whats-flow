@@ -167,7 +167,7 @@ export function DelaySettingsSection({
                   step={5}
                   value={currentSeconds}
                   onChange={(e) => handleSecondsChange(parseInt(e.target.value) || 5)}
-                  className="w-36 bg-[#081419] border border-white/10 rounded-xl p-3 text-sm font-bold font-mono text-white text-center focus:outline-none focus:border-[#f05a28] shadow-inner"
+                  className="w-36 bg-[#081419] border border-white/10 rounded-xl p-3 text-sm font-bold font-mono text-white text-center focus:border-[#f05a28] shadow-inner"
                 />
                 <span className="absolute right-3 top-3 text-xs text-white/40 font-mono pointer-events-none">
                   sec

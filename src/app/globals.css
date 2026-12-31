@@ -26,6 +26,63 @@
     --color-cyan-500: #06b6d4;
     --color-indigo-600: #4f46e5;
   }
+
+  /* Global WCAG 2.2 AA :focus-visible indicator (SC 2.4.7, SC 1.4.11, Technique C40) */
+  a:focus-visible,
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  summary:focus-visible,
+  [tabindex]:not([tabindex="-1"]):focus-visible,
+  [role="button"]:focus-visible {
+    outline: 2px solid var(--color-brand-light);
+    outline-offset: 2px;
+    box-shadow: 0 0 0 2px var(--color-surface-deep), 0 0 0 5px #ffffff;
+  }
+
+  @media (forced-colors: active) {
+    a:focus-visible,
+    button:focus-visible,
+    input:focus-visible,
+    select:focus-visible,
+    textarea:focus-visible,
+    summary:focus-visible,
+    [tabindex]:not([tabindex="-1"]):focus-visible,
+    [role="button"]:focus-visible {
+      outline: 2px solid Highlight;
+      outline-offset: 2px;
+      box-shadow: none;
+    }
+  }
+}
+
+@layer components {
+  .focus-ring-base:focus-visible {
+    outline: 2px solid var(--color-brand-light);
+    outline-offset: 2px;
+    box-shadow: 0 0 0 2px var(--color-surface-deep), 0 0 0 5px #ffffff;
+  }
+
+  .focus-ring-inset:focus-visible {
+    outline: 2px solid var(--color-brand-light);
+    outline-offset: -2px;
+    box-shadow: inset 0 0 0 3px var(--color-surface-deep), inset 0 0 0 4px #ffffff;
+  }
+
+  @media (forced-colors: active) {
+    .focus-ring-base:focus-visible {
+      outline: 2px solid Highlight;
+      outline-offset: 2px;
+      box-shadow: none;
+    }
+
+    .focus-ring-inset:focus-visible {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+      box-shadow: none;
+    }
+  }
 }
 
 html, body {

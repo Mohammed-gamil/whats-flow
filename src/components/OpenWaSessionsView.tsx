@@ -238,7 +238,7 @@ export function OpenWaSessionsView() {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search sessions by name, UUID, or phone number..."
-              className="w-full bg-[#081419] border border-white/10 rounded-lg pl-9 pr-3 py-1.5 text-xs text-white focus:outline-none focus:border-[#f05a28]"
+              className="w-full bg-[#081419] border border-white/10 rounded-lg pl-9 pr-3 py-1.5 text-xs text-white focus:border-[#f05a28]"
             />
           </div>
 
@@ -247,7 +247,7 @@ export function OpenWaSessionsView() {
             <select
               value={filterStatus}
               onChange={(e) => setFilterStatus(e.target.value)}
-              className="bg-[#081419] border border-white/10 text-white text-xs rounded-lg px-3 py-1.5 font-mono focus:outline-none focus:border-[#f05a28]"
+              className="bg-[#081419] border border-white/10 text-white text-xs rounded-lg px-3 py-1.5 font-mono focus:border-[#f05a28]"
             >
               <option value="all">All Statuses ({totalSessions})</option>
               <option value="ready">Ready ({readyCount})</option>

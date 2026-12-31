@@ -2,9 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { encryptSecret, isMaskedPlaceholder, maskSecret } from '@/lib/crypto-vault';
-import { LLM_PROVIDER_PRESETS } from '@/lib/llm-client';
+import { LLM_PROVIDER_PRESETS, LlmProviderId } from '@/lib/llm-client';
 import { requireValidLicense } from '@/lib/license/guard';
 import { getAutoReactConfig, saveAutoReactConfig } from '@/lib/auto-react-store';
+import { assertSafeOutboundUrl, OutboundUrlValidationError } from '@/lib/outbound-url';
 
 export const dynamic = 'force-dynamic';
 
@@ -163,6 +164,24 @@ export async function POST(req: NextRequest) {
     const data = parsed.data;
     const existingSys = await prisma.systemSetting.findUnique({ where: { id: 'default' } });
 
+    const effectiveProvider = (data.llmProvider || existingSys?.llmProvider || 'openai') as LlmProviderId;
+    if (data.llmBaseUrl !== undefined && data.llmBaseUrl.trim()) {
+      await assertSafeOutboundUrl(data.llmBaseUrl.trim(), {
+        allowLoopbackHttp: effectiveProvider === 'ollama',
+        label: 'LLM Base URL',
+      });
+    }
+
+    if (data.llmCustomPrompt && data.llmCustomPrompt.includes('GOOGLE_CALENDAR_URL=')) {
+      const calMatch = data.llmCustomPrompt.match(/GOOGLE_CALENDAR_URL=([^\s]+)/);
+      if (calMatch?.[1]) {
+        await assertSafeOutboundUrl(calMatch[1], {
+          allowLoopbackHttp: false,
+          label: 'Google Calendar Webhook URL',
+        });
+      }
+    }
+
     let nextApiKey = existingSys?.llmApiKey || '';
     if (data.clearApiKey) {
       nextApiKey = '';
@@ -281,6 +300,9 @@ export async function POST(req: NextRequest) {
       fallbackApiKeyMasked: maskSecret(nextFallbackApiKey),
     });
   } catch (error: any) {
+    if (error instanceof OutboundUrlValidationError) {
+      return NextResponse.json({ success: false, error: error.message }, { status: 400 });
+    }
     return NextResponse.json({ success: false, error: error?.message || 'Failed to save LLM settings' }, { status: 500 });
   }
 }

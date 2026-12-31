@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { assertSafeOutboundUrl } from '@/lib/outbound-url';
 
 export type LlmProviderId =
   | 'openai'
@@ -155,10 +156,16 @@ async function callSingleProvider(
     throw new Error(`Missing API key for ${preset.label}`);
   }
 
+  const allowLoopbackHttp = provider === 'ollama';
+
   // 1. Google Gemini Native API (uses system_instruction for optimal caching/separation)
   if (provider === 'gemini') {
     const base = (cfg.baseUrl || preset.baseUrl).replace(/\/+$/, '');
-    const url = `${base}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(cfg.apiKey.trim())}`;
+    const safeUrl = await assertSafeOutboundUrl(
+      `${base}/models/${encodeURIComponent(model)}:generateContent`,
+      { allowLoopbackHttp, label: 'LLM Base URL' }
+    );
+    const url = `${safeUrl.href}?key=${encodeURIComponent(cfg.apiKey.trim())}`;
     const contents = messages
       .filter((m) => m.role !== 'system' && m.content.trim())
       .map((m) => ({
@@ -176,7 +183,13 @@ async function callSingleProvider(
           maxOutputTokens: maxTokens,
         },
       },
-      { headers: { 'Content-Type': 'application/json' }, timeout }
+      {
+        headers: { 'Content-Type': 'application/json' },
+        timeout,
+        maxRedirects: 0,
+        httpAgent: safeUrl.httpAgent,
+        httpsAgent: safeUrl.httpsAgent,
+      }
     );
 
     const text = res.data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || '';
@@ -194,7 +207,11 @@ async function callSingleProvider(
 
   // 2. Anthropic Messages API (with ephemeral prompt caching on system block)
   if (provider === 'anthropic') {
-    const url = (cfg.baseUrl || preset.baseUrl).trim();
+    const rawUrl = (cfg.baseUrl || preset.baseUrl).trim();
+    const safeUrl = await assertSafeOutboundUrl(rawUrl, {
+      allowLoopbackHttp,
+      label: 'LLM Base URL',
+    });
     const cleanMsgs = messages
       .filter((m) => m.role !== 'system' && m.content.trim())
       .map((m) => ({
@@ -203,7 +220,7 @@ async function callSingleProvider(
       }));
 
     const res = await axios.post(
-      url,
+      safeUrl.href,
       {
         model,
         max_tokens: maxTokens,
@@ -224,6 +241,9 @@ async function callSingleProvider(
           'anthropic-version': '2023-06-01',
         },
         timeout,
+        maxRedirects: 0,
+        httpAgent: safeUrl.httpAgent,
+        httpsAgent: safeUrl.httpsAgent,
       }
     );
 
@@ -250,6 +270,11 @@ async function callSingleProvider(
     throw new Error('Custom provider requires a Base URL.');
   }
 
+  const safeEndpoint = await assertSafeOutboundUrl(endpoint, {
+    allowLoopbackHttp,
+    label: 'LLM Base URL',
+  });
+
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
   };
@@ -267,14 +292,20 @@ async function callSingleProvider(
   ];
 
   const res = await axios.post(
-    endpoint,
+    safeEndpoint.href,
     {
       model,
       messages: payloadMessages,
       temperature,
       max_tokens: maxTokens,
     },
-    { headers, timeout }
+    {
+      headers,
+      timeout,
+      maxRedirects: 0,
+      httpAgent: safeEndpoint.httpAgent,
+      httpsAgent: safeEndpoint.httpsAgent,
+    }
   );
 
   const text = res.data?.choices?.[0]?.message?.content?.trim() || '';

@@ -8,6 +8,11 @@ import { validateGatewayUrl } from "@/lib/gateway-url";
 import { decryptSecret, encryptSecret, maskSecret } from "@/lib/crypto-vault";
 import { getOrCreateWebhookSecret } from "@/lib/webhook-secret";
 import {
+  assertSafeOutboundUrl,
+  validateOutboundUrlSyntax,
+  type ValidatedOutboundUrl,
+} from "@/lib/outbound-url";
+import {
   UpdateWhatsAppSettingsSchema,
   type UpdateWhatsAppSettingsInput,
 } from "@/domain/whatsapp/validation";
@@ -124,7 +129,23 @@ export class WhatsAppService {
       process.env.OPENWA_URL?.trim() ||
       "http://localhost:2785";
     const candidate = (rawUrl && rawUrl.trim()) || fallback;
+    validateOutboundUrlSyntax(candidate, {
+      allowLoopbackHttp: true,
+      label: "Gateway URL",
+    });
     return validateGatewayUrl(candidate, { appendApiPath: false });
+  }
+
+  private static async resolveSafeGateway(rawUrl?: string): Promise<{
+    base: string;
+    safe: ValidatedOutboundUrl;
+  }> {
+    const base = this.normalizeGatewayUrl(rawUrl);
+    const safe = await assertSafeOutboundUrl(base, {
+      allowLoopbackHttp: true,
+      label: "Gateway URL",
+    });
+    return { base, safe };
   }
 
   static getEffectiveGatewayUrl(settingsGatewayUrl?: string): string {
@@ -149,12 +170,15 @@ export class WhatsAppService {
     headers: Record<string, string>,
     options?: { requireWorking?: boolean }
   ): Promise<string> {
-    const base = this.normalizeGatewayUrl(gatewayUrl);
+    const { base, safe } = await this.resolveSafeGateway(gatewayUrl);
     const requireWorking = Boolean(options?.requireWorking);
     try {
       const listRes = await axios.get(`${base}/api/sessions`, {
         headers,
         timeout: 3000,
+        maxRedirects: 0,
+        httpAgent: safe.httpAgent,
+        httpsAgent: safe.httpsAgent,
       });
       if (Array.isArray(listRes.data) && listRes.data.length > 0) {
         const exact = listRes.data.find(
@@ -200,7 +224,13 @@ export class WhatsAppService {
       const createRes = await axios.post(
         `${base}/api/sessions`,
         { name: sessionId },
-        { headers, timeout: 5000, maxRedirects: 0 }
+        {
+          headers,
+          timeout: 5000,
+          maxRedirects: 0,
+          httpAgent: safe.httpAgent,
+          httpsAgent: safe.httpsAgent,
+        }
       );
       if (createRes.data && createRes.data.id) {
         return createRes.data.id;
@@ -211,7 +241,7 @@ export class WhatsAppService {
   }
 
   static async ensureWebhook(sessionIdentifier: string, gatewayUrl: string, headers: Record<string, string>) {
-    const base = this.normalizeGatewayUrl(gatewayUrl);
+    const { base, safe } = await this.resolveSafeGateway(gatewayUrl);
     const sessionUuid = await this.resolveSessionUuid(sessionIdentifier, gatewayUrl, headers);
     const webhookUrl =
       process.env.WHATSAPP_WEBHOOK_URL?.trim() ||
@@ -220,7 +250,13 @@ export class WhatsAppService {
     try {
       const existing = await axios.get(
         `${base}/api/sessions/${sessionUuid}/webhooks`,
-        { headers, timeout: 3000, maxRedirects: 0 }
+        {
+          headers,
+          timeout: 3000,
+          maxRedirects: 0,
+          httpAgent: safe.httpAgent,
+          httpsAgent: safe.httpsAgent,
+        }
       );
       if (Array.isArray(existing.data)) {
         for (const w of existing.data) {
@@ -228,7 +264,13 @@ export class WhatsAppService {
             await axios.patch(
               `${base}/api/sessions/${sessionUuid}/webhooks/${w.id}`,
               { active: true, events: ["*"], secret: webhookSecret },
-              { headers, timeout: 3000, maxRedirects: 0 }
+              {
+                headers,
+                timeout: 3000,
+                maxRedirects: 0,
+                httpAgent: safe.httpAgent,
+                httpsAgent: safe.httpsAgent,
+              }
             ).catch(() => {});
             return;
           }
@@ -240,7 +282,13 @@ export class WhatsAppService {
       await axios.post(
         `${base}/api/sessions/${sessionUuid}/webhooks`,
         { url: webhookUrl, events: ["*"], secret: webhookSecret },
-        { headers, timeout: 5000, maxRedirects: 0 }
+        {
+          headers,
+          timeout: 5000,
+          maxRedirects: 0,
+          httpAgent: safe.httpAgent,
+          httpsAgent: safe.httpsAgent,
+        }
       );
       console.log(`[WhatsAppService] ✅ Webhook registered for session ${sessionUuid} → ${webhookUrl}`);
     } catch (e: any) {
@@ -256,7 +304,7 @@ export class WhatsAppService {
     const settings = await this.getSettings();
     const apiKey = this.getOpenWaApiKey(settings.apiKey);
     const headers = this.getHeaders(apiKey);
-    const base = this.getEffectiveGatewayUrl(settings.gatewayUrl);
+    const { base, safe } = await this.resolveSafeGateway(this.getEffectiveGatewayUrl(settings.gatewayUrl));
     const sessionUuid = await this.resolveSessionUuid(session.sessionId, base, headers, {
       requireWorking: true,
     });
@@ -267,7 +315,13 @@ export class WhatsAppService {
       const res = await axios.post(
         `${base}/api/sessions/${sessionUuid}/messages/send-text`,
         { chatId: targetChatId, text },
-        { headers, timeout: 10000, maxRedirects: 0 }
+        {
+          headers,
+          timeout: 10000,
+          maxRedirects: 0,
+          httpAgent: safe.httpAgent,
+          httpsAgent: safe.httpsAgent,
+        }
       );
       if (!res.data || res.status >= 400) {
         throw new Error(`OpenWA send failed (${res.status})`);
@@ -289,7 +343,7 @@ export class WhatsAppService {
     const settings = await this.getSettings();
     const apiKey = this.getOpenWaApiKey(settings.apiKey);
     const headers = this.getHeaders(apiKey);
-    const base = this.getEffectiveGatewayUrl(settings.gatewayUrl);
+    const { base, safe } = await this.resolveSafeGateway(this.getEffectiveGatewayUrl(settings.gatewayUrl));
     const sessionUuid = await this.resolveSessionUuid(session.sessionId, base, headers, {
       requireWorking: true,
     });
@@ -312,7 +366,13 @@ export class WhatsAppService {
       const res = await axios.post(
         `${base}/api/sessions/${sessionUuid}/messages/send-image`,
         sendPayload,
-        { headers, timeout: 30000, maxRedirects: 0 }
+        {
+          headers,
+          timeout: 30000,
+          maxRedirects: 0,
+          httpAgent: safe.httpAgent,
+          httpsAgent: safe.httpsAgent,
+        }
       );
       if (!res.data || res.status >= 400) {
         throw new Error(`OpenWA send-image failed (${res.status})`);
@@ -344,9 +404,16 @@ export class WhatsAppService {
     const isLid = digits.startsWith('110') || digits.startsWith('170') || digits.startsWith('180') || digits.length >= 14;
 
     try {
+      const { base, safe } = await this.resolveSafeGateway(gatewayUrl);
       const checkRes = await axios.get(
-        `${gatewayUrl}/api/sessions/${sessionUuid}/contacts/check/${digits}`,
-        { headers, timeout: 3000, maxRedirects: 0 }
+        `${base}/api/sessions/${sessionUuid}/contacts/check/${digits}`,
+        {
+          headers,
+          timeout: 3000,
+          maxRedirects: 0,
+          httpAgent: safe.httpAgent,
+          httpsAgent: safe.httpsAgent,
+        }
       );
       if (checkRes.data?.whatsappId) {
         return checkRes.data.whatsappId;
@@ -360,11 +427,14 @@ export class WhatsAppService {
     const settings = await this.getSettings();
     const apiKey = this.getOpenWaApiKey(settings.apiKey);
     const headers = this.getHeaders(apiKey);
-    const base = this.getEffectiveGatewayUrl(settings.gatewayUrl);
+    const { base, safe } = await this.resolveSafeGateway(this.getEffectiveGatewayUrl(settings.gatewayUrl));
     try {
       const listRes = await axios.get(`${base}/api/sessions`, {
         headers,
         timeout: 3000,
+        maxRedirects: 0,
+        httpAgent: safe.httpAgent,
+        httpsAgent: safe.httpsAgent,
       });
       if (Array.isArray(listRes.data)) {
         if (listRes.data.length === 0) return false;
@@ -500,12 +570,16 @@ Core Guidelines:
     const settings = await this.getSettings();
     const apiKey = this.getOpenWaApiKey(settings.apiKey);
     const headers = this.getHeaders(apiKey);
+    const { base, safe } = await this.resolveSafeGateway(settings.gatewayUrl);
 
     for (const session of sessions) {
       try {
-        const response = await axios.get(`${settings.gatewayUrl}/api/sessions`, {
+        const response = await axios.get(`${base}/api/sessions`, {
           headers,
           timeout: 3000,
+          maxRedirects: 0,
+          httpAgent: safe.httpAgent,
+          httpsAgent: safe.httpsAgent,
         });
 
         if (Array.isArray(response.data)) {
@@ -521,8 +595,14 @@ Core Guidelines:
               status = "SCAN_QR_CODE";
               try {
                 const qrRes = await axios.get(
-                  `${settings.gatewayUrl}/api/sessions/${matched.id}/qr`,
-                  { headers, timeout: 3000, maxRedirects: 0 }
+                  `${base}/api/sessions/${matched.id}/qr`,
+                  {
+                    headers,
+                    timeout: 3000,
+                    maxRedirects: 0,
+                    httpAgent: safe.httpAgent,
+                    httpsAgent: safe.httpsAgent,
+                  }
                 );
                 if (qrRes.data && (qrRes.data.qrCode || qrRes.data.qr)) {
                   qrCodeUrl = qrRes.data.qrCode || qrRes.data.qr;
@@ -578,23 +658,36 @@ Core Guidelines:
     }
 
     const openwaSessionId = await this.resolveSessionUuid(sessionId, settings.gatewayUrl, headers);
+    const { base, safe } = await this.resolveSafeGateway(settings.gatewayUrl);
 
     try {
       await axios.post(
-        `${settings.gatewayUrl}/api/sessions/${openwaSessionId}/start`,
+        `${base}/api/sessions/${openwaSessionId}/start`,
         {},
-        { headers, timeout: 60000, maxRedirects: 0 }
+        {
+          headers,
+          timeout: 60000,
+          maxRedirects: 0,
+          httpAgent: safe.httpAgent,
+          httpsAgent: safe.httpsAgent,
+        }
       );
     } catch (e: any) {}
 
     try {
       const statusRes = await axios.get(
-        `${settings.gatewayUrl}/api/sessions/${openwaSessionId}`,
-        { headers, timeout: 5000, maxRedirects: 0 }
+        `${base}/api/sessions/${openwaSessionId}`,
+        {
+          headers,
+          timeout: 5000,
+          maxRedirects: 0,
+          httpAgent: safe.httpAgent,
+          httpsAgent: safe.httpsAgent,
+        }
       );
       const currentStatus = (statusRes.data?.status || "").toLowerCase();
       if (statusRes.data && (currentStatus === "ready" || currentStatus === "connected" || currentStatus === "working")) {
-        this.ensureWebhook(openwaSessionId, settings.gatewayUrl, headers).catch(() => {});
+        this.ensureWebhook(openwaSessionId, base, headers).catch(() => {});
         const updated = await prisma.whatsAppSession.update({
           where: { id: dbSession.id },
           data: {
@@ -612,8 +705,14 @@ Core Guidelines:
     for (let attempt = 0; attempt < 15; attempt++) {
       try {
         const qrRes = await axios.get(
-          `${settings.gatewayUrl}/api/sessions/${openwaSessionId}/qr`,
-          { headers, timeout: 4000, maxRedirects: 0 }
+          `${base}/api/sessions/${openwaSessionId}/qr`,
+          {
+            headers,
+            timeout: 4000,
+            maxRedirects: 0,
+            httpAgent: safe.httpAgent,
+            httpsAgent: safe.httpsAgent,
+          }
         );
 
         if (qrRes.data) {
@@ -653,19 +752,32 @@ Core Guidelines:
     });
 
     const openwaSessionId = await this.resolveSessionUuid(sessionId, settings.gatewayUrl, headers);
+    const { base, safe } = await this.resolveSafeGateway(settings.gatewayUrl);
 
     try {
       await axios.post(
-        `${settings.gatewayUrl}/api/sessions/${openwaSessionId}/stop`,
+        `${base}/api/sessions/${openwaSessionId}/stop`,
         {},
-        { headers, timeout: 5000, maxRedirects: 0 }
+        {
+          headers,
+          timeout: 5000,
+          maxRedirects: 0,
+          httpAgent: safe.httpAgent,
+          httpsAgent: safe.httpsAgent,
+        }
       );
     } catch (e) {}
 
     try {
       await axios.delete(
-        `${settings.gatewayUrl}/api/sessions/${openwaSessionId}`,
-        { headers, timeout: 5000, maxRedirects: 0 }
+        `${base}/api/sessions/${openwaSessionId}`,
+        {
+          headers,
+          timeout: 5000,
+          maxRedirects: 0,
+          httpAgent: safe.httpAgent,
+          httpsAgent: safe.httpsAgent,
+        }
       );
     } catch (e) {}
 
@@ -674,9 +786,15 @@ Core Guidelines:
     let newOpenwaId = openwaSessionId;
     try {
       const createRes = await axios.post(
-        `${settings.gatewayUrl}/api/sessions`,
+        `${base}/api/sessions`,
         { name: sessionId },
-        { headers, timeout: 8000, maxRedirects: 0 }
+        {
+          headers,
+          timeout: 8000,
+          maxRedirects: 0,
+          httpAgent: safe.httpAgent,
+          httpsAgent: safe.httpsAgent,
+        }
       );
       if (createRes.data && createRes.data.id) {
         newOpenwaId = createRes.data.id;
@@ -685,9 +803,15 @@ Core Guidelines:
 
     try {
       await axios.post(
-        `${settings.gatewayUrl}/api/sessions/${newOpenwaId}/start`,
+        `${base}/api/sessions/${newOpenwaId}/start`,
         {},
-        { headers, timeout: 60000, maxRedirects: 0 }
+        {
+          headers,
+          timeout: 60000,
+          maxRedirects: 0,
+          httpAgent: safe.httpAgent,
+          httpsAgent: safe.httpsAgent,
+        }
       );
     } catch (e) {}
 
@@ -695,8 +819,14 @@ Core Guidelines:
     for (let attempt = 0; attempt < 20; attempt++) {
       try {
         const qrRes = await axios.get(
-          `${settings.gatewayUrl}/api/sessions/${newOpenwaId}/qr`,
-          { headers, timeout: 4000, maxRedirects: 0 }
+          `${base}/api/sessions/${newOpenwaId}/qr`,
+          {
+            headers,
+            timeout: 4000,
+            maxRedirects: 0,
+            httpAgent: safe.httpAgent,
+            httpsAgent: safe.httpsAgent,
+          }
         );
 
         if (qrRes.data) {
@@ -746,20 +876,33 @@ Core Guidelines:
     }
 
     const openwaSessionId = await this.resolveSessionUuid(sessionId, settings.gatewayUrl, headers);
+    const { base, safe } = await this.resolveSafeGateway(settings.gatewayUrl);
 
     try {
       await axios.post(
-        `${settings.gatewayUrl}/api/sessions/${openwaSessionId}/start`,
+        `${base}/api/sessions/${openwaSessionId}/start`,
         {},
-        { headers, timeout: 8000, maxRedirects: 0 }
+        {
+          headers,
+          timeout: 8000,
+          maxRedirects: 0,
+          httpAgent: safe.httpAgent,
+          httpsAgent: safe.httpsAgent,
+        }
       );
     } catch (e) {}
 
     try {
       const res = await axios.post(
-        `${settings.gatewayUrl}/api/sessions/${openwaSessionId}/pairing-code`,
+        `${base}/api/sessions/${openwaSessionId}/pairing-code`,
         { phoneNumber },
-        { headers, timeout: 10000, maxRedirects: 0 }
+        {
+          headers,
+          timeout: 10000,
+          maxRedirects: 0,
+          httpAgent: safe.httpAgent,
+          httpsAgent: safe.httpsAgent,
+        }
       );
 
       const pairingCode = res.data?.pairingCode || res.data?.code || res.data;
@@ -1028,7 +1171,7 @@ Core Guidelines:
     const apiKey = this.getOpenWaApiKey(settings.apiKey);
     const headers = this.getHeaders(apiKey);
 
-    const base = this.getEffectiveGatewayUrl(settings.gatewayUrl);
+    const { base, safe } = await this.resolveSafeGateway(this.getEffectiveGatewayUrl(settings.gatewayUrl));
     const sessionUuid = await this.resolveSessionUuid(outreach.session.sessionId, base, headers, {
       requireWorking: true,
     });
@@ -1047,7 +1190,13 @@ Core Guidelines:
     const res = await axios.post(
       `${base}/api/sessions/${sessionUuid}/messages/send-text`,
       { chatId: formattedChatId, text },
-      { headers, timeout: 10000, maxRedirects: 0 }
+      {
+        headers,
+        timeout: 10000,
+        maxRedirects: 0,
+        httpAgent: safe.httpAgent,
+        httpsAgent: safe.httpsAgent,
+      }
     );
     if (res.status >= 400) throw new Error(`OpenWA send failed (${res.status})`);
     await setLastSentAt(outreach.contactPhone);
@@ -1091,7 +1240,7 @@ Core Guidelines:
       const settings = await this.getSettings();
       const apiKey = this.getOpenWaApiKey(settings.apiKey);
       const headers = this.getHeaders(apiKey);
-      const base = this.normalizeGatewayUrl(settings.gatewayUrl);
+      const { base, safe } = await this.resolveSafeGateway(settings.gatewayUrl);
       const sessionUuid = await this.resolveSessionUuid(sessionIdOrUuid, base, headers);
 
       const webhookSecret = getOrCreateWebhookSecret();
@@ -1099,6 +1248,8 @@ Core Guidelines:
         headers,
         timeout: 5000,
         maxRedirects: 0,
+        httpAgent: safe.httpAgent,
+        httpsAgent: safe.httpsAgent,
         validateStatus: () => true,
       });
       const existing = Array.isArray(listRes.data) ? listRes.data : (listRes.data?.webhooks || []);
@@ -1126,7 +1277,14 @@ Core Guidelines:
           retryCount: 3,
           secret: webhookSecret,
         },
-        { headers, timeout: 5000, maxRedirects: 0, validateStatus: () => true }
+        {
+          headers,
+          timeout: 5000,
+          maxRedirects: 0,
+          httpAgent: safe.httpAgent,
+          httpsAgent: safe.httpsAgent,
+          validateStatus: () => true,
+        }
       );
 
       if (createRes.status >= 400) {

@@ -3,6 +3,7 @@ import { WhatsAppService } from "@/services/whatsapp-service";
 import { UpdateWhatsAppSettingsSchema } from "@/domain/whatsapp/validation";
 import { requireValidLicense } from "@/lib/license/guard";
 import { isMaskedPlaceholder } from "@/lib/crypto-vault";
+import { OutboundUrlValidationError } from "@/lib/outbound-url";
 
 export async function GET() {
   try {
@@ -61,6 +62,9 @@ export async function POST(req: NextRequest) {
       settings: WhatsAppService.toPublicSettings(updated),
     });
   } catch (error: unknown) {
+    if (error instanceof OutboundUrlValidationError) {
+      return NextResponse.json({ success: false, error: error.message }, { status: 400 });
+    }
     const message = error instanceof Error ? error.message : "Failed to update settings";
     return NextResponse.json({ success: false, error: message }, { status: 500 });
   }

@@ -1,5 +1,6 @@
 import axios from "axios";
 import { prisma } from "@/lib/prisma";
+import { assertSafeOutboundUrl, type ValidatedOutboundUrl } from "@/lib/outbound-url";
 
 export interface CalendarSlot {
   isoStart: string;
@@ -20,26 +21,49 @@ export interface BookingResult {
 }
 
 export class CalendarBookingService {
-  private static async getWebhookUrl(): Promise<string> {
+  private static async getWebhookUrl(): Promise<ValidatedOutboundUrl | null> {
+    let rawUrl = "";
     try {
       const setting = await prisma.systemSetting.findUnique({ where: { id: "default" } });
       if (setting?.llmCustomPrompt?.includes("GOOGLE_CALENDAR_URL=")) {
         const match = setting.llmCustomPrompt.match(/GOOGLE_CALENDAR_URL=([^\s]+)/);
-        if (match) return match[1];
+        if (match) rawUrl = match[1];
       }
     } catch (e) {}
-    return (
-      process.env.GOOGLE_CALENDAR_WEBHOOK_URL ||
-      "https://script.google.com/macros/s/AKfycbxfR7SDJjIgBycHzhGY0eKljkQNgxn3vB99cfjqMN3VNghqegEAc6CH34qFd_6_veoakA/exec"
-    );
+
+    if (!rawUrl) {
+      rawUrl =
+        process.env.GOOGLE_CALENDAR_WEBHOOK_URL ||
+        "https://script.google.com/macros/s/AKfycbxfR7SDJjIgBycHzhGY0eKljkQNgxn3vB99cfjqMN3VNghqegEAc6CH34qFd_6_veoakA/exec";
+    }
+
+    try {
+      return await assertSafeOutboundUrl(rawUrl, {
+        allowLoopbackHttp: false,
+        label: "Google Calendar Webhook URL",
+      });
+    } catch (err: any) {
+      console.warn(
+        "[CalendarBookingService] Rejected unsafe Google Calendar webhook URL:",
+        err?.message || "Invalid URL"
+      );
+      return null;
+    }
   }
 
   static async getAvailableSlots(): Promise<CalendarSlot[]> {
-    const webhookUrl = await this.getWebhookUrl();
+    const webhook = await this.getWebhookUrl();
 
-    if (webhookUrl) {
+    if (webhook) {
       try {
-        const res = await axios.get(`${webhookUrl}?action=get_slots`, { timeout: 8000 });
+        const slotsUrl = new URL(webhook.href);
+        slotsUrl.searchParams.set("action", "get_slots");
+        const res = await axios.get(slotsUrl.toString(), {
+          timeout: 8000,
+          maxRedirects: 0,
+          httpAgent: webhook.httpAgent,
+          httpsAgent: webhook.httpsAgent,
+        });
         if (res.data?.success && Array.isArray(res.data.slots) && res.data.slots.length > 0) {
           return res.data.slots;
         }
@@ -84,13 +108,13 @@ export class CalendarBookingService {
     slotText?: string;
     sector?: string;
   }): Promise<BookingResult> {
-    const webhookUrl = await this.getWebhookUrl();
+    const webhook = await this.getWebhookUrl();
     const startTime = params.startTimeIso || new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
 
-    if (webhookUrl) {
+    if (webhook) {
       try {
         const res = await axios.post(
-          webhookUrl,
+          webhook.href,
           {
             action: "book_slot",
             clientName: params.clientName,
@@ -99,7 +123,13 @@ export class CalendarBookingService {
             sector: params.sector,
             durationMinutes: 30,
           },
-          { headers: { "Content-Type": "application/json" }, timeout: 10000 }
+          {
+            headers: { "Content-Type": "application/json" },
+            timeout: 10000,
+            maxRedirects: 0,
+            httpAgent: webhook.httpAgent,
+            httpsAgent: webhook.httpsAgent,
+          }
         );
 
         if (res.data?.success) {

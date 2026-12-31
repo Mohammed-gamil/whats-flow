@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useRef } from 'react';
+import React, { useState } from 'react';
 import {
   FileSpreadsheet,
   UploadCloud,
@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { CsvParseResult } from '@/types/automation';
 import { parseCsv, parseFileBuffer, parseExcelBuffer, SAMPLE_CSV_DATASETS } from '@/lib/csv-parser';
+import { FileUploadTrigger } from '@/components/ui/FileUploadTrigger';
 
 interface CsvUploaderProps {
   parseResult: CsvParseResult | null;
@@ -28,8 +29,6 @@ export function CsvUploader({
   onVariableClick,
   onSelectRecipientColumn,
 }: CsvUploaderProps) {
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const [isDragging, setIsDragging] = useState(false);
   const [showPasteText, setShowPasteText] = useState(false);
   const [pastedContent, setPastedContent] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
@@ -68,14 +67,6 @@ export function CsvUploader({
     const updated = parseFileBuffer(parseResult.rawBuffer, parseResult.filename, sheetName);
     onCsvParsed(updated);
     setIsProcessing(false);
-  };
-
-  const handleDrop = (e: React.DragEvent) => {
-    e.preventDefault();
-    setIsDragging(false);
-    if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-      handleFileUpload(e.dataTransfer.files[0]);
-    }
   };
 
   const handlePasteSubmit = () => {
@@ -142,59 +133,39 @@ export function CsvUploader({
 
       {/* Main Upload Drop Zone / Raw Text Input */}
       {!showPasteText ? (
-        <div
-          onDragOver={(e) => {
-            e.preventDefault();
-            setIsDragging(true);
-          }}
-          onDragLeave={() => setIsDragging(false)}
-          onDrop={handleDrop}
-          onClick={() => fileInputRef.current?.click()}
-          className={`border-2 border-dashed rounded-xl p-8 text-center cursor-pointer transition-all ${
-            isDragging
-              ? 'border-[#f05a28] bg-[#f05a28]/10 scale-[1.005]'
-              : 'border-white/10 hover:border-[#f05a28]/50 bg-[#081419]/70 hover:bg-[#081419]'
-          }`}
-        >
-          <input
-            ref={fileInputRef}
-            type="file"
+        <div className="space-y-3">
+          <FileUploadTrigger
+            variant="dropzone"
             accept=".csv, .xlsx, .xls, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/vnd.ms-excel, text/csv"
-            className="hidden"
-            onChange={(e) => {
-              if (e.target.files && e.target.files[0]) {
-                handleFileUpload(e.target.files[0]);
-              }
-            }}
-          />
+            onFileSelect={handleFileUpload}
+            disabled={isProcessing}
+            ariaLabel="Upload CSV or Excel file"
+          >
+            <div className="flex flex-col items-center justify-center space-y-3">
+              <div className="w-12 h-12 rounded-full bg-[#0d2530] flex items-center justify-center text-[#ff8c5a] group-hover:scale-110 transition-transform">
+                <UploadCloud className="w-6 h-6" />
+              </div>
+              <div>
+                <p className="text-sm font-semibold text-slate-200">
+                  Drag &amp; drop your CSV or Excel (.xlsx / .xls) file here, or{' '}
+                  <span className="text-[#ff8c5a] underline underline-offset-4">browse files</span>
+                </p>
+                <p className="text-xs text-white/50 mt-1">
+                  Supports .csv, .xlsx, and .xls spreadsheets with column header rows
+                </p>
+              </div>
+            </div>
+          </FileUploadTrigger>
 
-          <div className="flex flex-col items-center justify-center space-y-3">
-            <div className="w-12 h-12 rounded-full bg-[#0d2530] flex items-center justify-center text-[#ff8c5a] group-hover:scale-110 transition-transform">
-              <UploadCloud className="w-6 h-6" />
-            </div>
-            <div>
-              <p className="text-sm font-semibold text-slate-200">
-                Drag & drop your CSV or Excel (.xlsx / .xls) file here, or{' '}
-                <span className="text-[#ff8c5a] underline underline-offset-4">browse files</span>
-              </p>
-              <p className="text-xs text-white/50 mt-1">
-                Supports .csv, .xlsx, and .xls spreadsheets with column header rows
-              </p>
-            </div>
-
-            <div className="pt-2 flex items-center gap-3">
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setShowPasteText(true);
-                }}
-                className="text-xs text-slate-300 hover:text-[#ff8c5a] flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0d2530] hover:bg-[#081419] border border-white/10 transition-colors"
-              >
-                <Code className="w-3.5 h-3.5 text-[#06b6d4]" />
-                <span>Paste raw text data instead</span>
-              </button>
-            </div>
+          <div className="flex justify-center">
+            <button
+              type="button"
+              onClick={() => setShowPasteText(true)}
+              className="text-xs text-slate-300 hover:text-[#ff8c5a] flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0d2530] hover:bg-[#081419] border border-white/10 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f05a28] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0a191e]"
+            >
+              <Code className="w-3.5 h-3.5 text-[#06b6d4]" />
+              <span>Paste raw text data instead</span>
+            </button>
           </div>
         </div>
       ) : (

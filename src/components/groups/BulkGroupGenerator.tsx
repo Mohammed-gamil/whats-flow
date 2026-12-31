@@ -18,6 +18,7 @@ import {
 import { OpenWaSessionDto } from '@/types/openwa-session';
 import { formatWhatsAppPhone } from '@/lib/phone-formatter';
 import { parseCsv } from '@/lib/csv-parser';
+import { FileUploadTrigger } from '@/components/ui/FileUploadTrigger';
 
 interface QueueItem {
   phone: string;
@@ -52,8 +53,7 @@ export function BulkGroupGenerator({ sessions, selectedSessionId }: BulkGroupGen
   const [error, setError] = useState<string | null>(null);
 
   // File Upload Handler
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  const handleFileUpload = (file: File) => {
     if (!file) return;
     const reader = new FileReader();
     reader.onload = (event) => {
@@ -362,11 +362,14 @@ export function BulkGroupGenerator({ sessions, selectedSessionId }: BulkGroupGen
                 <span>Initial & Batch Participant Numbers:</span>
               </label>
 
-              <label className="px-3 py-1 bg-white/10 hover:bg-white/20 text-white text-[11px] rounded-lg cursor-pointer flex items-center gap-1">
+              <FileUploadTrigger
+                variant="compact"
+                accept=".csv,.txt"
+                onFileSelect={handleFileUpload}
+              >
                 <Upload className="w-3 h-3 text-cyan-400" />
                 <span>Upload CSV / Excel</span>
-                <input type="file" accept=".csv,.txt" onChange={handleFileUpload} className="hidden" />
-              </label>
+              </FileUploadTrigger>
             </div>
 
             <textarea

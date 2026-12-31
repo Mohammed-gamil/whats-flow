@@ -261,73 +261,6 @@ function computeTelemetrySummary(bucket) {
   };
 }
 
-async function validateLicenseRecord(
-  record,
-  hwid,
-  { bindIfAvailable = false, deviceName = '', appVersion = '', termsVersionAccepted = '' } = {}
-) {
-  if (!record) {
-    return { ok: false, status: 403, code: 'INVALID_KEY', error: 'License key not found.' };
-  }
-  if (record.status !== 'active') {
-    return { ok: false, status: 403, code: 'REVOKED', error: 'This license has been revoked or suspended.' };
-  }
-  const expiresMs = new Date(record.expiresAt).getTime();
-  if (!Number.isFinite(expiresMs) || Date.now() >= expiresMs) {
-    return { ok: false, status: 403, code: 'EXPIRED', error: 'Monthly license has expired. Please renew.' };
-  }
-
-  const hwids = Array.isArray(record.hwids) ? record.hwids : [];
-  const existingSeat = hwids.find((entry) => entry.hwid === hwid);
-  const nowIso = new Date().toISOString();
-
-  if (!existingSeat) {
-    if (!bindIfAvailable) {
-      return {
-        ok: false,
-        status: 403,
-        code: 'HWID_MISMATCH',
-        error: 'This license is not activated on this PC.',
-      };
-    }
-    const maxSeats = record.maxSeats || 1;
-    if (hwids.length >= maxSeats) {
-      return {
-        ok: false,
-        status: 403,
-        code: 'DEVICE_LIMIT_REACHED',
-        error: `License already bound to ${hwids.length}/${maxSeats} PC(s). Deactivate the old PC or contact support for a HWID reset.`,
-      };
-    }
-    const updated = await store.update(record.key, (cur) => ({
-      ...cur,
-      hwids: [
-        ...(Array.isArray(cur.hwids) ? cur.hwids : []),
-        { hwid, deviceName: deviceName || 'Windows PC', appVersion: appVersion || '', boundAt: nowIso, lastSeenAt: nowIso },
-      ],
-      ...(termsVersionAccepted
-        ? { termsVersionAccepted, termsAcceptedAt: cur.termsAcceptedAt || nowIso }
-        : {}),
-      lastVerifiedAt: nowIso,
-    }));
-    return { ok: true, record: updated };
-  }
-
-  const updated = await store.update(record.key, (cur) => ({
-    ...cur,
-    hwids: (cur.hwids || []).map((entry) =>
-      entry.hwid === hwid
-        ? { ...entry, lastSeenAt: nowIso, ...(appVersion ? { appVersion } : {}) }
-        : entry
-    ),
-    ...(termsVersionAccepted
-      ? { termsVersionAccepted, termsAcceptedAt: cur.termsAcceptedAt || nowIso }
-      : {}),
-    lastVerifiedAt: nowIso,
-  }));
-  return { ok: true, record: updated };
-}
-
 function csvCell(val) {
   const s = String(val == null ? '' : val);
   if (/[",\r\n]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
@@ -1924,8 +1857,7 @@ async function handleRequest(req, res) {
       }
 
       if (req.method === 'POST' && pathname === '/api/license/activate') {
-        const record = await store.get(licenseKey);
-        const check = await validateLicenseRecord(record, hwid, {
+        const check = await store.validateAndBindSeat(licenseKey, hwid, {
           bindIfAvailable: true,
           deviceName: String(body.deviceName || '').slice(0, 100),
           appVersion: String(body.appVersion || '').slice(0, 32),
@@ -1960,8 +1892,7 @@ async function handleRequest(req, res) {
       }
 
       if (req.method === 'POST' && pathname === '/api/license/verify') {
-        const record = await store.get(licenseKey);
-        const check = await validateLicenseRecord(record, hwid, {
+        const check = await store.validateAndBindSeat(licenseKey, hwid, {
           bindIfAvailable: false,
           appVersion: String(body.appVersion || '').slice(0, 32),
         });
@@ -1994,8 +1925,7 @@ async function handleRequest(req, res) {
       }
 
       if (req.method === 'POST' && pathname === '/api/license/sync') {
-        const record = await store.get(licenseKey);
-        const check = await validateLicenseRecord(record, hwid, {
+        const check = await store.validateAndBindSeat(licenseKey, hwid, {
           bindIfAvailable: false,
           appVersion: String(body.appVersion || '').slice(0, 32),
         });
@@ -2059,14 +1989,13 @@ async function handleRequest(req, res) {
       }
 
       if (req.method === 'POST' && pathname === '/api/license/deactivate') {
-        const record = await store.get(licenseKey);
-        if (!record) {
-          return sendJson(res, 404, { success: false, code: 'INVALID_KEY', error: 'License key not found.' }, req);
-        }
-        await store.update(licenseKey, (cur) => ({
+        const updated = await store.update(licenseKey, (cur) => ({
           ...cur,
           hwids: (cur.hwids || []).filter((entry) => entry.hwid !== hwid),
         }));
+        if (!updated) {
+          return sendJson(res, 404, { success: false, code: 'INVALID_KEY', error: 'License key not found.' }, req);
+        }
         return sendJson(res, 200, { success: true, message: 'Device unbound from license.' }, req);
       }
     }

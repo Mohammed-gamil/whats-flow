@@ -221,7 +221,7 @@ class LicenseStore {
     return db.licenses[normalized] || null;
   }
 
-  async create(record) {
+  async _createUnlocked(record) {
     const db = await this._readAll();
     const normalized = String(record.key).trim().toUpperCase();
     db.licenses[normalized] = { ...record, key: normalized };
@@ -229,7 +229,11 @@ class LicenseStore {
     return db.licenses[normalized];
   }
 
-  async update(key, updater) {
+  async create(record) {
+    return this._withLock(() => this._createUnlocked(record));
+  }
+
+  async _updateUnlocked(key, updater) {
     const db = await this._readAll();
     const normalized = String(key).trim().toUpperCase();
     const existing = db.licenses[normalized];
@@ -241,13 +245,116 @@ class LicenseStore {
     return next;
   }
 
+  async update(key, updater) {
+    return this._withLock(() => this._updateUnlocked(key, updater));
+  }
+
   async delete(key) {
-    const db = await this._readAll();
-    const normalized = String(key).trim().toUpperCase();
-    if (!db.licenses[normalized]) return false;
-    delete db.licenses[normalized];
-    await this._writeAll(db);
-    return true;
+    return this._withLock(async () => {
+      const db = await this._readAll();
+      const normalized = String(key).trim().toUpperCase();
+      if (!db.licenses[normalized]) return false;
+      delete db.licenses[normalized];
+      await this._writeAll(db);
+      return true;
+    });
+  }
+
+  /**
+   * Atomically reads, validates status/expiry/seat limits, deduplicates HWIDs,
+   * and binds or refreshes the seat inside a single _withLock() critical section.
+   */
+  async validateAndBindSeat(
+    key,
+    hwid,
+    { bindIfAvailable = false, deviceName = '', appVersion = '', termsVersionAccepted = '', nowMs } = {}
+  ) {
+    return this._withLock(async () => {
+      const normalized = String(key || '').trim().toUpperCase();
+      if (!normalized) {
+        return { ok: false, status: 403, code: 'INVALID_KEY', error: 'License key not found.' };
+      }
+
+      const db = await this._readAll();
+      const record = db.licenses[normalized] || null;
+      if (!record) {
+        return { ok: false, status: 403, code: 'INVALID_KEY', error: 'License key not found.' };
+      }
+      if (record.status !== 'active') {
+        return { ok: false, status: 403, code: 'REVOKED', error: 'This license has been revoked or suspended.' };
+      }
+
+      const effectiveNowMs = nowMs !== undefined ? nowMs : Date.now();
+      const expiresMs = new Date(record.expiresAt).getTime();
+      if (!Number.isFinite(expiresMs) || effectiveNowMs >= expiresMs) {
+        return { ok: false, status: 403, code: 'EXPIRED', error: 'Monthly license has expired. Please renew.' };
+      }
+
+      const hwids = Array.isArray(record.hwids) ? record.hwids : [];
+      const existingSeat = hwids.find((entry) => entry && entry.hwid === hwid);
+      const nowIso = new Date(effectiveNowMs).toISOString();
+
+      let nextHwids;
+      if (!existingSeat) {
+        if (!bindIfAvailable) {
+          return {
+            ok: false,
+            status: 403,
+            code: 'HWID_MISMATCH',
+            error: 'This license is not activated on this PC.',
+          };
+        }
+        const maxSeats = record.maxSeats || 1;
+        if (hwids.length >= maxSeats) {
+          return {
+            ok: false,
+            status: 403,
+            code: 'DEVICE_LIMIT_REACHED',
+            error: `License already bound to ${hwids.length}/${maxSeats} PC(s). Deactivate the old PC or contact support for a HWID reset.`,
+          };
+        }
+        nextHwids = [
+          ...hwids,
+          {
+            hwid,
+            deviceName: deviceName || 'Windows PC',
+            appVersion: appVersion || '',
+            boundAt: nowIso,
+            lastSeenAt: nowIso,
+          },
+        ];
+      } else {
+        let seen = false;
+        nextHwids = [];
+        for (const entry of hwids) {
+          if (entry && entry.hwid === hwid) {
+            if (!seen) {
+              seen = true;
+              nextHwids.push({
+                ...entry,
+                lastSeenAt: nowIso,
+                ...(appVersion ? { appVersion } : {}),
+              });
+            }
+          } else if (entry) {
+            nextHwids.push(entry);
+          }
+        }
+      }
+
+      const next = {
+        ...record,
+        hwids: nextHwids,
+        ...(termsVersionAccepted
+          ? { termsVersionAccepted, termsAcceptedAt: record.termsAcceptedAt || nowIso }
+          : {}),
+        lastVerifiedAt: nowIso,
+        updatedAt: nowIso,
+      };
+      db.licenses[normalized] = next;
+      await this._writeAll(db);
+      return { ok: true, record: next };
+    });
   }
 
   /**
@@ -273,49 +380,51 @@ class LicenseStore {
    * Atomically increments license usage with UTC rollover and idempotent batchId dedup.
    */
   async recordUsage(key, delta, batchId, entitlements, nowMs = Date.now()) {
-    const normalized = String(key || '').trim().toUpperCase();
-    const cleanDelta = Math.max(0, Math.min(100_000, Math.floor(Number(delta) || 0)));
-    const cleanBatchId = String(batchId || '').trim().slice(0, 128);
-    const today = new Date(nowMs).toISOString().slice(0, 10);
+    return this._withLock(async () => {
+      const normalized = String(key || '').trim().toUpperCase();
+      const cleanDelta = Math.max(0, Math.min(100_000, Math.floor(Number(delta) || 0)));
+      const cleanBatchId = String(batchId || '').trim().slice(0, 128);
+      const today = new Date(nowMs).toISOString().slice(0, 10);
 
-    let applied = false;
-    const updated = await this.update(normalized, (existing) => {
-      const curUsage = existing.usage && typeof existing.usage === 'object' ? existing.usage : {};
-      const seenBatches = Array.isArray(curUsage.processedBatchIds) ? [...curUsage.processedBatchIds] : [];
-      const baseDaily = curUsage.quotaDate === today ? Math.max(0, Math.floor(Number(curUsage.dailyUsed) || 0)) : 0;
-      const baseTotal = Math.max(0, Math.floor(Number(curUsage.totalUsed) || 0));
+      let applied = false;
+      const updated = await this._updateUnlocked(normalized, (existing) => {
+        const curUsage = existing.usage && typeof existing.usage === 'object' ? existing.usage : {};
+        const seenBatches = Array.isArray(curUsage.processedBatchIds) ? [...curUsage.processedBatchIds] : [];
+        const baseDaily = curUsage.quotaDate === today ? Math.max(0, Math.floor(Number(curUsage.dailyUsed) || 0)) : 0;
+        const baseTotal = Math.max(0, Math.floor(Number(curUsage.totalUsed) || 0));
 
-      if (cleanDelta <= 0 || (cleanBatchId && seenBatches.includes(cleanBatchId))) {
+        if (cleanDelta <= 0 || (cleanBatchId && seenBatches.includes(cleanBatchId))) {
+          return {
+            ...existing,
+            usage: {
+              quotaDate: today,
+              dailyUsed: baseDaily,
+              totalUsed: baseTotal,
+              processedBatchIds: seenBatches.slice(-50),
+            },
+          };
+        }
+
+        applied = true;
+        if (cleanBatchId) seenBatches.push(cleanBatchId);
         return {
           ...existing,
           usage: {
             quotaDate: today,
-            dailyUsed: baseDaily,
-            totalUsed: baseTotal,
+            dailyUsed: baseDaily + cleanDelta,
+            totalUsed: baseTotal + cleanDelta,
             processedBatchIds: seenBatches.slice(-50),
           },
         };
-      }
+      });
 
-      applied = true;
-      if (cleanBatchId) seenBatches.push(cleanBatchId);
+      if (!updated) return null;
       return {
-        ...existing,
-        usage: {
-          quotaDate: today,
-          dailyUsed: baseDaily + cleanDelta,
-          totalUsed: baseTotal + cleanDelta,
-          processedBatchIds: seenBatches.slice(-50),
-        },
+        record: updated,
+        applied,
+        usage: this.computeUsageSnapshot(updated, entitlements, nowMs),
       };
     });
-
-    if (!updated) return null;
-    return {
-      record: updated,
-      applied,
-      usage: this.computeUsageSnapshot(updated, entitlements, nowMs),
-    };
   }
 
   // ---- Releases Manifest ----
@@ -325,18 +434,20 @@ class LicenseStore {
   }
 
   async saveReleases(cfg) {
-    const current = await this.getReleases();
-    const next = {
-      ...current,
-      latestVersion: String(cfg.latestVersion || current.latestVersion).trim(),
-      minRequiredVersion: String(cfg.minRequiredVersion || current.minRequiredVersion).trim(),
-      downloadUrl: String(cfg.downloadUrl ?? current.downloadUrl).trim(),
-      sha256: String(cfg.sha256 ?? current.sha256).trim().toLowerCase(),
-      releaseNotes: String(cfg.releaseNotes ?? current.releaseNotes).trim(),
-      updatedAt: new Date().toISOString(),
-    };
-    await this._writeJson(RELEASES_KEY, next);
-    return next;
+    return this._withLock(async () => {
+      const current = await this.getReleases();
+      const next = {
+        ...current,
+        latestVersion: String(cfg.latestVersion || current.latestVersion).trim(),
+        minRequiredVersion: String(cfg.minRequiredVersion || current.minRequiredVersion).trim(),
+        downloadUrl: String(cfg.downloadUrl ?? current.downloadUrl).trim(),
+        sha256: String(cfg.sha256 ?? current.sha256).trim().toLowerCase(),
+        releaseNotes: String(cfg.releaseNotes ?? current.releaseNotes).trim(),
+        updatedAt: new Date().toISOString(),
+      };
+      await this._writeJson(RELEASES_KEY, next);
+      return next;
+    });
   }
 
   // ---- Zero-PII Behavioral Telemetry ----
@@ -349,19 +460,21 @@ class LicenseStore {
   }
 
   async mergeTelemetry(licenseKey, hwid, payload) {
-    const normalized = String(licenseKey || 'UNKNOWN').trim().toUpperCase();
-    const db = await this.getTelemetry();
-    applyDelta(db.global, payload);
+    return this._withLock(async () => {
+      const normalized = String(licenseKey || 'UNKNOWN').trim().toUpperCase();
+      const db = await this.getTelemetry();
+      applyDelta(db.global, payload);
 
-    const existingCustomer = db.byLicense[normalized]
-      ? { ...emptyTelemetryBucket(), ...db.byLicense[normalized] }
-      : emptyTelemetryBucket();
-    applyDelta(existingCustomer, payload);
-    existingCustomer.lastHwidTail = String(hwid || '').slice(-8);
-    db.byLicense[normalized] = existingCustomer;
+      const existingCustomer = db.byLicense[normalized]
+        ? { ...emptyTelemetryBucket(), ...db.byLicense[normalized] }
+        : emptyTelemetryBucket();
+      applyDelta(existingCustomer, payload);
+      existingCustomer.lastHwidTail = String(hwid || '').slice(-8);
+      db.byLicense[normalized] = existingCustomer;
 
-    await this._writeJson(TELEMETRY_KEY, db);
-    return db;
+      await this._writeJson(TELEMETRY_KEY, db);
+      return db;
+    });
   }
 
   // ---- Idempotent Orders Ledger ----
@@ -389,56 +502,58 @@ class LicenseStore {
   }
 
   async createOrder(fields = {}) {
-    const provider = String(fields.provider || '').trim();
-    if (!VALID_ORDER_PROVIDERS.has(provider)) {
-      const err = new Error(`Invalid order provider: ${provider}`);
-      err.code = 'INVALID_PROVIDER';
-      throw err;
-    }
-    const plan = String(fields.plan || '').trim();
-    const pricing = getPlanPricing(plan);
-    if (!pricing) {
-      const err = new Error(`Invalid or non-purchasable plan: ${plan}`);
-      err.code = 'INVALID_PLAN';
-      throw err;
-    }
+    return this._withLock(async () => {
+      const provider = String(fields.provider || '').trim();
+      if (!VALID_ORDER_PROVIDERS.has(provider)) {
+        const err = new Error(`Invalid order provider: ${provider}`);
+        err.code = 'INVALID_PROVIDER';
+        throw err;
+      }
+      const plan = String(fields.plan || '').trim();
+      const pricing = getPlanPricing(plan);
+      if (!pricing) {
+        const err = new Error(`Invalid or non-purchasable plan: ${plan}`);
+        err.code = 'INVALID_PLAN';
+        throw err;
+      }
 
-    const nowIso = new Date().toISOString();
-    const orderId = String(fields.orderId || generateOrderId()).trim().toUpperCase();
-    const amountRaw = Number(fields.amountEgp);
-    const amountEgp = Number.isFinite(amountRaw) && amountRaw >= 0 ? Math.floor(amountRaw) : pricing.priceEgp;
+      const nowIso = new Date().toISOString();
+      const orderId = String(fields.orderId || generateOrderId()).trim().toUpperCase();
+      const amountRaw = Number(fields.amountEgp);
+      const amountEgp = Number.isFinite(amountRaw) && amountRaw >= 0 ? Math.floor(amountRaw) : pricing.priceEgp;
 
-    const record = {
-      orderId,
-      provider,
-      providerEventId: String(fields.providerEventId || '').trim().slice(0, 160),
-      providerOrderRef: String(fields.providerOrderRef || '').trim().slice(0, 160),
-      status: 'pending',
-      plan,
-      amountEgp,
-      customerName: String(fields.customerName || 'Customer').trim().slice(0, 120),
-      customerPhone: String(fields.customerPhone || '').trim().slice(0, 32),
-      customerEmail: String(fields.customerEmail || '').trim().slice(0, 160),
-      transferRef: String(fields.transferRef || '').trim().slice(0, 64),
-      existingLicenseKey: fields.existingLicenseKey
-        ? String(fields.existingLicenseKey).trim().toUpperCase().slice(0, 64)
-        : '',
-      issuedLicenseKey: '',
-      hwid: String(fields.hwid || '').trim().slice(0, 128),
-      subscriptionId: String(fields.subscriptionId || '').trim().slice(0, 128),
-      isRenewal: false,
-      createdAt: fields.createdAt || nowIso,
-      paidAt: null,
-      updatedAt: nowIso,
-    };
+      const record = {
+        orderId,
+        provider,
+        providerEventId: String(fields.providerEventId || '').trim().slice(0, 160),
+        providerOrderRef: String(fields.providerOrderRef || '').trim().slice(0, 160),
+        status: 'pending',
+        plan,
+        amountEgp,
+        customerName: String(fields.customerName || 'Customer').trim().slice(0, 120),
+        customerPhone: String(fields.customerPhone || '').trim().slice(0, 32),
+        customerEmail: String(fields.customerEmail || '').trim().slice(0, 160),
+        transferRef: String(fields.transferRef || '').trim().slice(0, 64),
+        existingLicenseKey: fields.existingLicenseKey
+          ? String(fields.existingLicenseKey).trim().toUpperCase().slice(0, 64)
+          : '',
+        issuedLicenseKey: '',
+        hwid: String(fields.hwid || '').trim().slice(0, 128),
+        subscriptionId: String(fields.subscriptionId || '').trim().slice(0, 128),
+        isRenewal: false,
+        createdAt: fields.createdAt || nowIso,
+        paidAt: null,
+        updatedAt: nowIso,
+      };
 
-    const db = await this._readOrders();
-    db.orders[orderId] = record;
-    await this._writeOrders(db);
-    return record;
+      const db = await this._readOrders();
+      db.orders[orderId] = record;
+      await this._writeOrders(db);
+      return record;
+    });
   }
 
-  async updateOrder(orderId, updater) {
+  async _updateOrderUnlocked(orderId, updater) {
     const normalized = String(orderId || '').trim().toUpperCase();
     if (!normalized) return null;
     const db = await this._readOrders();
@@ -449,6 +564,10 @@ class LicenseStore {
     db.orders[normalized] = next;
     await this._writeOrders(db);
     return next;
+  }
+
+  async updateOrder(orderId, updater) {
+    return this._withLock(() => this._updateOrderUnlocked(orderId, updater));
   }
 
   async findOrderByProviderEventId(providerEventId) {
@@ -550,7 +669,7 @@ class LicenseStore {
           const planChanged = existingTarget.plan !== order.plan;
           const planDefaults = PLAN_DEFAULTS[order.plan] || PLAN_DEFAULTS['pro-monthly'];
 
-          license = await this.update(existingTarget.key, (cur) => ({
+          license = await this._updateUnlocked(existingTarget.key, (cur) => ({
             ...cur,
             status: 'active',
             expiresAt: nextExpiresAt,
@@ -575,7 +694,7 @@ class LicenseStore {
         const noteParts = [`Order ${order.orderId} via ${order.provider}`];
         if (order.transferRef) noteParts.push(`ref ${order.transferRef}`);
 
-        license = await this.create({
+        license = await this._createUnlocked({
           key: newKey,
           customerName: order.customerName || 'Customer',
           customerEmail: order.customerEmail || '',
@@ -597,7 +716,7 @@ class LicenseStore {
         });
       }
 
-      const updatedOrder = await this.updateOrder(order.orderId, {
+      const updatedOrder = await this._updateOrderUnlocked(order.orderId, {
         status: 'paid',
         paidAt: nowIso,
         issuedLicenseKey: license.key,
@@ -627,7 +746,7 @@ class LicenseStore {
           error: `Only pending orders can be rejected (current status: "${order.status}").`,
         };
       }
-      const updated = await this.updateOrder(order.orderId, {
+      const updated = await this._updateOrderUnlocked(order.orderId, {
         status: 'rejected',
         rejectReason: String(reason || '').trim().slice(0, 300),
       });
@@ -659,11 +778,11 @@ class LicenseStore {
 
       let revokedLicense = null;
       if (order.issuedLicenseKey) {
-        revokedLicense = await this.update(order.issuedLicenseKey, {
+        revokedLicense = await this._updateUnlocked(order.issuedLicenseKey, {
           status: 'revoked',
         });
       }
-      const updatedOrder = await this.updateOrder(order.orderId, {
+      const updatedOrder = await this._updateOrderUnlocked(order.orderId, {
         status: 'refunded',
         refundedAt: new Date(nowMs).toISOString(),
       });
@@ -739,7 +858,7 @@ class LicenseStore {
         guard += 1;
       }
 
-      const license = await this.create({
+      const license = await this._createUnlocked({
         key: newKey,
         customerName: String(customerName || 'Trial User').trim().slice(0, 120) || 'Trial User',
         customerEmail: String(customerEmail || '').trim().slice(0, 160),

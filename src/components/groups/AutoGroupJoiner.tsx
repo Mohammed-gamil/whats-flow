@@ -209,32 +209,32 @@ export function AutoGroupJoiner({ sessions, selectedSessionId }: AutoGroupJoiner
               placeholder="https://chat.whatsapp.com/AbCdEfGhIjKlMnOp&#10;https://chat.whatsapp.com/XyZ123456789&#10;AbCdEfGhIjKlMnOp"
               rows={8}
               disabled={isRunning}
-              className="w-full bg-[#081419] border border-white/10 rounded-xl p-3 text-xs font-mono text-white focus:outline-none focus:border-[#f05a28]"
+              className="w-full bg-[#081419] border border-control-rim rounded-xl p-3 text-xs font-mono text-white placeholder:text-ink-dim focus:outline-none focus:border-[#f05a28]"
             />
           </div>
 
           {/* Delay Pacing Controls */}
           <div className="grid grid-cols-2 gap-3 p-3.5 rounded-xl bg-[#081419] border border-white/10">
             <div>
-              <label className="text-[11px] text-white/50 block font-mono mb-1">Min Delay (Sec):</label>
+              <label className="text-[11px] text-ink-dim block font-mono mb-1">Min Delay (Sec):</label>
               <input
                 type="number"
                 min={15}
                 value={minDelaySec}
                 onChange={(e) => setMinDelaySec(Math.max(15, parseInt(e.target.value) || 15))}
                 disabled={isRunning}
-                className="w-full bg-[#0d2530] border border-white/10 rounded-lg p-2 text-xs font-mono text-white text-center"
+                className="w-full bg-[#0d2530] border border-control-rim rounded-lg p-2 text-xs font-mono text-white text-center"
               />
             </div>
             <div>
-              <label className="text-[11px] text-white/50 block font-mono mb-1">Max Delay (Sec):</label>
+              <label className="text-[11px] text-ink-dim block font-mono mb-1">Max Delay (Sec):</label>
               <input
                 type="number"
                 min={minDelaySec}
                 value={maxDelaySec}
                 onChange={(e) => setMaxDelaySec(Math.max(minDelaySec, parseInt(e.target.value) || 60))}
                 disabled={isRunning}
-                className="w-full bg-[#0d2530] border border-white/10 rounded-lg p-2 text-xs font-mono text-white text-center"
+                className="w-full bg-[#0d2530] border border-control-rim rounded-lg p-2 text-xs font-mono text-white text-center"
               />
             </div>
           </div>
@@ -242,9 +242,9 @@ export function AutoGroupJoiner({ sessions, selectedSessionId }: AutoGroupJoiner
           <button
             onClick={handleStartJoiner}
             disabled={isRunning || !linksInput.trim()}
-            className="w-full py-3 text-xs font-bold rounded-xl bg-brand-gradient hover:opacity-90 text-white shadow-brand-glow disabled:opacity-40 transition-all flex items-center justify-center gap-2"
+            className="w-full py-3 text-xs font-bold rounded-xl bg-brand-gradient hover:opacity-90 text-ink-on-brand shadow-brand-glow disabled:opacity-40 transition-all flex items-center justify-center gap-2"
           >
-            {isRunning ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4 fill-white" />}
+            {isRunning ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4 fill-current" />}
             <span>{isRunning ? `Joining Groups (Waiting ${countdown}s)...` : 'Start Auto Group Joiner'}</span>
           </button>
         </div>
@@ -263,7 +263,7 @@ export function AutoGroupJoiner({ sessions, selectedSessionId }: AutoGroupJoiner
             </div>
 
             {queue.length === 0 ? (
-              <div className="p-12 text-center text-xs text-white/40 font-mono">
+              <div className="p-12 text-center text-xs text-ink-dim font-mono">
                 No join queue running. Paste group links and click Start.
               </div>
             ) : (
@@ -280,12 +280,12 @@ export function AutoGroupJoiner({ sessions, selectedSessionId }: AutoGroupJoiner
                         ? 'bg-amber-500/10 border-amber-500/30 text-amber-300 animate-pulse'
                         : item.status === 'failed' || item.status === 'invalid'
                         ? 'bg-rose-500/10 border-rose-500/30 text-rose-300'
-                        : 'bg-white/5 border-white/5 text-white/50'
+                        : 'bg-white/5 border-white/5 text-ink-dim'
                     }`}
                   >
                     <div className="min-w-0 flex-1 truncate">
                       <span className="font-bold">{item.inviteCode}</span>
-                      <span className="text-[10px] block text-white/40 truncate">{item.message || item.originalLink}</span>
+                      <span className="text-[10px] block text-ink-dim truncate">{item.message || item.originalLink}</span>
                     </div>
                     <span className="text-[10px] uppercase font-bold px-2 py-0.5 rounded border border-current">
                       {item.status}

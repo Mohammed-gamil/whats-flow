@@ -314,7 +314,7 @@ export function BulkGroupGenerator({ sessions, selectedSessionId }: BulkGroupGen
               </div>
               <button
                 onClick={handleCopyInviteLink}
-                className="px-3 py-1.5 text-xs font-bold rounded-lg bg-white/10 hover:bg-white/20 text-white transition-colors flex items-center gap-1.5 shrink-0"
+                className="px-3 py-1.5 text-xs font-bold rounded-lg bg-white/10 hover:bg-white/20 border border-white/40 text-white transition-colors flex items-center gap-1.5 shrink-0"
               >
                 {copiedLink ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
                 <span>{copiedLink ? 'Copied Link!' : 'Copy Invite Link'}</span>
@@ -337,7 +337,7 @@ export function BulkGroupGenerator({ sessions, selectedSessionId }: BulkGroupGen
                 onChange={(e) => setGroupName(e.target.value)}
                 placeholder="e.g., VIP Sales Leads 2026"
                 disabled={isRunning}
-                className="w-full bg-[#0d2530] border border-white/10 rounded-xl p-2.5 text-xs text-white focus:outline-none focus:border-[#f05a28]"
+                className="w-full bg-[#0d2530] border border-control-rim rounded-xl p-2.5 text-xs text-white placeholder:text-ink-dim focus:outline-none focus:border-[#f05a28]"
               />
             </div>
 
@@ -349,7 +349,7 @@ export function BulkGroupGenerator({ sessions, selectedSessionId }: BulkGroupGen
                 placeholder="Welcome to our official WhatsApp sales group!"
                 rows={2}
                 disabled={isRunning}
-                className="w-full bg-[#0d2530] border border-white/10 rounded-xl p-2 text-xs text-white focus:outline-none focus:border-[#f05a28]"
+                className="w-full bg-[#0d2530] border border-control-rim rounded-xl p-2 text-xs text-white placeholder:text-ink-dim focus:outline-none focus:border-[#f05a28]"
               />
             </div>
           </div>
@@ -362,7 +362,7 @@ export function BulkGroupGenerator({ sessions, selectedSessionId }: BulkGroupGen
                 <span>Initial & Batch Participant Numbers:</span>
               </label>
 
-              <label className="px-3 py-1 bg-white/10 hover:bg-white/20 text-white text-[11px] rounded-lg cursor-pointer flex items-center gap-1">
+              <label className="px-3 py-1 bg-white/10 hover:bg-white/20 border border-white/40 text-white text-[11px] rounded-lg cursor-pointer flex items-center gap-1">
                 <Upload className="w-3 h-3 text-cyan-400" />
                 <span>Upload CSV / Excel</span>
                 <input type="file" accept=".csv,.txt" onChange={handleFileUpload} className="hidden" />
@@ -375,14 +375,14 @@ export function BulkGroupGenerator({ sessions, selectedSessionId }: BulkGroupGen
               placeholder="01012345678&#10;01198765432&#10;201234567890"
               rows={5}
               disabled={isRunning}
-              className="w-full bg-[#081419] border border-white/10 rounded-xl p-3 text-xs font-mono text-white focus:outline-none focus:border-[#f05a28]"
+              className="w-full bg-[#081419] border border-control-rim rounded-xl p-3 text-xs font-mono text-white placeholder:text-ink-dim focus:outline-none focus:border-[#f05a28]"
             />
           </div>
 
           {/* Pacing Settings */}
           <div className="grid grid-cols-3 gap-3 p-3.5 rounded-xl bg-[#081419] border border-white/10">
             <div>
-              <label className="text-[10px] text-white/50 block font-mono mb-1">Initial Cap:</label>
+              <label className="text-[10px] text-ink-dim block font-mono mb-1">Initial Cap:</label>
               <input
                 type="number"
                 min={1}
@@ -390,11 +390,11 @@ export function BulkGroupGenerator({ sessions, selectedSessionId }: BulkGroupGen
                 value={initialBatchSize}
                 onChange={(e) => setInitialBatchSize(parseInt(e.target.value) || 5)}
                 disabled={isRunning}
-                className="w-full bg-[#0d2530] border border-white/10 rounded-lg p-2 text-xs font-mono text-white text-center"
+                className="w-full bg-[#0d2530] border border-control-rim rounded-lg p-2 text-xs font-mono text-white text-center"
               />
             </div>
             <div>
-              <label className="text-[10px] text-white/50 block font-mono mb-1">Batch Size:</label>
+              <label className="text-[10px] text-ink-dim block font-mono mb-1">Batch Size:</label>
               <input
                 type="number"
                 min={1}
@@ -402,18 +402,18 @@ export function BulkGroupGenerator({ sessions, selectedSessionId }: BulkGroupGen
                 value={chunkSize}
                 onChange={(e) => setChunkSize(parseInt(e.target.value) || 5)}
                 disabled={isRunning}
-                className="w-full bg-[#0d2530] border border-white/10 rounded-lg p-2 text-xs font-mono text-white text-center"
+                className="w-full bg-[#0d2530] border border-control-rim rounded-lg p-2 text-xs font-mono text-white text-center"
               />
             </div>
             <div>
-              <label className="text-[10px] text-white/50 block font-mono mb-1">Batch Delay (s):</label>
+              <label className="text-[10px] text-ink-dim block font-mono mb-1">Batch Delay (s):</label>
               <input
                 type="number"
                 min={5}
                 value={delayBetweenBatchesSec}
                 onChange={(e) => setDelayBetweenBatchesSec(parseInt(e.target.value) || 15)}
                 disabled={isRunning}
-                className="w-full bg-[#0d2530] border border-white/10 rounded-lg p-2 text-xs font-mono text-white text-center"
+                className="w-full bg-[#0d2530] border border-control-rim rounded-lg p-2 text-xs font-mono text-white text-center"
               />
             </div>
           </div>
@@ -421,7 +421,7 @@ export function BulkGroupGenerator({ sessions, selectedSessionId }: BulkGroupGen
           <button
             onClick={handleStartGenerator}
             disabled={isRunning || !groupName.trim() || !rawText.trim()}
-            className="w-full py-3 text-xs font-bold rounded-xl bg-brand-gradient hover:opacity-90 text-white shadow-brand-glow disabled:opacity-40 transition-all flex items-center justify-center gap-2"
+            className="w-full py-3 text-xs font-bold rounded-xl bg-brand-gradient hover:opacity-90 text-ink-on-brand shadow-brand-glow disabled:opacity-40 transition-all flex items-center justify-center gap-2"
           >
             {isRunning ? <RefreshCw className="w-4 h-4 animate-spin" /> : <FolderPlus className="w-4 h-4" />}
             <span>{isRunning ? `Generating Group (Waiting ${countdown}s)...` : 'Create Group & Populate Members'}</span>
@@ -449,7 +449,7 @@ export function BulkGroupGenerator({ sessions, selectedSessionId }: BulkGroupGen
             )}
 
             {queue.length === 0 ? (
-              <div className="p-12 text-center text-xs text-white/40 font-mono">
+              <div className="p-12 text-center text-xs text-ink-dim font-mono">
                 No group generation queue running. Fill group details and click Start.
               </div>
             ) : (
@@ -464,12 +464,12 @@ export function BulkGroupGenerator({ sessions, selectedSessionId }: BulkGroupGen
                         ? 'bg-indigo-500/10 border-indigo-500/30 text-indigo-300 animate-pulse'
                         : item.status === 'failed'
                         ? 'bg-rose-500/10 border-rose-500/30 text-rose-300'
-                        : 'bg-white/5 border-white/5 text-white/50'
+                        : 'bg-white/5 border-white/5 text-ink-dim'
                     }`}
                   >
                     <div className="min-w-0 flex-1 truncate">
                       <span className="font-bold">{item.formattedJid}</span>
-                      <span className="text-[10px] block text-white/40 truncate">{item.reason || item.phone}</span>
+                      <span className="text-[10px] block text-ink-dim truncate">{item.reason || item.phone}</span>
                     </div>
                     <span className="text-[10px] uppercase font-bold px-2 py-0.5 rounded border border-current">
                       {item.status}

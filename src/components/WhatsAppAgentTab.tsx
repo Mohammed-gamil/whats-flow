@@ -431,7 +431,7 @@ export function WhatsAppAgentTab() {
   return (
     <div className="space-y-4 font-sans text-zinc-100 antialiased outline-none">
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-[#11131c]/80 backdrop-blur-md border border-zinc-800/40 rounded-xl p-3.5 shadow-sm">
-        <div className="flex items-center gap-1.5 bg-[#0a0b0e] p-1 rounded-lg border border-zinc-800/40">
+        <div className="flex items-center gap-1.5 bg-[#0a0b0e] p-1 rounded-lg border border-control-rim">
           <button
             onClick={() => setActiveTab('pipeline')}
             className={cn(
@@ -501,7 +501,7 @@ export function WhatsAppAgentTab() {
 
           <button
             onClick={() => setShowCustomModal(true)}
-            className="px-3 py-1.5 rounded-lg bg-[#0a0b0e] hover:bg-zinc-800/60 border border-zinc-800/40 text-zinc-200 text-xs font-medium flex items-center gap-1.5 transition-colors outline-none"
+            className="px-3 py-1.5 rounded-lg bg-[#0a0b0e] hover:bg-zinc-800/60 border border-control-rim text-zinc-200 text-xs font-medium flex items-center gap-1.5 transition-colors outline-none"
           >
             <Plus className="w-3.5 h-3.5 text-emerald-400" />
             <span>New Chat</span>
@@ -509,7 +509,7 @@ export function WhatsAppAgentTab() {
 
           <button
             onClick={loadData}
-            className="p-1.5 rounded-lg border border-zinc-800/40 bg-[#0a0b0e] text-zinc-400 hover:text-white transition-colors outline-none"
+            className="p-1.5 rounded-lg border border-control-rim bg-[#0a0b0e] text-zinc-400 hover:text-white transition-colors outline-none"
             title="Refresh Conversations"
           >
             <RefreshCw className={cn('w-3.5 h-3.5', loading && 'animate-spin')} />
@@ -529,13 +529,13 @@ export function WhatsAppAgentTab() {
           <div className="w-full lg:w-[360px] border-r border-zinc-800/40 flex flex-col bg-[#0a0b0e]/60 flex-shrink-0">
             <div className="p-3 border-b border-zinc-800/40 space-y-2">
               <div className="relative">
-                <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-zinc-500 pointer-events-none" />
+                <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-zinc-400 pointer-events-none" />
                 <input
                   type="text"
                   placeholder="Search contact or phone..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full bg-[#11131c] border border-zinc-800/40 rounded-lg pl-9 pr-3 py-1.5 text-xs text-white placeholder:text-zinc-500 outline-none focus:outline-none"
+                  className="w-full bg-[#11131c] border border-control-rim rounded-lg pl-9 pr-3 py-1.5 text-xs text-white placeholder:text-zinc-400 outline-none focus:outline-none"
                 />
               </div>
 
@@ -559,10 +559,10 @@ export function WhatsAppAgentTab() {
 
             <div className="flex-1 overflow-y-auto divide-y divide-zinc-800/30">
               {filteredOutreaches.length === 0 ? (
-                <div className="p-10 text-center text-zinc-500 text-xs space-y-2">
-                  <MessageSquare className="w-8 h-8 text-zinc-600 mx-auto stroke-1" />
-                  <div className="text-zinc-400 font-medium">No conversations found</div>
-                  <p className="text-zinc-600 text-[11px]">Click &quot;New Chat&quot; to start messaging.</p>
+                <div className="p-10 text-center text-zinc-400 text-xs space-y-2">
+                  <MessageSquare className="w-8 h-8 text-zinc-400 mx-auto stroke-1" />
+                  <div className="text-zinc-300 font-medium">No conversations found</div>
+                  <p className="text-zinc-400 text-[11px]">Click &quot;New Chat&quot; to start messaging.</p>
                 </div>
               ) : (
                 filteredOutreaches.map((o) => {
@@ -590,7 +590,7 @@ export function WhatsAppAgentTab() {
                           </span>
                         </div>
 
-                        <span className="text-[10px] text-zinc-500 font-mono shrink-0">
+                        <span className="text-[10px] text-zinc-400 font-mono shrink-0">
                           {timeAgo(o.updatedAt)}
                         </span>
                       </div>
@@ -606,14 +606,14 @@ export function WhatsAppAgentTab() {
                             o.status === 'replied' && 'bg-emerald-950 text-emerald-300 border border-emerald-800/40',
                             o.status === 'sent' && 'bg-indigo-950 text-indigo-300 border border-indigo-800/40',
                             o.status === 'queued' && 'bg-amber-950 text-amber-300 border border-amber-800/40',
-                            o.status === 'closed' && 'bg-zinc-900 text-zinc-500'
+                            o.status === 'closed' && 'bg-zinc-900 text-zinc-400'
                           )}
                         >
                           {o.status}
                         </span>
                       </div>
 
-                      <div className="flex items-center justify-between text-[11px] text-zinc-500 font-mono">
+                      <div className="flex items-center justify-between text-[11px] text-zinc-400 font-mono">
                         <span>{o.contactPhone}</span>
                         {o.status === 'queued' && (
                           <button
@@ -673,7 +673,7 @@ export function WhatsAppAgentTab() {
                     <select
                       value={selectedOutreach.status}
                       onChange={(e) => handleStatusChange(selectedOutreach.id, e.target.value)}
-                      className="px-2.5 py-1 rounded-lg text-xs font-medium bg-[#0a0b0e] border border-zinc-800/40 text-zinc-200 outline-none cursor-pointer"
+                      className="px-2.5 py-1 rounded-lg text-xs font-medium bg-[#0a0b0e] border border-control-rim text-zinc-200 outline-none cursor-pointer"
                     >
                       <option value="queued">Queued</option>
                       <option value="sent">Sent</option>
@@ -746,12 +746,12 @@ export function WhatsAppAgentTab() {
                       value={replyText}
                       onChange={(e) => setReplyText(e.target.value)}
                       onKeyDown={(e) => e.key === 'Enter' && handleSendReply()}
-                      className="flex-1 px-3.5 py-2 bg-[#0a0b0e] border border-zinc-800/40 rounded-xl text-xs text-white placeholder:text-zinc-500 outline-none focus:outline-none"
+                      className="flex-1 px-3.5 py-2 bg-[#0a0b0e] border border-control-rim rounded-xl text-xs text-white placeholder:text-zinc-400 outline-none focus:outline-none"
                     />
                     <button
                       onClick={() => handleSendReply()}
                       disabled={sending || !replyText.trim()}
-                      className="px-4 py-2 bg-emerald-400 hover:bg-emerald-300 disabled:bg-zinc-800 disabled:text-zinc-600 text-zinc-950 font-semibold rounded-xl text-xs flex items-center gap-1.5 transition-colors outline-none"
+                      className="px-4 py-2 bg-emerald-400 hover:bg-emerald-300 disabled:bg-zinc-800 disabled:text-zinc-400 text-ink-on-brand font-semibold rounded-xl text-xs flex items-center gap-1.5 transition-colors outline-none"
                     >
                       {sending ? (
                         <RefreshCw className="w-3.5 h-3.5 animate-spin" />
@@ -764,10 +764,10 @@ export function WhatsAppAgentTab() {
                 </div>
               </>
             ) : (
-              <div className="flex-1 flex flex-col items-center justify-center text-zinc-500 space-y-2">
-                <MessageSquare className="w-10 h-10 text-zinc-600 stroke-1" />
+              <div className="flex-1 flex flex-col items-center justify-center text-zinc-400 space-y-2">
+                <MessageSquare className="w-10 h-10 text-zinc-400 stroke-1" />
                 <div className="text-zinc-300 font-medium text-sm">Select a Conversation</div>
-                <p className="text-zinc-500 text-xs">Choose a contact on the left to start chatting.</p>
+                <p className="text-zinc-400 text-xs">Choose a contact on the left to start chatting.</p>
               </div>
             )}
           </div>
@@ -791,7 +791,7 @@ export function WhatsAppAgentTab() {
               <button
                 onClick={handleStartSession}
                 disabled={loading}
-                className="px-3.5 py-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-semibold text-xs flex items-center gap-1.5 transition-colors border border-zinc-700 outline-none cursor-pointer"
+                className="px-3.5 py-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-semibold text-xs flex items-center gap-1.5 transition-colors border border-control-rim outline-none cursor-pointer"
               >
                 <RefreshCw className={cn('w-3.5 h-3.5', loading && 'animate-spin')} />
                 <span>Check Status</span>
@@ -800,21 +800,21 @@ export function WhatsAppAgentTab() {
               <button
                 onClick={handleResetSession}
                 disabled={loading}
-                className="px-3.5 py-2 rounded-lg bg-rose-500 hover:bg-rose-400 text-zinc-950 font-bold text-xs flex items-center gap-1.5 transition-colors shadow-sm outline-none cursor-pointer"
+                className="px-3.5 py-2 rounded-lg bg-rose-500 hover:bg-rose-400 text-ink-on-brand font-bold text-xs flex items-center gap-1.5 transition-colors shadow-sm outline-none cursor-pointer"
               >
-                <QrCode className="w-3.5 h-3.5 text-zinc-950" />
+                <QrCode className="w-3.5 h-3.5 text-current" />
                 <span>⚡ Force Re-Generate Fresh QR</span>
               </button>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 bg-[#0a0b0e] p-1.5 rounded-xl border border-zinc-800/40 w-fit">
+          <div className="flex items-center gap-2 bg-[#0a0b0e] p-1.5 rounded-xl border border-control-rim w-fit">
             <button
               onClick={() => setPairingMode('qr')}
               className={cn(
                 'px-4 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5',
                 pairingMode === 'qr'
-                  ? 'bg-emerald-500 text-zinc-950 shadow-md font-bold'
+                  ? 'bg-emerald-500 text-ink-on-brand shadow-md font-bold'
                   : 'text-zinc-400 hover:text-zinc-200'
               )}
             >
@@ -827,7 +827,7 @@ export function WhatsAppAgentTab() {
               className={cn(
                 'px-4 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5',
                 pairingMode === 'code'
-                  ? 'bg-emerald-500 text-zinc-950 shadow-md font-bold'
+                  ? 'bg-emerald-500 text-ink-on-brand shadow-md font-bold'
                   : 'text-zinc-400 hover:text-zinc-200'
               )}
             >
@@ -880,7 +880,7 @@ export function WhatsAppAgentTab() {
                 <button
                   onClick={handleResetSession}
                   disabled={loading}
-                  className="w-full py-2.5 px-3 rounded-lg bg-rose-500 hover:bg-rose-400 text-zinc-950 font-bold text-xs flex items-center justify-center gap-2 transition-all shadow-md outline-none cursor-pointer"
+                  className="w-full py-2.5 px-3 rounded-lg bg-rose-500 hover:bg-rose-400 text-ink-on-brand font-bold text-xs flex items-center justify-center gap-2 transition-all shadow-md outline-none cursor-pointer"
                 >
                   <RefreshCw className={cn('w-4 h-4', loading && 'animate-spin')} />
                   <span>⚡ Force Reset & Re-Generate Fresh QR Code</span>
@@ -916,14 +916,14 @@ export function WhatsAppAgentTab() {
                   </div>
                 ) : (
                   <div className="space-y-3 text-center text-zinc-400 text-xs py-4">
-                    <Bot className="w-8 h-8 text-zinc-600 mx-auto" />
+                    <Bot className="w-8 h-8 text-zinc-400 mx-auto" />
                     <div>Session disconnected or generating QR code...</div>
                     <button
                       onClick={handleResetSession}
                       disabled={loading}
-                      className="px-4 py-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-bold text-xs flex items-center gap-1.5 mx-auto transition-colors outline-none cursor-pointer shadow-md"
+                      className="px-4 py-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-ink-on-brand font-bold text-xs flex items-center gap-1.5 mx-auto transition-colors outline-none cursor-pointer shadow-md"
                     >
-                      <QrCode className="w-4 h-4 text-zinc-950" />
+                      <QrCode className="w-4 h-4 text-current" />
                       <span>Generate Fresh QR Code</span>
                     </button>
                   </div>
@@ -941,12 +941,12 @@ export function WhatsAppAgentTab() {
                       placeholder="e.g. 201012345678 (Country code + number)"
                       value={pairingPhoneInput}
                       onChange={(e) => setPairingPhoneInput(e.target.value)}
-                      className="flex-1 px-3 py-2 bg-zinc-900 border border-zinc-800 rounded-lg text-xs text-white placeholder-zinc-500 outline-none focus:border-emerald-500"
+                      className="flex-1 px-3 py-2 bg-zinc-900 border border-control-rim rounded-lg text-xs text-white placeholder:text-zinc-400 outline-none focus:border-emerald-500"
                     />
                     <button
                       onClick={handleRequestPairingCode}
                       disabled={pairingLoading}
-                      className="px-3.5 py-2 bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-bold rounded-lg text-xs transition-colors shrink-0 outline-none"
+                      className="px-3.5 py-2 bg-emerald-500 hover:bg-emerald-400 text-ink-on-brand font-bold rounded-lg text-xs transition-colors shrink-0 outline-none"
                     >
                       {pairingLoading ? 'Generating...' : 'Get Code'}
                     </button>
@@ -989,7 +989,7 @@ export function WhatsAppAgentTab() {
                 type="text"
                 value={settings.gatewayUrl}
                 onChange={(e) => setSettings({ ...settings, gatewayUrl: e.target.value })}
-                className="w-full bg-[#0a0b0e] border border-zinc-800/40 rounded-lg px-3.5 py-2 text-xs text-white font-mono outline-none focus:outline-none"
+                className="w-full bg-[#0a0b0e] border border-control-rim rounded-lg px-3.5 py-2 text-xs text-white font-mono outline-none focus:outline-none"
               />
             </div>
 
@@ -999,7 +999,7 @@ export function WhatsAppAgentTab() {
                 rows={5}
                 value={settings.systemPrompt}
                 onChange={(e) => setSettings({ ...settings, systemPrompt: e.target.value })}
-                className="w-full bg-[#0a0b0e] border border-zinc-800/40 rounded-lg p-3 text-xs text-zinc-200 font-mono leading-relaxed outline-none focus:outline-none resize-y"
+                className="w-full bg-[#0a0b0e] border border-control-rim rounded-lg p-3 text-xs text-zinc-200 font-mono leading-relaxed outline-none focus:outline-none resize-y"
               />
             </div>
 
@@ -1010,7 +1010,7 @@ export function WhatsAppAgentTab() {
                   type="number"
                   value={settings.delaySeconds}
                   onChange={(e) => setSettings({ ...settings, delaySeconds: parseInt(e.target.value, 10) || 5 })}
-                  className="w-full bg-[#0a0b0e] border border-zinc-800/40 rounded-lg px-3.5 py-2 text-xs text-white font-mono outline-none focus:outline-none"
+                  className="w-full bg-[#0a0b0e] border border-control-rim rounded-lg px-3.5 py-2 text-xs text-white font-mono outline-none focus:outline-none"
                 />
               </div>
 
@@ -1050,7 +1050,7 @@ export function WhatsAppAgentTab() {
               </h3>
               <button
                 onClick={() => setShowCustomModal(false)}
-                className="text-zinc-500 hover:text-white text-xs outline-none p-1 rounded-lg hover:bg-zinc-800"
+                className="text-zinc-400 hover:text-white text-xs outline-none p-1 rounded-lg border border-control-rim hover:bg-zinc-800"
               >
                 ✕
               </button>
@@ -1061,14 +1061,14 @@ export function WhatsAppAgentTab() {
                 <div className="space-y-1">
                   <label className="text-zinc-300 font-medium flex items-center gap-1">
                     <span>Phone Number *</span>
-                    <span className="text-zinc-500 text-[10px]">(with country code)</span>
+                    <span className="text-zinc-400 text-[10px]">(with country code)</span>
                   </label>
                   <input
                     type="text"
                     placeholder="e.g. +201092314597"
                     value={customPhone}
                     onChange={(e) => setCustomPhone(e.target.value)}
-                    className="w-full bg-[#0a0b0e] border border-zinc-800/60 rounded-lg px-3.5 py-2 text-xs text-white placeholder:text-zinc-600 outline-none focus:border-emerald-500/50 font-mono"
+                    className="w-full bg-[#0a0b0e] border border-control-rim rounded-lg px-3.5 py-2 text-xs text-white placeholder:text-zinc-400 outline-none focus:border-emerald-500/50 font-mono"
                   />
                 </div>
 
@@ -1079,7 +1079,7 @@ export function WhatsAppAgentTab() {
                     placeholder="e.g. Hassan / م. أحمد"
                     value={customName}
                     onChange={(e) => setCustomName(e.target.value)}
-                    className="w-full bg-[#0a0b0e] border border-zinc-800/60 rounded-lg px-3.5 py-2 text-xs text-white placeholder:text-zinc-600 outline-none focus:border-emerald-500/50"
+                    className="w-full bg-[#0a0b0e] border border-control-rim rounded-lg px-3.5 py-2 text-xs text-white placeholder:text-zinc-400 outline-none focus:border-emerald-500/50"
                   />
                 </div>
               </div>
@@ -1092,7 +1092,7 @@ export function WhatsAppAgentTab() {
                     placeholder="e.g. Acme Corp"
                     value={customCompany}
                     onChange={(e) => setCustomCompany(e.target.value)}
-                    className="w-full bg-[#0a0b0e] border border-zinc-800/60 rounded-lg px-3 py-1.5 text-xs text-white placeholder:text-zinc-600 outline-none focus:border-emerald-500/50"
+                    className="w-full bg-[#0a0b0e] border border-control-rim rounded-lg px-3 py-1.5 text-xs text-white placeholder:text-zinc-400 outline-none focus:border-emerald-500/50"
                   />
                 </div>
 
@@ -1103,7 +1103,7 @@ export function WhatsAppAgentTab() {
                     placeholder="e.g. HR Director"
                     value={customJobTitle}
                     onChange={(e) => setCustomJobTitle(e.target.value)}
-                    className="w-full bg-[#0a0b0e] border border-zinc-800/60 rounded-lg px-3 py-1.5 text-xs text-white placeholder:text-zinc-600 outline-none focus:border-emerald-500/50"
+                    className="w-full bg-[#0a0b0e] border border-control-rim rounded-lg px-3 py-1.5 text-xs text-white placeholder:text-zinc-400 outline-none focus:border-emerald-500/50"
                   />
                 </div>
 
@@ -1114,7 +1114,7 @@ export function WhatsAppAgentTab() {
                     placeholder="e.g. Logistics / IT"
                     value={customSector}
                     onChange={(e) => setCustomSector(e.target.value)}
-                    className="w-full bg-[#0a0b0e] border border-zinc-800/60 rounded-lg px-3 py-1.5 text-xs text-white placeholder:text-zinc-600 outline-none focus:border-emerald-500/50"
+                    className="w-full bg-[#0a0b0e] border border-control-rim rounded-lg px-3 py-1.5 text-xs text-white placeholder:text-zinc-400 outline-none focus:border-emerald-500/50"
                   />
                 </div>
               </div>
@@ -1149,7 +1149,7 @@ export function WhatsAppAgentTab() {
                   placeholder="Enter or auto-generate the custom first message to be sent..."
                   value={customHook}
                   onChange={(e) => setCustomHook(e.target.value)}
-                  className="w-full bg-[#0a0b0e] border border-zinc-800/60 rounded-xl p-3 text-xs text-emerald-300 placeholder:text-zinc-600 outline-none focus:border-emerald-500/50 leading-relaxed font-sans resize-none"
+                  className="w-full bg-[#0a0b0e] border border-control-rim rounded-xl p-3 text-xs text-emerald-300 placeholder:text-zinc-400 outline-none focus:border-emerald-500/50 leading-relaxed font-sans resize-none"
                 />
               </div>
 
@@ -1179,7 +1179,7 @@ export function WhatsAppAgentTab() {
                 type="button"
                 onClick={handleStartCustomChat}
                 disabled={isConnecting || !customPhone.trim()}
-                className="px-4 py-1.5 rounded-lg bg-emerald-400 hover:bg-emerald-300 disabled:bg-zinc-800 disabled:text-zinc-600 text-zinc-950 text-xs font-semibold flex items-center gap-1.5 transition-colors outline-none cursor-pointer shadow-md"
+                className="px-4 py-1.5 rounded-lg bg-emerald-400 hover:bg-emerald-300 disabled:bg-zinc-800 disabled:text-zinc-400 text-ink-on-brand text-xs font-semibold flex items-center gap-1.5 transition-colors outline-none cursor-pointer shadow-md"
               >
                 {isConnecting ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5 fill-current" />}
                 <span>{autoSend ? 'Send & Start Chat' : 'Save to Queue'}</span>
@@ -1205,7 +1205,7 @@ export function WhatsAppAgentTab() {
               <button
                 type="button"
                 onClick={() => setShowDossierModal(false)}
-                className="p-1 rounded-lg text-zinc-400 hover:text-white bg-zinc-900/60 border border-zinc-800/40 transition-colors"
+                className="p-1 rounded-lg text-zinc-400 hover:text-white bg-zinc-900/60 border border-control-rim transition-colors"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1241,7 +1241,7 @@ export function WhatsAppAgentTab() {
                   </div>
                 </div>
               ) : (
-                <div className="p-6 text-center text-zinc-500 text-xs">
+                <div className="p-6 text-center text-zinc-400 text-xs">
                   Could not load dossier instructions for this conversation.
                 </div>
               )}

@@ -258,7 +258,7 @@ export function BulkMemberAdder({ sessions, selectedSessionId }: BulkMemberAdder
               value={targetGroupId}
               onChange={(e) => setTargetGroupId(e.target.value)}
               disabled={isRunning || loadingGroups}
-              className="w-full bg-[#0d2530] border border-white/10 rounded-lg p-2.5 text-xs text-white font-mono font-bold focus:outline-none focus:border-[#f05a28]"
+              className="w-full bg-[#0d2530] border border-control-rim rounded-lg p-2.5 text-xs text-white font-mono font-bold focus:outline-none focus:border-[#f05a28]"
             >
               {groups.map((g) => (
                 <option key={g.id} value={g.id}>
@@ -276,7 +276,7 @@ export function BulkMemberAdder({ sessions, selectedSessionId }: BulkMemberAdder
                 <span>Phone Numbers List (One per line):</span>
               </label>
 
-              <label className="px-3 py-1 bg-white/10 hover:bg-white/20 text-white text-[11px] rounded-lg cursor-pointer flex items-center gap-1">
+              <label className="px-3 py-1 bg-white/10 hover:bg-white/20 border border-white/40 text-white text-[11px] rounded-lg cursor-pointer flex items-center gap-1">
                 <Upload className="w-3 h-3 text-cyan-400" />
                 <span>Upload CSV / Excel</span>
                 <input type="file" accept=".csv,.txt" onChange={handleFileUpload} className="hidden" />
@@ -289,14 +289,14 @@ export function BulkMemberAdder({ sessions, selectedSessionId }: BulkMemberAdder
               placeholder="01012345678&#10;01198765432&#10;201234567890"
               rows={6}
               disabled={isRunning}
-              className="w-full bg-[#081419] border border-white/10 rounded-xl p-3 text-xs font-mono text-white focus:outline-none focus:border-[#f05a28]"
+              className="w-full bg-[#081419] border border-control-rim rounded-xl p-3 text-xs font-mono text-white placeholder:text-ink-dim focus:outline-none focus:border-[#f05a28]"
             />
           </div>
 
           {/* Batch Pacing Settings */}
           <div className="grid grid-cols-3 gap-3 p-3.5 rounded-xl bg-[#081419] border border-white/10">
             <div>
-              <label className="text-[10px] text-white/50 block font-mono mb-1">Batch Size:</label>
+              <label className="text-[10px] text-ink-dim block font-mono mb-1">Batch Size:</label>
               <input
                 type="number"
                 min={1}
@@ -304,28 +304,28 @@ export function BulkMemberAdder({ sessions, selectedSessionId }: BulkMemberAdder
                 value={chunkSize}
                 onChange={(e) => setChunkSize(parseInt(e.target.value) || 5)}
                 disabled={isRunning}
-                className="w-full bg-[#0d2530] border border-white/10 rounded-lg p-2 text-xs font-mono text-white text-center"
+                className="w-full bg-[#0d2530] border border-control-rim rounded-lg p-2 text-xs font-mono text-white text-center"
               />
             </div>
             <div>
-              <label className="text-[10px] text-white/50 block font-mono mb-1">Batch Delay (s):</label>
+              <label className="text-[10px] text-ink-dim block font-mono mb-1">Batch Delay (s):</label>
               <input
                 type="number"
                 min={5}
                 value={delayBetweenBatchesSec}
                 onChange={(e) => setDelayBetweenBatchesSec(parseInt(e.target.value) || 15)}
                 disabled={isRunning}
-                className="w-full bg-[#0d2530] border border-white/10 rounded-lg p-2 text-xs font-mono text-white text-center"
+                className="w-full bg-[#0d2530] border border-control-rim rounded-lg p-2 text-xs font-mono text-white text-center"
               />
             </div>
             <div>
-              <label className="text-[10px] text-white/50 block font-mono mb-1">Country Prefix:</label>
+              <label className="text-[10px] text-ink-dim block font-mono mb-1">Country Prefix:</label>
               <input
                 type="text"
                 value={defaultCountryCode}
                 onChange={(e) => setDefaultCountryCode(e.target.value.replace(/[^\d]/g, ''))}
                 disabled={isRunning}
-                className="w-full bg-[#0d2530] border border-white/10 rounded-lg p-2 text-xs font-mono text-white text-center font-bold"
+                className="w-full bg-[#0d2530] border border-control-rim rounded-lg p-2 text-xs font-mono text-white text-center font-bold"
               />
             </div>
           </div>
@@ -333,7 +333,7 @@ export function BulkMemberAdder({ sessions, selectedSessionId }: BulkMemberAdder
           <button
             onClick={handleStartAdder}
             disabled={isRunning || !rawText.trim() || !targetGroupId}
-            className="w-full py-3 text-xs font-bold rounded-xl bg-brand-gradient hover:opacity-90 text-white shadow-brand-glow disabled:opacity-40 transition-all flex items-center justify-center gap-2"
+            className="w-full py-3 text-xs font-bold rounded-xl bg-brand-gradient hover:opacity-90 text-ink-on-brand shadow-brand-glow disabled:opacity-40 transition-all flex items-center justify-center gap-2"
           >
             {isRunning ? <RefreshCw className="w-4 h-4 animate-spin" /> : <UserPlus className="w-4 h-4" />}
             <span>{isRunning ? `Adding Members in Chunks (Waiting ${countdown}s)...` : 'Start Bulk Member Adder'}</span>
@@ -354,7 +354,7 @@ export function BulkMemberAdder({ sessions, selectedSessionId }: BulkMemberAdder
             </div>
 
             {queue.length === 0 ? (
-              <div className="p-12 text-center text-xs text-white/40 font-mono">
+              <div className="p-12 text-center text-xs text-ink-dim font-mono">
                 No add queue processing. Upload numbers and click Start.
               </div>
             ) : (
@@ -373,12 +373,12 @@ export function BulkMemberAdder({ sessions, selectedSessionId }: BulkMemberAdder
                         ? 'bg-indigo-500/10 border-indigo-500/30 text-indigo-300 animate-pulse'
                         : item.status === 'failed'
                         ? 'bg-rose-500/10 border-rose-500/30 text-rose-300'
-                        : 'bg-white/5 border-white/5 text-white/50'
+                        : 'bg-white/5 border-white/5 text-ink-dim'
                     }`}
                   >
                     <div className="min-w-0 flex-1 truncate">
                       <span className="font-bold">{item.formattedJid}</span>
-                      <span className="text-[10px] block text-white/40 truncate">{item.reason || item.phone}</span>
+                      <span className="text-[10px] block text-ink-dim truncate">{item.reason || item.phone}</span>
                     </div>
                     <span className="text-[10px] uppercase font-bold px-2 py-0.5 rounded border border-current">
                       {item.status}

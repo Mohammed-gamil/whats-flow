@@ -403,7 +403,7 @@ export function AutomationMonitorSection({
                     ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
                     : executionState.status === 'completed'
                     ? 'bg-[#f05a28]/20 text-[#ff8c5a] border-[#f05a28]/40'
-                    : 'bg-[#081419] text-white/50 border-white/10'
+                    : 'bg-[#081419] text-ink-dim border-white/10'
                 }`}
               >
                 Status: {executionState.status.toUpperCase()}
@@ -415,7 +415,7 @@ export function AutomationMonitorSection({
                 <span>24/7 Server Background Job</span>
               </span>
             </div>
-            <p className="text-xs text-white/50 mt-0.5">
+            <p className="text-xs text-ink-dim mt-0.5">
               Runs persistently on the server. You can safely close your browser or navigate away anytime.
             </p>
           </div>
@@ -428,7 +428,7 @@ export function AutomationMonitorSection({
             <button
               onClick={handleRetryFailedMessages}
               disabled={isActionLoading}
-              className="px-4 py-2.5 text-xs font-bold rounded-xl bg-rose-500 hover:bg-rose-600 text-white shadow-lg shadow-rose-500/25 transition-all flex items-center gap-2 cursor-pointer animate-pulse disabled:opacity-50"
+              className="px-4 py-2.5 text-xs font-bold rounded-xl bg-rose-500 hover:bg-rose-400 text-ink-on-brand shadow-lg shadow-rose-500/25 transition-all flex items-center gap-2 cursor-pointer animate-pulse disabled:opacity-50"
               title="Resend messages to all failed numbers in background"
             >
               {isActionLoading ? (
@@ -444,12 +444,12 @@ export function AutomationMonitorSection({
             <button
               onClick={handleStartAutomation}
               disabled={isActionLoading || rows.length === 0}
-              className="px-5 py-2.5 text-xs font-bold rounded-xl bg-brand-gradient hover:opacity-90 text-white shadow-brand-glow transition-all flex items-center gap-2 disabled:opacity-40 cursor-pointer"
+              className="px-5 py-2.5 text-xs font-bold rounded-xl bg-brand-gradient hover:opacity-90 text-ink-on-brand shadow-brand-glow transition-all flex items-center gap-2 disabled:opacity-40 cursor-pointer"
             >
               {isActionLoading ? (
                 <RefreshCw className="w-4 h-4 animate-spin" />
               ) : (
-                <Play className="w-4 h-4 fill-white" />
+                <Play className="w-4 h-4 fill-current" />
               )}
               <span>Start Background Automation</span>
             </button>
@@ -466,9 +466,9 @@ export function AutomationMonitorSection({
             <button
               onClick={handleResumeAutomation}
               disabled={isActionLoading}
-              className="px-4 py-2.5 text-xs font-bold rounded-xl bg-[#10b981] hover:bg-[#10b981]/90 text-[#081419] font-bold transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50"
+              className="px-4 py-2.5 text-xs font-bold rounded-xl bg-[#10b981] hover:bg-[#10b981]/90 text-ink-on-brand font-bold transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50"
             >
-              <Play className="w-4 h-4 fill-[#081419]" />
+              <Play className="w-4 h-4 fill-current" />
               <span>Resume Execution</span>
             </button>
           )}
@@ -477,7 +477,7 @@ export function AutomationMonitorSection({
             <button
               onClick={handleStopAutomation}
               disabled={isActionLoading}
-              className="px-3.5 py-2.5 text-xs font-semibold rounded-xl bg-[#081419] hover:bg-rose-500/20 hover:text-rose-300 border border-white/10 text-slate-200 transition-colors cursor-pointer disabled:opacity-50"
+              className="px-3.5 py-2.5 text-xs font-semibold rounded-xl bg-[#081419] hover:bg-rose-500/20 hover:text-rose-300 border border-control-rim text-slate-200 transition-colors cursor-pointer disabled:opacity-50"
               title="Stop & Reset Queue"
             >
               <Square className="w-4 h-4" />
@@ -502,10 +502,10 @@ export function AutomationMonitorSection({
           </div>
           <div className="flex items-center justify-between text-[11px] font-mono pt-1">
             <span className="text-emerald-400 font-semibold">✓ Sent: {sentCount}</span>
-            <span className={failedCount > 0 ? 'text-rose-400 font-bold' : 'text-white/50'}>
+            <span className={failedCount > 0 ? 'text-rose-400 font-bold' : 'text-ink-dim'}>
               ✗ Failed: {failedCount}
             </span>
-            <span className="text-white/50">Total: {totalCount}</span>
+            <span className="text-ink-dim">Total: {totalCount}</span>
           </div>
         </div>
 
@@ -516,7 +516,7 @@ export function AutomationMonitorSection({
               <Clock className="w-4 h-4 text-[#ff8c5a]" />
               <span>Inter-Message Countdown Timer:</span>
             </span>
-            <p className="text-xs text-white/50 mt-0.5">
+            <p className="text-xs text-ink-dim mt-0.5">
               {executionState.status === 'running' && executionState.remainingSecondsForNext > 0
                 ? 'Server pacing active between messages...'
                 : executionState.status === 'running'
@@ -546,14 +546,14 @@ export function AutomationMonitorSection({
         <div className="space-y-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             {/* Filter Tabs */}
-            <div className="flex items-center gap-1 p-1 bg-[#081419] border border-white/10 rounded-xl text-xs font-mono">
+            <div className="flex items-center gap-1 p-1 bg-[#081419] border border-control-rim rounded-xl text-xs font-mono">
               <button
                 type="button"
                 onClick={() => setActiveFilter('all')}
                 className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer ${
                   activeFilter === 'all'
-                    ? 'bg-brand-gradient text-white font-bold shadow-sm'
-                    : 'text-white/60 hover:text-white'
+                    ? 'bg-brand-gradient text-ink-on-brand font-bold shadow-sm'
+                    : 'text-ink-dim hover:text-white'
                 }`}
               >
                 All ({totalCount})
@@ -563,8 +563,8 @@ export function AutomationMonitorSection({
                 onClick={() => setActiveFilter('sent')}
                 className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer ${
                   activeFilter === 'sent'
-                    ? 'bg-emerald-500 text-white font-bold shadow-sm'
-                    : 'text-white/60 hover:text-emerald-400'
+                    ? 'bg-emerald-500 text-ink-on-brand font-bold shadow-sm'
+                    : 'text-ink-dim hover:text-emerald-400'
                 }`}
               >
                 Sent ({sentCount})
@@ -574,10 +574,10 @@ export function AutomationMonitorSection({
                 onClick={() => setActiveFilter('failed')}
                 className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer ${
                   activeFilter === 'failed'
-                    ? 'bg-rose-500 text-white font-bold shadow-sm'
+                    ? 'bg-rose-500 text-ink-on-brand font-bold shadow-sm'
                     : failedCount > 0
                     ? 'text-rose-400 font-bold hover:text-rose-300'
-                    : 'text-white/60 hover:text-rose-400'
+                    : 'text-ink-dim hover:text-rose-400'
                 }`}
               >
                 Failed ({failedCount})
@@ -587,8 +587,8 @@ export function AutomationMonitorSection({
                 onClick={() => setActiveFilter('queued')}
                 className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer ${
                   activeFilter === 'queued'
-                    ? 'bg-cyan-500 text-white font-bold shadow-sm'
-                    : 'text-white/60 hover:text-cyan-400'
+                    ? 'bg-cyan-500 text-ink-on-brand font-bold shadow-sm'
+                    : 'text-ink-dim hover:text-cyan-400'
                 }`}
               >
                 Queued ({queuedCount})
@@ -600,7 +600,7 @@ export function AutomationMonitorSection({
               {failedCount > 0 && (
                 <button
                   onClick={handleExportFailedCsv}
-                  className="text-xs text-rose-400 hover:text-rose-300 flex items-center gap-1 font-medium bg-rose-500/10 px-2 py-1 rounded-lg border border-rose-500/20 cursor-pointer"
+                  className="text-xs text-rose-400 hover:text-rose-300 flex items-center gap-1 font-medium bg-rose-500/10 px-2 py-1 rounded-lg border border-rose-500/40 cursor-pointer"
                   title="Export only failed recipients as CSV"
                 >
                   <Download className="w-3 h-3" />
@@ -611,7 +611,7 @@ export function AutomationMonitorSection({
               {executionState.queue.length > 0 && (
                 <button
                   onClick={handleExportLog}
-                  className="text-xs text-[#ff8c5a] hover:text-white flex items-center gap-1 font-medium bg-white/5 px-2 py-1 rounded-lg border border-white/10 cursor-pointer"
+                  className="text-xs text-[#ff8c5a] hover:text-white flex items-center gap-1 font-medium bg-white/5 px-2 py-1 rounded-lg border border-control-rim cursor-pointer"
                 >
                   <Download className="w-3 h-3" />
                   <span>Export CSV</span>
@@ -623,7 +623,7 @@ export function AutomationMonitorSection({
           {/* Queue List Table */}
           <div className="overflow-hidden rounded-xl border border-white/10 bg-[#081419] max-h-[350px] overflow-y-auto scrollbar-thin">
             {filteredQueue.length === 0 ? (
-              <div className="p-8 text-center text-xs text-white/40 font-mono">
+              <div className="p-8 text-center text-xs text-ink-dim font-mono">
                 {activeFilter === 'all'
                   ? 'No items in execution queue. Upload a CSV file above to populate.'
                   : `No ${activeFilter} recipients in current queue.`}
@@ -655,7 +655,7 @@ export function AutomationMonitorSection({
                           <span className="text-white block font-medium">
                             {item.recipientContact}
                           </span>
-                          <span className="text-[10px] text-white/40 block max-w-[140px] truncate">
+                          <span className="text-[10px] text-ink-dim block max-w-[140px] truncate">
                             {item.imageUrl ? '📷 ' : ''}
                             {item.resolvedMessage}
                           </span>
@@ -682,7 +682,7 @@ export function AutomationMonitorSection({
                                   ? 'bg-[#f05a28]/20 text-[#ff8c5a] border-[#f05a28]/40 animate-pulse'
                                   : item.status === 'failed'
                                   ? 'bg-rose-500/20 text-rose-400 border-rose-500/40'
-                                  : 'bg-[#0d2530] text-white/50 border-white/10'
+                                  : 'bg-[#0d2530] text-ink-dim border-white/10'
                               }`}
                             >
                               {item.status}
@@ -722,7 +722,7 @@ export function AutomationMonitorSection({
               <Terminal className="w-4 h-4 text-[#06b6d4]" />
               <span>Server-Side Execution Log Terminal</span>
             </span>
-            <span className="text-[10px] text-white/40">
+            <span className="text-[10px] text-ink-dim">
               {executionState.logs.length} Event(s) Recorded
             </span>
           </div>
@@ -732,13 +732,13 @@ export function AutomationMonitorSection({
             className="bg-[#060f13] p-3 rounded-lg border border-white/5 h-[300px] overflow-y-auto space-y-1.5 text-[11px] leading-relaxed scrollbar-thin"
           >
             {executionState.logs.length === 0 ? (
-              <div className="text-white/40 italic">Waiting for automation execution events...</div>
+              <div className="text-ink-dim italic">Waiting for automation execution events...</div>
             ) : (
               executionState.logs.map((log) => {
                 const timeStr = new Date(log.timestamp).toLocaleTimeString();
                 return (
                   <div key={log.id} className="flex items-start gap-2">
-                    <span className="text-white/40 text-[10px] shrink-0 font-mono">
+                    <span className="text-ink-dim text-[10px] shrink-0 font-mono">
                       [{timeStr}]
                     </span>
                     <span

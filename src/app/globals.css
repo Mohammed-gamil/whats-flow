@@ -19,8 +19,10 @@
     --color-brand-dark: #e04d1e;
     
     --color-ink: #ffffff;
-    --color-ink-dim: rgba(255, 255, 255, 0.50);
+    --color-ink-dim: rgba(255, 255, 255, 0.70);
+    --color-ink-on-brand: #081419;
     --color-rim: rgba(255, 255, 255, 0.08);
+    --color-control-rim: rgba(255, 255, 255, 0.35);
 
     --color-emerald-500: #10b981;
     --color-cyan-500: #06b6d4;
@@ -72,6 +74,7 @@ button:disabled, [role="button"][aria-disabled="true"] {
 
 .bg-brand-gradient {
   background: linear-gradient(to right, #f05a28, #ff8c5a);
+  color: var(--color-ink-on-brand);
 }
 
 .shadow-brand-glow {

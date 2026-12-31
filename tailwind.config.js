@@ -23,9 +23,11 @@ module.exports = {
         },
         ink: {
           DEFAULT: "#ffffff",
-          dim: "rgba(255, 255, 255, 0.50)",
+          dim: "rgba(255, 255, 255, 0.70)",
+          "on-brand": "#081419",
         },
         rim: "rgba(255, 255, 255, 0.08)",
+        "control-rim": "rgba(255, 255, 255, 0.35)",
       },
     },
   },

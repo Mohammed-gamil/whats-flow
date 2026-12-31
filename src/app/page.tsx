@@ -14,8 +14,8 @@ export default function Home() {
       {/* App Header adhering to COLOR_SYSTEM.md Brand (#f05a28) & Surface (#0a191e / #0d2530) tokens */}
       <header className="flex flex-col md:flex-row md:items-center justify-between gap-4 glass-panel rounded-2xl p-5 shadow-2xl">
         <div className="flex items-center gap-3.5">
-          <div className="w-12 h-12 rounded-xl bg-brand-gradient flex items-center justify-center text-white font-bold shadow-brand-glow ring-1 ring-[#ff8c5a]/40">
-            <Zap className="w-6 h-6 text-white stroke-[2.5]" />
+          <div className="w-12 h-12 rounded-xl bg-brand-gradient flex items-center justify-center text-ink-on-brand font-bold shadow-brand-glow ring-1 ring-[#ff8c5a]/40">
+            <Zap className="w-6 h-6 text-current stroke-[2.5]" />
           </div>
           <div>
             <h1 className="text-xl font-bold text-white flex items-center gap-2">
@@ -31,14 +31,14 @@ export default function Home() {
         </div>
 
         {/* Navigation Tabs Header Switcher */}
-        <div className="flex items-center gap-2 p-1 rounded-xl bg-[#081419] border border-white/10 flex-wrap">
+        <div className="flex items-center gap-2 p-1 rounded-xl bg-[#081419] border border-control-rim flex-wrap">
           <button
             type="button"
             onClick={() => setActiveTab('automation')}
             className={`px-4 py-2 text-xs font-semibold rounded-lg transition-all flex items-center gap-2 cursor-pointer ${
               activeTab === 'automation'
-                ? 'bg-brand-gradient text-white shadow-md font-bold'
-                : 'text-white/60 hover:text-white'
+                ? 'bg-brand-gradient text-ink-on-brand shadow-md font-bold'
+                : 'text-ink-dim hover:text-white'
             }`}
           >
             <FileSpreadsheet className="w-4 h-4" />
@@ -50,11 +50,11 @@ export default function Home() {
             onClick={() => setActiveTab('groups')}
             className={`px-4 py-2 text-xs font-semibold rounded-lg transition-all flex items-center gap-2 cursor-pointer ${
               activeTab === 'groups'
-                ? 'bg-brand-gradient text-white shadow-md font-bold'
-                : 'text-white/60 hover:text-white'
+                ? 'bg-brand-gradient text-ink-on-brand shadow-md font-bold'
+                : 'text-ink-dim hover:text-white'
             }`}
           >
-            <Users className="w-4 h-4 text-amber-400" />
+            <Users className={`w-4 h-4 ${activeTab === 'groups' ? 'text-current' : 'text-amber-400'}`} />
             <span>WhatsApp Group Suite (4 Tools)</span>
           </button>
 
@@ -63,8 +63,8 @@ export default function Home() {
             onClick={() => setActiveTab('sessions')}
             className={`px-4 py-2 text-xs font-semibold rounded-lg transition-all flex items-center gap-2 cursor-pointer ${
               activeTab === 'sessions'
-                ? 'bg-brand-gradient text-white shadow-md font-bold'
-                : 'text-white/60 hover:text-white'
+                ? 'bg-brand-gradient text-ink-on-brand shadow-md font-bold'
+                : 'text-ink-dim hover:text-white'
             }`}
           >
             <Layers className="w-4 h-4" />

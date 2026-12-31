@@ -114,7 +114,7 @@ export function CsvUploader({
                 </span>
               )}
             </h2>
-            <p className="text-xs text-white/50">
+            <p className="text-xs text-ink-dim">
               Upload a CSV or Excel (.xlsx / .xls) file to auto-detect column headers as dynamic variable tags.
             </p>
           </div>
@@ -122,7 +122,7 @@ export function CsvUploader({
 
         {/* Preset Sample CSV Buttons */}
         <div className="flex items-center gap-2 flex-wrap">
-          <span className="text-xs text-white/60 flex items-center gap-1 font-medium">
+          <span className="text-xs text-ink-dim flex items-center gap-1 font-medium">
             <Sparkles className="w-3.5 h-3.5 text-[#ff8c5a]" />
             Quick Presets:
           </span>
@@ -130,7 +130,7 @@ export function CsvUploader({
             <button
               key={sample.id}
               onClick={() => handleLoadSample(sample.id)}
-              className="px-2.5 py-1 text-xs rounded-lg bg-[#0d2530] hover:bg-[#f05a28]/20 hover:border-[#f05a28]/50 border border-white/10 text-slate-200 hover:text-white transition-all flex items-center gap-1.5"
+              className="px-2.5 py-1 text-xs rounded-lg bg-[#0d2530] hover:bg-[#f05a28]/20 hover:border-[#f05a28]/50 border border-control-rim text-slate-200 hover:text-white transition-all flex items-center gap-1.5"
               title={sample.description}
             >
               <Database className="w-3 h-3 text-[#ff8c5a]" />
@@ -153,7 +153,7 @@ export function CsvUploader({
           className={`border-2 border-dashed rounded-xl p-8 text-center cursor-pointer transition-all ${
             isDragging
               ? 'border-[#f05a28] bg-[#f05a28]/10 scale-[1.005]'
-              : 'border-white/10 hover:border-[#f05a28]/50 bg-[#081419]/70 hover:bg-[#081419]'
+              : 'border-control-rim hover:border-[#f05a28]/50 bg-[#081419]/70 hover:bg-[#081419]'
           }`}
         >
           <input
@@ -177,7 +177,7 @@ export function CsvUploader({
                 Drag & drop your CSV or Excel (.xlsx / .xls) file here, or{' '}
                 <span className="text-[#ff8c5a] underline underline-offset-4">browse files</span>
               </p>
-              <p className="text-xs text-white/50 mt-1">
+              <p className="text-xs text-ink-dim mt-1">
                 Supports .csv, .xlsx, and .xls spreadsheets with column header rows
               </p>
             </div>
@@ -189,7 +189,7 @@ export function CsvUploader({
                   e.stopPropagation();
                   setShowPasteText(true);
                 }}
-                className="text-xs text-slate-300 hover:text-[#ff8c5a] flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0d2530] hover:bg-[#081419] border border-white/10 transition-colors"
+                className="text-xs text-slate-300 hover:text-[#ff8c5a] flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0d2530] hover:bg-[#081419] border border-control-rim transition-colors"
               >
                 <Code className="w-3.5 h-3.5 text-[#06b6d4]" />
                 <span>Paste raw text data instead</span>
@@ -206,7 +206,7 @@ export function CsvUploader({
             </label>
             <button
               onClick={() => setShowPasteText(false)}
-              className="text-xs text-white/50 hover:text-white"
+              className="text-xs text-ink-dim hover:text-white"
             >
               Cancel & Upload File
             </button>
@@ -216,13 +216,13 @@ export function CsvUploader({
             onChange={(e) => setPastedContent(e.target.value)}
             rows={5}
             placeholder={`name,phone,result\nSarah,+12025550143,Passed\nMohamed,+201234567890,Passed`}
-            className="w-full bg-[#0d2530] border border-white/10 rounded-lg p-3 text-xs font-mono text-white focus:outline-none focus:border-[#f05a28]"
+            className="w-full bg-[#0d2530] border border-control-rim rounded-lg p-3 text-xs font-mono text-white placeholder:text-ink-dim focus:outline-none focus:border-[#f05a28]"
           />
           <div className="flex justify-end">
             <button
               onClick={handlePasteSubmit}
               disabled={!pastedContent.trim() || isProcessing}
-              className="px-4 py-2 text-xs font-semibold rounded-lg bg-[#f05a28] hover:bg-[#e04d1e] text-white disabled:opacity-50 transition-colors flex items-center gap-2"
+              className="px-4 py-2 text-xs font-bold rounded-lg bg-[#f05a28] hover:bg-[#e04d1e] text-ink-on-brand disabled:opacity-50 transition-colors flex items-center gap-2"
             >
               <span>Parse Content</span>
               <ArrowRight className="w-3.5 h-3.5" />
@@ -239,11 +239,11 @@ export function CsvUploader({
             <span className="font-semibold">Excel Workbook Multi-Sheet Support:</span>
           </div>
           <div className="flex items-center gap-2">
-            <span className="text-white/50">Active Sheet:</span>
+            <span className="text-ink-dim">Active Sheet:</span>
             <select
               value={parseResult.selectedSheet || parseResult.availableSheets[0]}
               onChange={(e) => handleSheetChange(e.target.value)}
-              className="bg-[#0d2530] border border-white/10 text-[#06b6d4] font-bold text-xs rounded-lg px-3 py-1 font-mono focus:outline-none focus:border-[#06b6d4]"
+              className="bg-[#0d2530] border border-control-rim text-[#06b6d4] font-bold text-xs rounded-lg px-3 py-1 font-mono focus:outline-none focus:border-[#06b6d4]"
             >
               {parseResult.availableSheets.map((sheet) => (
                 <option key={sheet} value={sheet}>
@@ -275,12 +275,12 @@ export function CsvUploader({
         <div className="space-y-4 pt-2 border-t border-white/10">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#081419] p-4 rounded-xl border border-white/10">
             <div>
-              <span className="text-xs text-white/50 uppercase tracking-wider font-mono font-semibold">
+              <span className="text-xs text-ink-dim uppercase tracking-wider font-mono font-semibold">
                 {parseResult.fileType ? parseResult.fileType.toUpperCase() : 'FILE'} Headers Detected
               </span>
               <p className="text-sm font-semibold text-white mt-0.5 flex items-center gap-2">
                 <span>{parseResult.headers.length} Dynamic Variables Available</span>
-                <span className="text-xs font-normal text-white/50 font-mono">
+                <span className="text-xs font-normal text-ink-dim font-mono">
                   ({parseResult.filename})
                 </span>
               </p>
@@ -288,13 +288,13 @@ export function CsvUploader({
 
             {/* Recipient Column Selector */}
             <div className="flex items-center gap-2">
-              <label className="text-xs text-white/60 whitespace-nowrap">
+              <label className="text-xs text-ink-dim whitespace-nowrap">
                 Recipient Contact Column:
               </label>
               <select
                 value={parseResult.recipientColumn || parseResult.headers[0]}
                 onChange={(e) => onSelectRecipientColumn && onSelectRecipientColumn(e.target.value)}
-                className="bg-[#0d2530] border border-white/10 text-[#10b981] text-xs rounded-lg px-3 py-1.5 font-mono focus:outline-none focus:border-[#10b981]"
+                className="bg-[#0d2530] border border-control-rim text-[#10b981] text-xs rounded-lg px-3 py-1.5 font-mono focus:outline-none focus:border-[#10b981]"
               >
                 {parseResult.headers.map((header) => (
                   <option key={header} value={header}>
@@ -312,7 +312,7 @@ export function CsvUploader({
                 <Hash className="w-3.5 h-3.5 text-[#ff8c5a]" />
                 Click a variable pill below to insert into message template:
               </span>
-              <span className="text-[11px] text-white/40 font-mono">
+              <span className="text-[11px] text-ink-dim font-mono">
                 Double Curly Bracket &#123;&#123;var&#125;&#125;
               </span>
             </div>
@@ -335,7 +335,7 @@ export function CsvUploader({
                     <span className="font-semibold text-white">
                       &#123;&#123;{header}&#125;&#125;
                     </span>
-                    <span className="text-[10px] text-white/50 max-w-[100px] truncate">
+                    <span className="text-[10px] text-ink-dim max-w-[100px] truncate">
                       ({sampleVal})
                     </span>
                     {isRecipient && (
@@ -353,7 +353,7 @@ export function CsvUploader({
           {parseResult.rows.length > 0 && (
             <div className="space-y-2 pt-2">
               <div className="flex items-center justify-between">
-                <span className="text-xs text-white/50 font-medium">
+                <span className="text-xs text-ink-dim font-medium">
                   File Data Sample (First 3 of {parseResult.rows.length} rows):
                 </span>
               </div>
@@ -361,7 +361,7 @@ export function CsvUploader({
                 <table className="w-full text-left text-xs font-mono">
                   <thead className="bg-[#0d2530] text-slate-200 border-b border-white/10">
                     <tr>
-                      <th className="p-2.5 font-semibold text-white/50"># Row</th>
+                      <th className="p-2.5 font-semibold text-ink-dim"># Row</th>
                       {parseResult.headers.map((h) => (
                         <th
                           key={h}
@@ -379,7 +379,7 @@ export function CsvUploader({
                   <tbody className="divide-y divide-white/5 text-slate-300">
                     {parseResult.rows.slice(0, 3).map((row, idx) => (
                       <tr key={row.__id} className="hover:bg-white/5">
-                        <td className="p-2.5 text-white/40 font-semibold">{idx + 1}</td>
+                        <td className="p-2.5 text-ink-dim font-semibold">{idx + 1}</td>
                         {parseResult.headers.map((h) => (
                           <td
                             key={h}
@@ -389,7 +389,7 @@ export function CsvUploader({
                                 : 'text-slate-200'
                             }`}
                           >
-                            {row[h] || <span className="text-white/30 font-sans italic">N/A</span>}
+                            {row[h] || <span className="text-ink-dim font-sans italic">N/A</span>}
                           </td>
                         ))}
                       </tr>

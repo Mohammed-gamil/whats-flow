@@ -1,16 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireValidLicense } from '@/lib/license/guard';
 import { addToDnc, listDnc, removeFromDnc } from '@/lib/dnc-store';
+import { escapeCsvCell } from '@/lib/csv-utils';
 
 export const dynamic = 'force-dynamic';
-
-function escapeCsvCell(value: unknown): string {
-  const str = String(value ?? '');
-  if (/[",\r\n]/.test(str)) {
-    return `"${str.replace(/"/g, '""')}"`;
-  }
-  return str;
-}
 
 function parsePhonesFromCsvText(csvText: string): Array<{ phone: string; reason?: string }> {
   const lines = csvText

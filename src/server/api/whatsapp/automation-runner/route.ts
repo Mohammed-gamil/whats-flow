@@ -2,16 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { CsvAutomationRunner } from '@/services/csv-automation-runner';
 import { requireValidLicense } from '@/lib/license/guard';
 import { DelaySettings } from '@/types/automation';
+import { escapeCsvCell } from '@/lib/csv-utils';
 
 export const dynamic = 'force-dynamic';
-
-function escapeCsvCell(value: unknown): string {
-  const str = String(value ?? '');
-  if (/[",\r\n]/.test(str)) {
-    return `"${str.replace(/"/g, '""')}"`;
-  }
-  return str;
-}
 
 function buildMergedDelaySettings(body: any): DelaySettings | undefined {
   const base = body.delaySettings && typeof body.delaySettings === 'object' ? { ...body.delaySettings } : {};

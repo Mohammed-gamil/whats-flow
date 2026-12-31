@@ -328,8 +328,11 @@ async function validateLicenseRecord(
   return { ok: true, record: updated };
 }
 
+const CSV_FORMULA_PREFIX_RE = /^[\s\u0000-\u001F]*[=+\-@\t\r]/;
+
 function csvCell(val) {
-  const s = String(val == null ? '' : val);
+  const raw = String(val == null ? '' : val);
+  const s = CSV_FORMULA_PREFIX_RE.test(raw) ? "'" + raw : raw;
   if (/[",\r\n]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
   return s;
 }
@@ -2498,4 +2501,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { server, store, handleRequest, computeTelemetrySummary };
+module.exports = { server, store, handleRequest, computeTelemetrySummary, csvCell };

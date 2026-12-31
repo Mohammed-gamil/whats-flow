@@ -50,7 +50,7 @@ export class WhatsAppService {
       return settingsApiKey.trim();
     }
 
-    return "esmat_whatsapp_master_key_2026";
+    return "";
   }
 
   static getHeaders(apiKey?: string) {

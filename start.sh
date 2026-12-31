@@ -46,12 +46,36 @@ if [ ! -f ".env" ]; then
 fi
 
 # 3. Master API Key Resolution & Auto-Sync
-MASTER_KEY="${OPENWA_API_KEY:-esmat_whatsapp_master_key_2026}"
+MASTER_KEY=""
 if [ -f "openwa/data/.api-key" ]; then
     FILE_KEY=$(cat openwa/data/.api-key 2>/dev/null | tr -d '\r\n ' || true)
     if [ -n "$FILE_KEY" ]; then
         MASTER_KEY="$FILE_KEY"
     fi
+fi
+
+if [ -z "$MASTER_KEY" ] && [ -n "${OPENWA_API_KEY:-}" ]; then
+    MASTER_KEY="$OPENWA_API_KEY"
+fi
+
+if [ -z "$MASTER_KEY" ] && [ -n "${API_MASTER_KEY:-}" ]; then
+    MASTER_KEY="$API_MASTER_KEY"
+fi
+
+if [ -z "$MASTER_KEY" ] && [ -f ".env" ]; then
+    ENV_KEY=$(grep -E '^(OPENWA_API_KEY|API_MASTER_KEY)=' .env 2>/dev/null | head -n 1 | cut -d '=' -f 2- | tr -d '"'\''\r\n ' || true)
+    if [ -n "$ENV_KEY" ]; then
+        MASTER_KEY="$ENV_KEY"
+    fi
+fi
+
+if [ -z "$MASTER_KEY" ]; then
+    if ! command -v openssl &> /dev/null; then
+        error "openssl is required to generate a random local API key. Set OPENWA_API_KEY or install openssl."
+        exit 1
+    fi
+    info "Generating cryptographically random local Master API Key..."
+    MASTER_KEY=$(openssl rand -hex 32)
 fi
 
 # Write master key to OpenWA data directory (owner-only permissions)
@@ -81,7 +105,7 @@ if command -v redis-cli &> /dev/null && redis-cli -p 6379 ping 2>/dev/null | gre
 elif [ -x "tools/redis/redis-server" ]; then
     info "Starting user-space Redis instance on localhost:6379..."
     mkdir -p tools/redis/data
-    (nohup ./tools/redis/redis-server --port 6379 --dir "$(pwd)/tools/redis/data" --daemonize no \
+    (nohup ./tools/redis/redis-server --bind 127.0.0.1 --port 6379 --dir "$(pwd)/tools/redis/data" --daemonize no \
         --logfile "$(pwd)/tools/redis/redis.log" > /dev/null 2>&1 &)
     sleep 1
     if ./tools/redis/redis-cli -p 6379 ping 2>/dev/null | grep -q PONG; then
@@ -110,12 +134,13 @@ if [ -d "openwa" ]; then
     else
         info "Launching OpenWA NestJS Gateway process (port 2785)..."
         (cd openwa && nohup env \
+            HOST=127.0.0.1 \
             API_MASTER_KEY="$MASTER_KEY" \
             OPENWA_API_KEY="$MASTER_KEY" \
             AUTO_START_SESSIONS=true \
             SIMULATE_TYPING=true \
-            WEBHOOK_SSRF_PROTECT=false \
-            SSRF_ALLOWED_HOSTS=localhost,127.0.0.1,app \
+            WEBHOOK_SSRF_PROTECT=true \
+            SSRF_ALLOWED_HOSTS=localhost,127.0.0.1 \
             node dist/main > "$(pwd)/openwa.log" 2>&1 & disown)
         
         # Poll gateway readiness up to 10 seconds
@@ -149,4 +174,4 @@ echo -e "${CYAN}• OpenWA Swagger API Docs:${NC}     http://localhost:2785/api/
 echo -e "${CYAN}• OpenWA Webhook Ingress:${NC}      http://localhost:3000/api/whatsapp/webhook"
 echo -e "${CYAN}• Redis KV Store:${NC}              localhost:6379\n"
 
-exec npm run dev
+exec npm run dev -- -H 127.0.0.1

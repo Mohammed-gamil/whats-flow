@@ -5,7 +5,6 @@ import {
   QrCode as QrIcon,
   Phone,
   RefreshCw,
-  X,
   CheckCircle2,
   AlertCircle,
   Copy,
@@ -15,6 +14,7 @@ import {
 } from 'lucide-react';
 import { OpenWaSessionDto, QrCodeResponseDto } from '@/types/openwa-session';
 import { OpenWaClient } from '@/lib/openwa-client';
+import { ModalDialog } from './ModalDialog';
 
 interface OpenWaQrPairingModalProps {
   session: OpenWaSessionDto;
@@ -125,27 +125,25 @@ export function OpenWaQrPairingModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
-      <div className="bg-[#0d2530] border border-white/10 rounded-2xl max-w-lg w-full p-6 space-y-5 shadow-2xl relative overflow-hidden">
-        {/* Header */}
-        <div className="flex items-center justify-between border-b border-white/10 pb-4">
-          <div>
-            <h3 className="text-base font-bold text-white flex items-center gap-2">
-              <QrIcon className="w-5 h-5 text-[#ff8c5a]" />
-              <span>Authenticate WhatsApp Session</span>
-            </h3>
-            <p className="text-xs text-white/50 mt-0.5 font-mono">
-              Session Name: <span className="text-[#ff8c5a] font-bold">{session.name}</span> ({session.id})
-            </p>
-          </div>
-
-          <button
-            onClick={onClose}
-            className="p-1.5 rounded-lg bg-[#081419] hover:bg-white/10 text-white/60 hover:text-white transition-colors"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
+    <ModalDialog
+      open={true}
+      onClose={onClose}
+      title={
+        <span className="flex items-center gap-2">
+          <QrIcon className="w-5 h-5 text-[#ff8c5a]" aria-hidden="true" />
+          <span>Authenticate WhatsApp Session</span>
+        </span>
+      }
+      subtitle={
+        <>
+          Session Name: <span className="text-[#ff8c5a] font-bold">{session.name}</span> ({session.id})
+        </>
+      }
+      subtitleClassName="text-xs text-white/50 mt-0.5 font-mono"
+      showCloseButton={true}
+      closeLabel="Close dialog"
+      maxWidthClassName="max-w-lg"
+    >
 
         {/* Tab Toggle: QR Code vs Pairing Code */}
         <div className="flex items-center gap-2 p-1 rounded-xl bg-[#081419] border border-white/10">
@@ -328,7 +326,6 @@ export function OpenWaQrPairingModal({
             Once linked, WhatsApp session status will automatically transition from <code className="text-amber-300">qr_ready</code> to <code className="text-emerald-400 font-bold">ready</code>.
           </span>
         </div>
-      </div>
-    </div>
+    </ModalDialog>
   );
 }

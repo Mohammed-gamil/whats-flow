@@ -3,7 +3,6 @@
 import React, { useState } from 'react';
 import {
   Plus,
-  X,
   ShieldAlert,
   AlertCircle,
   RefreshCw,
@@ -11,6 +10,7 @@ import {
 } from 'lucide-react';
 import { OpenWaClient } from '@/lib/openwa-client';
 import { OpenWaSessionDto } from '@/types/openwa-session';
+import { ModalDialog } from './ModalDialog';
 
 interface CreateSessionModalProps {
   baseUrl: string;
@@ -62,27 +62,20 @@ export function CreateSessionModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
-      <div className="bg-[#0d2530] border border-white/10 rounded-2xl max-w-md w-full p-6 space-y-5 shadow-2xl relative overflow-hidden">
-        {/* Header */}
-        <div className="flex items-center justify-between border-b border-white/10 pb-4">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-[#f05a28]/15 border border-[#f05a28]/30 flex items-center justify-center text-[#ff8c5a]">
-              <Plus className="w-5 h-5" />
-            </div>
-            <div>
-              <h3 className="text-base font-bold text-white">Create WhatsApp Session</h3>
-              <p className="text-xs text-white/50">Register a new WhatsApp Gateway session instance</p>
-            </div>
-          </div>
-
-          <button
-            onClick={onClose}
-            className="p-1.5 rounded-lg bg-[#081419] hover:bg-white/10 text-white/60 hover:text-white transition-colors"
-          >
-            <X className="w-5 h-5" />
-          </button>
+    <ModalDialog
+      open={true}
+      onClose={onClose}
+      title="Create WhatsApp Session"
+      subtitle="Register a new WhatsApp Gateway session instance"
+      icon={
+        <div className="w-9 h-9 rounded-xl bg-[#f05a28]/15 border border-[#f05a28]/30 flex items-center justify-center text-[#ff8c5a] shrink-0">
+          <Plus className="w-5 h-5" aria-hidden="true" />
         </div>
+      }
+      showCloseButton={true}
+      closeLabel="Close dialog"
+      maxWidthClassName="max-w-md"
+    >
 
         {/* Safety Note Warning Callout Box */}
         <div className="p-3.5 rounded-xl bg-amber-500/15 border border-amber-500/35 text-amber-200 text-xs space-y-1">
@@ -151,7 +144,6 @@ export function CreateSessionModal({
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </ModalDialog>
   );
 }

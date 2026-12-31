@@ -20,6 +20,7 @@ import {
 import { OpenWaSessionDto, SessionStatus } from '@/types/openwa-session';
 import { OpenWaClient } from '@/lib/openwa-client';
 import { OpenWaQrPairingModal } from './OpenWaQrPairingModal';
+import { ModalDialog } from './ModalDialog';
 
 interface OpenWaSessionCardProps {
   session: OpenWaSessionDto;
@@ -367,40 +368,47 @@ export function OpenWaSessionCard({
 
       {/* Delete Confirmation Modal Dialog */}
       {showDeleteConfirm && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#0d2530] border border-rose-500/40 rounded-2xl max-w-sm w-full p-5 space-y-4 shadow-2xl">
-            <div className="flex items-center gap-3 text-rose-400">
-              <AlertTriangle className="w-6 h-6 shrink-0" />
-              <h4 className="text-base font-bold text-white">Delete Session?</h4>
-            </div>
-
-            <p className="text-xs text-slate-300 leading-relaxed">
+        <ModalDialog
+          open={true}
+          onClose={() => setShowDeleteConfirm(false)}
+          variant="alertdialog"
+          title="Delete Session?"
+          icon={<AlertTriangle className="w-6 h-6 shrink-0 text-rose-400" aria-hidden="true" />}
+          description={
+            <>
               Are you sure you want to permanently delete session{' '}
               <strong className="text-white font-mono">{session.name}</strong> ({session.id})? This will un-register the session from the WhatsApp Gateway and cannot be undone.
-            </p>
-
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-white/10">
-              <button
-                onClick={() => setShowDeleteConfirm(false)}
-                className="px-4 py-2 text-xs font-medium text-white/60 hover:text-white"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleDelete}
-                disabled={loadingAction === 'delete'}
-                className="px-4 py-2 text-xs font-bold rounded-xl bg-rose-600 hover:bg-rose-500 text-white disabled:opacity-50 transition-colors flex items-center gap-1.5"
-              >
-                {loadingAction === 'delete' ? (
-                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Trash2 className="w-3.5 h-3.5" />
-                )}
-                <span>Confirm Delete</span>
-              </button>
-            </div>
+            </>
+          }
+          showCloseButton={false}
+          maxWidthClassName="max-w-sm"
+          backdropClassName="backdrop:bg-black/80 backdrop:backdrop-blur-sm"
+          panelClassName="bg-[#0d2530] border border-rose-500/40 rounded-2xl w-full p-5 space-y-4 shadow-2xl"
+          headerClassName="flex items-center gap-3"
+        >
+          <div className="flex items-center justify-end gap-2 pt-2 border-t border-white/10">
+            <button
+              type="button"
+              onClick={() => setShowDeleteConfirm(false)}
+              className="px-4 py-2 text-xs font-medium text-white/60 hover:text-white"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={handleDelete}
+              disabled={loadingAction === 'delete'}
+              className="px-4 py-2 text-xs font-bold rounded-xl bg-rose-600 hover:bg-rose-500 text-white disabled:opacity-50 transition-colors flex items-center gap-1.5"
+            >
+              {loadingAction === 'delete' ? (
+                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Trash2 className="w-3.5 h-3.5" />
+              )}
+              <span>Confirm Delete</span>
+            </button>
           </div>
-        </div>
+        </ModalDialog>
       )}
     </div>
   );

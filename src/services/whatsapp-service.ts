@@ -39,6 +39,9 @@ export class WhatsAppService {
   private static readonly WEBHOOK_CHECK_CONCURRENCY = 5;
   private static webhookVerifiedAt = new Map<string, number>();
   private static inFlightGetSessions: Promise<any[]> | null = null;
+  private static readonly API_KEY_CACHE_TTL_MS = 30_000;
+  private static apiKeyFileCache: { value: string | null; expiresAt: number } | null = null;
+  private static inFlightApiKeyLookup: Promise<string | null> | null = null;
 
   static resetSyncStateForTesting(): void {
     this.webhookVerifiedAt.clear();
@@ -64,22 +67,19 @@ export class WhatsAppService {
     await Promise.all(workers);
   }
 
-  static getOpenWaApiKey(settingsApiKey?: string): string {
-    const candidatePaths = [
+  private static getApiKeyCandidatePaths(): string[] {
+    return [
       path.join(process.cwd(), "openwa", "data", ".api-key"),
       path.join(process.cwd(), "data", ".api-key"),
       path.join(__dirname, "..", "..", "openwa", "data", ".api-key"),
       path.join(__dirname, "..", "..", "..", "openwa", "data", ".api-key"),
       "/home/medochi/whatsapp-agent-standalone/openwa/data/.api-key",
     ];
+  }
 
-    for (const keyPath of candidatePaths) {
-      try {
-        if (fs.existsSync(keyPath)) {
-          const key = fs.readFileSync(keyPath, "utf-8").trim();
-          if (key) return key;
-        }
-      } catch (e) {}
+  private static resolveApiKeyWithFallback(fileKey: string | null, settingsApiKey?: string): string {
+    if (fileKey) {
+      return fileKey;
     }
 
     if (process.env.OPENWA_API_KEY && process.env.OPENWA_API_KEY.trim()) {
@@ -95,6 +95,70 @@ export class WhatsAppService {
     }
 
     return "";
+  }
+
+  static clearOpenWaApiKeyCache(): void {
+    this.apiKeyFileCache = null;
+    this.inFlightApiKeyLookup = null;
+  }
+
+  static async resolveOpenWaApiKey(settingsApiKey?: string): Promise<string> {
+    const now = Date.now();
+    if (this.apiKeyFileCache && now < this.apiKeyFileCache.expiresAt) {
+      return this.resolveApiKeyWithFallback(this.apiKeyFileCache.value, settingsApiKey);
+    }
+
+    if (!this.inFlightApiKeyLookup) {
+      this.inFlightApiKeyLookup = (async () => {
+        let foundKey: string | null = null;
+        for (const keyPath of this.getApiKeyCandidatePaths()) {
+          try {
+            const key = (await fs.promises.readFile(keyPath, "utf-8")).trim();
+            if (key) {
+              foundKey = key;
+              break;
+            }
+          } catch {}
+        }
+        this.apiKeyFileCache = {
+          value: foundKey,
+          expiresAt: Date.now() + this.API_KEY_CACHE_TTL_MS,
+        };
+        return foundKey;
+      })().finally(() => {
+        this.inFlightApiKeyLookup = null;
+      });
+    }
+
+    const fileKey = await this.inFlightApiKeyLookup;
+    return this.resolveApiKeyWithFallback(fileKey, settingsApiKey);
+  }
+
+  static getOpenWaApiKey(settingsApiKey?: string): string {
+    const now = Date.now();
+    if (this.apiKeyFileCache && now < this.apiKeyFileCache.expiresAt) {
+      return this.resolveApiKeyWithFallback(this.apiKeyFileCache.value, settingsApiKey);
+    }
+
+    let foundKey: string | null = null;
+    for (const keyPath of this.getApiKeyCandidatePaths()) {
+      try {
+        if (fs.existsSync(keyPath)) {
+          const key = fs.readFileSync(keyPath, "utf-8").trim();
+          if (key) {
+            foundKey = key;
+            break;
+          }
+        }
+      } catch {}
+    }
+
+    this.apiKeyFileCache = {
+      value: foundKey,
+      expiresAt: now + this.API_KEY_CACHE_TTL_MS,
+    };
+
+    return this.resolveApiKeyWithFallback(foundKey, settingsApiKey);
   }
 
   static getHeaders(apiKey?: string) {
@@ -230,7 +294,7 @@ export class WhatsAppService {
   ): Promise<boolean> {
     const settings = await this.getSettings();
     const base = await assertSafeGatewayUrl(settings.gatewayUrl, { appendApiPath: false });
-    const apiKey = this.getOpenWaApiKey();
+    const apiKey = await this.resolveOpenWaApiKey(settings.apiKey);
     const headers = this.getHeaders(apiKey);
     const sessionUuid = await this.resolveSessionUuid(session.sessionId, base, headers);
 
@@ -261,7 +325,7 @@ export class WhatsAppService {
   ): Promise<boolean> {
     const settings = await this.getSettings();
     const base = await assertSafeGatewayUrl(settings.gatewayUrl, { appendApiPath: false });
-    const apiKey = this.getOpenWaApiKey();
+    const apiKey = await this.resolveOpenWaApiKey(settings.apiKey);
     const headers = this.getHeaders(apiKey);
     const sessionUuid = await this.resolveSessionUuid(session.sessionId, base, headers);
 
@@ -331,7 +395,7 @@ export class WhatsAppService {
   static async isSessionReady(session: { sessionId: string }): Promise<boolean> {
     const settings = await this.getSettings();
     const base = await assertSafeGatewayUrl(settings.gatewayUrl, { appendApiPath: false });
-    const apiKey = this.getOpenWaApiKey();
+    const apiKey = await this.resolveOpenWaApiKey(settings.apiKey);
     const headers = this.getHeaders(apiKey);
     try {
       const listRes = await axios.get(`${base}/api/sessions`, {
@@ -402,6 +466,8 @@ CRITICAL LANGUAGE & EGYPTIAN/ARABIC RULE:
     let settings = await prisma.whatsAppSetting.findUnique({
       where: { id: "default" },
     });
+
+    const fileApiKey = await this.resolveOpenWaApiKey("");
 
     if (!settings) {
       settings = await prisma.whatsAppSetting.create({
@@ -476,9 +542,8 @@ CRITICAL LANGUAGE & EGYPTIAN/ARABIC RULE:
 
     const settings = await this.getSettings();
     const base = await assertSafeGatewayUrl(settings.gatewayUrl, { appendApiPath: false });
-    const apiKey = this.getOpenWaApiKey();
+    const apiKey = await this.resolveOpenWaApiKey(settings.apiKey);
     const headers = this.getHeaders(apiKey);
-    const base = this.normalizeGatewayUrl(settings.gatewayUrl);
 
     let gatewaySessions: any[];
     try {
@@ -607,7 +672,7 @@ CRITICAL LANGUAGE & EGYPTIAN/ARABIC RULE:
     const sessionId = this.sanitizeSessionId(rawSessionId);
     const settings = await this.getSettings();
     const base = await assertSafeGatewayUrl(settings.gatewayUrl, { appendApiPath: false });
-    const apiKey = this.getOpenWaApiKey();
+    const apiKey = await this.resolveOpenWaApiKey(settings.apiKey);
     const headers = this.getHeaders(apiKey);
 
     let dbSession = await prisma.whatsAppSession.findUnique({
@@ -693,7 +758,7 @@ CRITICAL LANGUAGE & EGYPTIAN/ARABIC RULE:
     const sessionId = this.sanitizeSessionId(rawSessionId);
     const settings = await this.getSettings();
     const base = await assertSafeGatewayUrl(settings.gatewayUrl, { appendApiPath: false });
-    const apiKey = this.getOpenWaApiKey();
+    const apiKey = await this.resolveOpenWaApiKey(settings.apiKey);
     const headers = this.getHeaders(apiKey);
 
     let dbSession = await prisma.whatsAppSession.findUnique({
@@ -787,7 +852,7 @@ CRITICAL LANGUAGE & EGYPTIAN/ARABIC RULE:
     const sessionId = this.sanitizeSessionId(rawSessionId);
     const settings = await this.getSettings();
     const base = await assertSafeGatewayUrl(settings.gatewayUrl, { appendApiPath: false });
-    const apiKey = this.getOpenWaApiKey();
+    const apiKey = await this.resolveOpenWaApiKey(settings.apiKey);
     const headers = this.getHeaders(apiKey);
 
     const phoneNumber = rawPhone.replace(/\D/g, "");
@@ -863,7 +928,7 @@ CRITICAL LANGUAGE & EGYPTIAN/ARABIC RULE:
 
     const settings = await this.getSettings();
     const base = await assertSafeGatewayUrl(settings.gatewayUrl, { appendApiPath: false });
-    const apiKey = this.getOpenWaApiKey();
+    const apiKey = await this.resolveOpenWaApiKey(settings.apiKey);
     const headers = this.getHeaders(apiKey);
     this.resolveSessionUuid(session.sessionId, base, headers)
       .then((uuid) => this.ensureWebhook(uuid, base, headers, uuid).catch(() => {}))
@@ -1124,7 +1189,7 @@ CRITICAL LANGUAGE & EGYPTIAN/ARABIC RULE:
 
     const settings = await this.getSettings();
     const base = await assertSafeGatewayUrl(settings.gatewayUrl, { appendApiPath: false });
-    const apiKey = this.getOpenWaApiKey();
+    const apiKey = await this.resolveOpenWaApiKey(settings.apiKey);
     const headers = this.getHeaders(apiKey);
 
     const sessionUuid = await this.resolveSessionUuid(outreach.session.sessionId, base, headers);

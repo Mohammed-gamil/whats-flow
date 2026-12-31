@@ -282,6 +282,23 @@ export class StorageService implements OnModuleDestroy {
     return this.deleteLocalFile(filePath);
   }
 
+  private static readonly STAT_BATCH_SIZE = 32;
+
+  private async statLocalBatch(files: string[]): Promise<number> {
+    const sizes = await Promise.all(
+      files.map(async file => {
+        try {
+          const stats = await fs.promises.stat(path.join(this.localPath, file));
+          return stats.size;
+        } catch (error) {
+          this.logger.debug(`Failed to stat file: ${file}`, { error: String(error) });
+          return 0;
+        }
+      }),
+    );
+    return sizes.reduce((sum, size) => sum + size, 0);
+  }
+
   async getFileCount(): Promise<{ count: number; sizeBytes: number }> {
     if (this.storageType === 's3' && this.s3Client && this.s3Available) {
       // ListObjectsV2 already returns each object's Size, so report the real total instead of a
@@ -291,28 +308,26 @@ export class StorageService implements OnModuleDestroy {
       // counts with its real on-disk size; for a key present in both, the S3 copy is authoritative.
       const s3Keys = new Set(s3.keys);
       let { count, sizeBytes } = s3;
+      const batch: string[] = [];
       for await (const file of this.iterateLocalFiles()) {
         if (s3Keys.has(file)) continue;
         count += 1;
-        try {
-          sizeBytes += fs.statSync(path.join(this.localPath, file)).size;
-        } catch (error) {
-          this.logger.debug(`Failed to stat file: ${file}`, { error: String(error) });
+        batch.push(file);
+        if (batch.length >= StorageService.STAT_BATCH_SIZE) {
+          sizeBytes += await this.statLocalBatch(batch);
+          batch.length = 0;
         }
+      }
+      if (batch.length > 0) {
+        sizeBytes += await this.statLocalBatch(batch);
       }
       return { count, sizeBytes };
     }
 
     const files = await this.listFiles();
     let sizeBytes = 0;
-    for (const file of files) {
-      try {
-        const fullPath = path.join(this.localPath, file);
-        const stats = fs.statSync(fullPath);
-        sizeBytes += stats.size;
-      } catch (error) {
-        this.logger.debug(`Failed to stat file: ${file}`, { error: String(error) });
-      }
+    for (let i = 0; i < files.length; i += StorageService.STAT_BATCH_SIZE) {
+      sizeBytes += await this.statLocalBatch(files.slice(i, i + StorageService.STAT_BATCH_SIZE));
     }
 
     return { count: files.length, sizeBytes };

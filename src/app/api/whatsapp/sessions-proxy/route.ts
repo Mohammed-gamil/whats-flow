@@ -3,10 +3,14 @@ import axios from "axios";
 import { WhatsAppService } from "@/services/whatsapp-service";
 import { formatWhatsAppPhone } from "@/lib/phone-formatter";
 import { assertSafeGatewayUrl } from "@/lib/gateway-url-server";
+import { requireApiAuth } from "@/lib/auth";
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: NextRequest) {
+  const authError = requireApiAuth(req);
+  if (authError) return authError;
+
   try {
     const body = await req.json().catch(() => ({}));
     const {

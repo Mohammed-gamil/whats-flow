@@ -1,3 +1,4 @@
+import { apiFetch } from '@/lib/api-client';
 import { SavedTemplate, MessageVariation } from '@/types/automation';
 import { extractVariablesFromVariations } from './template-engine';
 
@@ -79,7 +80,7 @@ export const DEFAULT_SAVED_TEMPLATES: SavedTemplate[] = [
  */
 export async function fetchServerTemplates(): Promise<SavedTemplate[]> {
   try {
-    const res = await fetch('/api/whatsapp/templates');
+    const res = await apiFetch('/api/whatsapp/templates');
     const data = await res.json();
     if (data.success && Array.isArray(data.templates) && data.templates.length > 0) {
       if (typeof window !== 'undefined') {
@@ -169,7 +170,7 @@ export function saveTemplate(
   if (typeof window !== 'undefined') {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(templates));
     // Asynchronously backup to server database endpoint
-    fetch('/api/whatsapp/templates', {
+    apiFetch('/api/whatsapp/templates', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ action: 'save', template: targetTemplate }),
@@ -188,7 +189,7 @@ export function deleteTemplate(id: string): SavedTemplate[] {
 
   if (typeof window !== 'undefined') {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(filtered));
-    fetch('/api/whatsapp/templates', {
+    apiFetch('/api/whatsapp/templates', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ action: 'delete', id }),

@@ -1,9 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { CsvAutomationRunner } from '@/services/csv-automation-runner';
+import { requireApiAuth } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const authError = requireApiAuth(req);
+  if (authError) return authError;
+
   try {
     const runner = CsvAutomationRunner.getInstance();
     const data = await runner.getState();
@@ -17,6 +21,9 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const authError = requireApiAuth(req);
+  if (authError) return authError;
+
   try {
     const body = await req.json().catch(() => ({}));
     const { action, queue, delaySettings, defaultCountryCode, simulateTyping, recipientId } = body;

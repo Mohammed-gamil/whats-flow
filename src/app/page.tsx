@@ -1,13 +1,23 @@
 'use client';
 
 import React, { useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { CsvAutomationAgent } from '@/components/CsvAutomationAgent';
 import { OpenWaSessionsView } from '@/components/OpenWaSessionsView';
 import { GroupSuiteManager } from '@/components/groups/GroupSuiteManager';
-import { Zap, Layers, FileSpreadsheet, Users } from 'lucide-react';
+import { Zap, Layers, FileSpreadsheet, Users, LogOut } from 'lucide-react';
 
 export default function Home() {
+  const router = useRouter();
   const [activeTab, setActiveTab] = useState<'automation' | 'sessions' | 'groups'>('automation');
+
+  const handleLogout = async () => {
+    try {
+      await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' });
+    } finally {
+      router.replace('/login');
+    }
+  };
 
   return (
     <main className="min-h-screen text-white p-4 md:p-8 space-y-6 max-w-7xl mx-auto">
@@ -69,6 +79,16 @@ export default function Home() {
           >
             <Layers className="w-4 h-4" />
             <span>WhatsApp Gateway Sessions</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleLogout}
+            title="Sign out"
+            className="px-3 py-2 text-xs font-semibold rounded-lg transition-all flex items-center gap-1.5 cursor-pointer text-white/60 hover:text-white hover:bg-white/10"
+          >
+            <LogOut className="w-4 h-4" />
+            <span>Sign Out</span>
           </button>
         </div>
       </header>

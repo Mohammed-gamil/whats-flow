@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { WhatsAppService } from "@/services/whatsapp-service";
-import { requireAdminAuth } from "@/lib/admin-auth";
+import { requireApiAuth } from "@/lib/auth";
 import { UpdateWhatsAppSettingsSchema } from "@/domain/whatsapp/validation";
 
 export async function GET(req: NextRequest) {
-  const authError = requireAdminAuth(req);
+  const authError = requireApiAuth(req);
   if (authError) return authError;
 
   try {
@@ -20,7 +20,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const authError = requireAdminAuth(req);
+  const authError = requireApiAuth(req);
   if (authError) return authError;
 
   let rawBody: unknown;

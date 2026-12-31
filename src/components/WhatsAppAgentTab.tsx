@@ -1,5 +1,6 @@
 'use client';
 
+import { apiFetch } from '@/lib/api-client';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
   MessageSquare,
@@ -121,7 +122,7 @@ export function WhatsAppAgentTab() {
     setShowDossierModal(true);
     setDossierLoading(true);
     try {
-      const res = await fetch(`/api/whatsapp/outreach/${outreachId}/dossier`).then((r) => r.json());
+      const res = await apiFetch(`/api/whatsapp/outreach/${outreachId}/dossier`).then((r) => r.json());
       if (res.success) {
         setClientDossier(res.dossier);
       } else {
@@ -137,7 +138,7 @@ export function WhatsAppAgentTab() {
   const handleGenerateAiDorkPrompt = async (outreachId: string) => {
     setDossierLoading(true);
     try {
-      const res = await fetch(`/api/whatsapp/outreach/${outreachId}/dossier`, {
+      const res = await apiFetch(`/api/whatsapp/outreach/${outreachId}/dossier`, {
         method: 'POST',
       }).then((r) => r.json());
       if (res.success) {
@@ -179,9 +180,9 @@ export function WhatsAppAgentTab() {
     setLoading(true);
     try {
       const [sessRes, outRes, setRes] = await Promise.all([
-        fetch('/api/whatsapp/sessions').then((r) => r.json()),
-        fetch('/api/whatsapp/outreach').then((r) => r.json()),
-        fetch('/api/whatsapp/settings', {
+        apiFetch('/api/whatsapp/sessions').then((r) => r.json()),
+        apiFetch('/api/whatsapp/outreach').then((r) => r.json()),
+        apiFetch('/api/whatsapp/settings', {
           headers: buildSettingsAuthHeaders(),
           credentials: 'same-origin',
         })
@@ -241,7 +242,7 @@ export function WhatsAppAgentTab() {
     if (!customPhone.trim()) return;
     setIsConnecting(true);
     try {
-      const res = await fetch('/api/whatsapp/connect-leads', {
+      const res = await apiFetch('/api/whatsapp/connect-leads', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -284,7 +285,7 @@ export function WhatsAppAgentTab() {
   const handleStartSession = async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/whatsapp/sessions', {
+      const res = await apiFetch('/api/whatsapp/sessions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ sessionId: 'sales-agent-1' }),
@@ -305,7 +306,7 @@ export function WhatsAppAgentTab() {
     setStatusMsg('Resetting WhatsApp session & generating new QR code...');
     try {
       const activeSess = sessions[0] || { sessionId: 'sales-agent-1' };
-      const res = await fetch('/api/whatsapp/sessions/reset', {
+      const res = await apiFetch('/api/whatsapp/sessions/reset', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ sessionId: activeSess.sessionId }),
@@ -334,7 +335,7 @@ export function WhatsAppAgentTab() {
     setStatusMsg('Requesting 8-digit WhatsApp pairing code from OpenWA...');
     try {
       const activeSess = sessions[0] || { sessionId: 'sales-agent-1' };
-      const res = await fetch('/api/whatsapp/sessions/pairing-code', {
+      const res = await apiFetch('/api/whatsapp/sessions/pairing-code', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ sessionId: activeSess.sessionId, phoneNumber: pairingPhoneInput }),
@@ -363,7 +364,7 @@ export function WhatsAppAgentTab() {
 
     setSending(true);
     try {
-      const res = await fetch(`/api/whatsapp/chats/${selectedOutreach.id}`, {
+      const res = await apiFetch(`/api/whatsapp/chats/${selectedOutreach.id}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ message: text.trim() }),
@@ -404,7 +405,7 @@ export function WhatsAppAgentTab() {
     setDispatchingBatch(true);
     setStatusMsg(null);
     try {
-      const res = await fetch('/api/whatsapp/outreach/send-queued', {
+      const res = await apiFetch('/api/whatsapp/outreach/send-queued', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(targetOutreachId ? { outreachId: targetOutreachId } : {}),
@@ -433,7 +434,7 @@ export function WhatsAppAgentTab() {
 
   const handleSaveSettings = async () => {
     try {
-      const res = await fetch('/api/whatsapp/settings', {
+      const res = await apiFetch('/api/whatsapp/settings', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

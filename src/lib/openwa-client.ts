@@ -1,3 +1,4 @@
+import { apiFetch } from '@/lib/api-client';
 import {
   CreateSessionPayload,
   NestJsErrorResponse,
@@ -91,7 +92,7 @@ export class OpenWaClient {
    */
   private async callProxy<T>(action: string, payload: Record<string, any> = {}): Promise<T> {
     try {
-      const res = await fetch('/api/whatsapp/sessions-proxy', {
+      const res = await apiFetch('/api/whatsapp/sessions-proxy', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action, ...payload }),
@@ -100,11 +101,16 @@ export class OpenWaClient {
 
       const data = await res.json();
       if (!res.ok || !data.success) {
-        throw new Error(data.error || `Proxy error (Status ${res.status})`);
+        const err: any = new Error(data.error || `Proxy error (Status ${res.status})`);
+        err.status = res.status;
+        throw err;
       }
 
       return data as T;
     } catch (err: any) {
+      if (err?.status === 401) {
+        throw err;
+      }
       throw new Error(parseNestJsError(err));
     }
   }
@@ -117,7 +123,10 @@ export class OpenWaClient {
     try {
       const data: any = await this.callProxy('list');
       return Array.isArray(data.sessions) ? data.sessions : [];
-    } catch (err) {
+    } catch (err: any) {
+      if (err?.status === 401) {
+        throw err;
+      }
       // Direct fallback if proxy is unavailable
       const url = `${this.baseUrl}/sessions`;
       const res = await fetch(url, {

@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { WhatsAppService } from "@/services/whatsapp-service";
+import { requireApiAuth } from "@/lib/auth";
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const authError = requireApiAuth(req);
+  if (authError) return authError;
+
   try {
     const sessions = await WhatsAppService.getSessions();
     return NextResponse.json({ success: true, sessions });
@@ -14,6 +18,9 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const authError = requireApiAuth(req);
+  if (authError) return authError;
+
   try {
     const body = await req.json().catch(() => ({}));
     const sessionId = body.sessionId || "sales-agent-1";

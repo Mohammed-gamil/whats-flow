@@ -1,5 +1,6 @@
 'use client';
 
+import { apiFetch } from '@/lib/api-client';
 import React, { useState } from 'react';
 import {
   UserPlus,
@@ -102,7 +103,7 @@ export function AutoGroupJoiner({ sessions, selectedSessionId }: AutoGroupJoiner
     });
 
     try {
-      const res = await fetch('/api/whatsapp/sessions-proxy', {
+      const res = await apiFetch('/api/whatsapp/sessions-proxy', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

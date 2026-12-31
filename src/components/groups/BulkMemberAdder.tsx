@@ -1,5 +1,6 @@
 'use client';
 
+import { apiFetch } from '@/lib/api-client';
 import React, { useState, useEffect } from 'react';
 import {
   UserPlus,
@@ -58,7 +59,7 @@ export function BulkMemberAdder({ sessions, selectedSessionId }: BulkMemberAdder
     setLoadingGroups(true);
     setError(null);
     try {
-      const res = await fetch('/api/whatsapp/sessions-proxy', {
+      const res = await apiFetch('/api/whatsapp/sessions-proxy', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'groups', id: sessId }),
@@ -171,7 +172,7 @@ export function BulkMemberAdder({ sessions, selectedSessionId }: BulkMemberAdder
     });
 
     try {
-      const res = await fetch('/api/whatsapp/sessions-proxy', {
+      const res = await apiFetch('/api/whatsapp/sessions-proxy', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

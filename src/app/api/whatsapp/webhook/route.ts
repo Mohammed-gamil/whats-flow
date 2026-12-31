@@ -1,30 +1,6 @@
-import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { ProcessInboundWebhookUseCase } from "@/application/whatsapp/process-inbound-webhook.use-case";
-
-function verifyOpenWaSignature(
-  rawBody: string,
-  signatureHeader: string | null,
-  secret: string
-): boolean {
-  if (!signatureHeader) {
-    return false;
-  }
-
-  const expected = `sha256=${crypto
-    .createHmac("sha256", secret)
-    .update(rawBody, "utf8")
-    .digest("hex")}`;
-
-  const expectedBuf = Buffer.from(expected, "utf8");
-  const receivedBuf = Buffer.from(signatureHeader, "utf8");
-
-  if (expectedBuf.length !== receivedBuf.length) {
-    return false;
-  }
-
-  return crypto.timingSafeEqual(expectedBuf, receivedBuf);
-}
+import { verifyWebhookRequest } from "@/lib/auth";
 
 export async function POST(req: NextRequest) {
   try {
@@ -38,9 +14,8 @@ export async function POST(req: NextRequest) {
     }
 
     const rawBody = await req.text();
-    const signature = req.headers.get("x-openwa-signature");
 
-    if (!verifyOpenWaSignature(rawBody, signature, secret)) {
+    if (!verifyWebhookRequest(req, rawBody)) {
       return NextResponse.json(
         { success: false, error: "Invalid or missing webhook signature" },
         { status: 401 }

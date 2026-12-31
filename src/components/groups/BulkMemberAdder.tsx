@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   UserPlus,
   Upload,
@@ -17,6 +17,7 @@ import {
 import { OpenWaSessionDto } from '@/types/openwa-session';
 import { formatWhatsAppPhone, formatWhatsAppJid } from '@/lib/phone-formatter';
 import { parseCsv } from '@/lib/csv-parser';
+import { isAbortError } from '@/lib/polling-controller';
 
 interface GroupItem {
   id: string;
@@ -51,6 +52,25 @@ export function BulkMemberAdder({ sessions, selectedSessionId }: BulkMemberAdder
   const [isRunning, setIsRunning] = useState<boolean>(false);
   const [countdown, setCountdown] = useState<number>(0);
   const [error, setError] = useState<string | null>(null);
+
+  const isMountedRef = useRef<boolean>(true);
+  const countdownTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      if (countdownTimerRef.current) {
+        clearInterval(countdownTimerRef.current);
+        countdownTimerRef.current = null;
+      }
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+        abortControllerRef.current = null;
+      }
+    };
+  }, []);
 
   // Fetch groups for selected session
   const fetchGroups = async (sessId: string) => {
@@ -152,6 +172,8 @@ export function BulkMemberAdder({ sessions, selectedSessionId }: BulkMemberAdder
   };
 
   const processBatchLoop = async (startIndex: number, currentQueue: MemberQueueItem[]) => {
+    if (!isMountedRef.current) return;
+
     if (startIndex >= currentQueue.length) {
       setIsRunning(false);
       setCountdown(0);
@@ -170,6 +192,12 @@ export function BulkMemberAdder({ sessions, selectedSessionId }: BulkMemberAdder
       return copy;
     });
 
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
     try {
       const res = await fetch('/api/whatsapp/sessions-proxy', {
         method: 'POST',
@@ -180,9 +208,11 @@ export function BulkMemberAdder({ sessions, selectedSessionId }: BulkMemberAdder
           groupId: targetGroupId,
           participants: batchJids,
         }),
+        signal: controller.signal,
       });
 
       const data = await res.json().catch(() => ({}));
+      if (!isMountedRef.current || controller.signal.aborted) return;
 
       setQueue((prev) => {
         const copy = [...prev];
@@ -207,6 +237,9 @@ export function BulkMemberAdder({ sessions, selectedSessionId }: BulkMemberAdder
         return copy;
       });
     } catch (err: any) {
+      if (!isMountedRef.current || isAbortError(err) || controller.signal.aborted) {
+        return;
+      }
       setQueue((prev) => {
         const copy = [...prev];
         for (let i = startIndex; i < startIndex + batch.length; i++) {
@@ -214,18 +247,39 @@ export function BulkMemberAdder({ sessions, selectedSessionId }: BulkMemberAdder
         }
         return copy;
       });
+    } finally {
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
+      }
     }
+
+    if (!isMountedRef.current) return;
 
     const nextIndex = startIndex + batch.length;
     if (nextIndex < currentQueue.length) {
       let remaining = delayBetweenBatchesSec;
       setCountdown(remaining);
-      const interval = setInterval(() => {
+      if (countdownTimerRef.current) {
+        clearInterval(countdownTimerRef.current);
+      }
+      countdownTimerRef.current = setInterval(() => {
+        if (!isMountedRef.current) {
+          if (countdownTimerRef.current) {
+            clearInterval(countdownTimerRef.current);
+            countdownTimerRef.current = null;
+          }
+          return;
+        }
         remaining -= 1;
         setCountdown(remaining);
         if (remaining <= 0) {
-          clearInterval(interval);
-          processBatchLoop(nextIndex, currentQueue);
+          if (countdownTimerRef.current) {
+            clearInterval(countdownTimerRef.current);
+            countdownTimerRef.current = null;
+          }
+          if (isMountedRef.current) {
+            processBatchLoop(nextIndex, currentQueue);
+          }
         }
       }, 1000);
     } else {

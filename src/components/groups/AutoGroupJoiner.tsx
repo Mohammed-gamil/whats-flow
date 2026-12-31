@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   UserPlus,
   Play,
@@ -15,6 +15,7 @@ import {
   FileText,
 } from 'lucide-react';
 import { OpenWaSessionDto } from '@/types/openwa-session';
+import { isAbortError } from '@/lib/polling-controller';
 
 interface JoinResultItem {
   inviteCode: string;
@@ -39,6 +40,25 @@ export function AutoGroupJoiner({ sessions, selectedSessionId }: AutoGroupJoiner
   const [currentIndex, setCurrentIndex] = useState<number>(0);
   const [countdown, setCountdown] = useState<number>(0);
   const [error, setError] = useState<string | null>(null);
+
+  const isMountedRef = useRef<boolean>(true);
+  const countdownTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      if (countdownTimerRef.current) {
+        clearInterval(countdownTimerRef.current);
+        countdownTimerRef.current = null;
+      }
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+        abortControllerRef.current = null;
+      }
+    };
+  }, []);
 
   // Parse invite links or codes
   const parseInviteCodes = (text: string): { code: string; original: string }[] => {
@@ -85,6 +105,8 @@ export function AutoGroupJoiner({ sessions, selectedSessionId }: AutoGroupJoiner
   };
 
   const runJoinerLoop = async (index: number, currentQueue: JoinResultItem[]) => {
+    if (!isMountedRef.current) return;
+
     if (index >= currentQueue.length) {
       setIsRunning(false);
       setCountdown(0);
@@ -101,6 +123,12 @@ export function AutoGroupJoiner({ sessions, selectedSessionId }: AutoGroupJoiner
       return copy;
     });
 
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
     try {
       const res = await fetch('/api/whatsapp/sessions-proxy', {
         method: 'POST',
@@ -110,9 +138,11 @@ export function AutoGroupJoiner({ sessions, selectedSessionId }: AutoGroupJoiner
           id: selectedSessionId,
           inviteCode: currentItem.inviteCode,
         }),
+        signal: controller.signal,
       });
 
       const data = await res.json().catch(() => ({}));
+      if (!isMountedRef.current || controller.signal.aborted) return;
 
       setQueue((prev) => {
         const copy = [...prev];
@@ -140,6 +170,9 @@ export function AutoGroupJoiner({ sessions, selectedSessionId }: AutoGroupJoiner
         return copy;
       });
     } catch (err: any) {
+      if (!isMountedRef.current || isAbortError(err) || controller.signal.aborted) {
+        return;
+      }
       setQueue((prev) => {
         const copy = [...prev];
         copy[index] = {
@@ -149,7 +182,13 @@ export function AutoGroupJoiner({ sessions, selectedSessionId }: AutoGroupJoiner
         };
         return copy;
       });
+    } finally {
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
+      }
     }
+
+    if (!isMountedRef.current) return;
 
     // Schedule next with randomized safety delay
     if (index + 1 < currentQueue.length) {
@@ -157,12 +196,27 @@ export function AutoGroupJoiner({ sessions, selectedSessionId }: AutoGroupJoiner
       let remaining = randomDelay;
       setCountdown(remaining);
 
-      const interval = setInterval(() => {
+      if (countdownTimerRef.current) {
+        clearInterval(countdownTimerRef.current);
+      }
+      countdownTimerRef.current = setInterval(() => {
+        if (!isMountedRef.current) {
+          if (countdownTimerRef.current) {
+            clearInterval(countdownTimerRef.current);
+            countdownTimerRef.current = null;
+          }
+          return;
+        }
         remaining -= 1;
         setCountdown(remaining);
         if (remaining <= 0) {
-          clearInterval(interval);
-          runJoinerLoop(index + 1, currentQueue);
+          if (countdownTimerRef.current) {
+            clearInterval(countdownTimerRef.current);
+            countdownTimerRef.current = null;
+          }
+          if (isMountedRef.current) {
+            runJoinerLoop(index + 1, currentQueue);
+          }
         }
       }, 1000);
     } else {

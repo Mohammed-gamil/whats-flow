@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { OpenWaSessionDto, SessionStatus } from '@/types/openwa-session';
 import { OpenWaClient } from '@/lib/openwa-client';
+import { createGuardedPoller } from '@/lib/polling-controller';
 import { OpenWaQrPairingModal } from './OpenWaQrPairingModal';
 
 interface OpenWaSessionCardProps {
@@ -170,28 +171,41 @@ export function OpenWaSessionCard({
   const [inlineQrLoading, setInlineQrLoading] = useState<boolean>(false);
 
   React.useEffect(() => {
-    if (statusLower === 'qr_ready') {
-      const fetchInlineQr = async () => {
+    if (statusLower !== 'qr_ready') {
+      setInlineQrCode(null);
+      return;
+    }
+
+    if (showQrModal) {
+      return;
+    }
+
+    const qrClient = new OpenWaClient(baseUrl, apiKey);
+    const poller = createGuardedPoller({
+      intervalMs: 8000,
+      immediate: true,
+      task: async (signal) => {
         setInlineQrLoading(true);
         try {
-          const res = await client.fetchQrCode(session.id);
-          if (res && res.qrCode) {
+          const res = await qrClient.fetchQrCode(session.id, signal);
+          if (!signal.aborted && res && res.qrCode) {
             setInlineQrCode(res.qrCode);
           }
-        } catch (e) {
-          // ignore background poll errors
+        } catch {
+          // ignore background poll and abort errors
         } finally {
-          setInlineQrLoading(false);
+          if (!signal.aborted) {
+            setInlineQrLoading(false);
+          }
         }
-      };
+      },
+    });
 
-      fetchInlineQr();
-      const interval = setInterval(fetchInlineQr, 8000);
-      return () => clearInterval(interval);
-    } else {
-      setInlineQrCode(null);
-    }
-  }, [session.id, statusLower]);
+    poller.start();
+    return () => {
+      poller.stop();
+    };
+  }, [session.id, statusLower, showQrModal, baseUrl, apiKey]);
 
   return (
     <div className="glass-panel rounded-2xl p-5 shadow-xl space-y-4 relative overflow-hidden flex flex-col justify-between">

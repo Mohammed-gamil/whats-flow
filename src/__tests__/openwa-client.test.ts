@@ -1,4 +1,5 @@
 import {
+  OpenWaClient,
   sanitizeGatewayUrl,
   buildGatewayHeaders,
   parseNestJsError,
@@ -49,5 +50,36 @@ describe('OpenWA Client & Helper Utilities', () => {
       'name can only contain letters, numbers, and hyphens'
     );
     expect(parseNestJsError(arrayMsgErr)).toContain('name must be longer than 3 characters');
+  });
+
+  it('should forward AbortSignal in fetchQrCode and rethrow AbortError without wrapping', async () => {
+    const originalFetch = global.fetch;
+    const controller = new AbortController();
+    const abortError = new Error('The user aborted a request.');
+    abortError.name = 'AbortError';
+
+    const mockFetch = jest.fn((_url: unknown, init?: RequestInit) => {
+      expect(init?.signal).toBe(controller.signal);
+      return Promise.reject(abortError);
+    });
+    global.fetch = mockFetch as unknown as typeof fetch;
+
+    try {
+      const client = new OpenWaClient();
+      controller.abort();
+
+      let caught: unknown;
+      try {
+        await client.fetchQrCode('session-123', controller.signal);
+      } catch (err) {
+        caught = err;
+      }
+
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+      expect(caught).toBe(abortError);
+      expect((caught as Error).name).toBe('AbortError');
+    } finally {
+      global.fetch = originalFetch;
+    }
   });
 });

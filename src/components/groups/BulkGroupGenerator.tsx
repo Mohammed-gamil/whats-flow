@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   FolderPlus,
   Upload,
@@ -18,6 +18,7 @@ import {
 import { OpenWaSessionDto } from '@/types/openwa-session';
 import { formatWhatsAppPhone } from '@/lib/phone-formatter';
 import { parseCsv } from '@/lib/csv-parser';
+import { isAbortError } from '@/lib/polling-controller';
 
 interface QueueItem {
   phone: string;
@@ -50,6 +51,25 @@ export function BulkGroupGenerator({ sessions, selectedSessionId }: BulkGroupGen
   const [countdown, setCountdown] = useState<number>(0);
   const [copiedLink, setCopiedLink] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+
+  const isMountedRef = useRef<boolean>(true);
+  const countdownTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      if (countdownTimerRef.current) {
+        clearInterval(countdownTimerRef.current);
+        countdownTimerRef.current = null;
+      }
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+        abortControllerRef.current = null;
+      }
+    };
+  }, []);
 
   // File Upload Handler
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -116,6 +136,12 @@ export function BulkGroupGenerator({ sessions, selectedSessionId }: BulkGroupGen
     // 1. Initial Create Group with first initialBatchSize participants
     const initialParticipants = parsedQueue.slice(0, initialBatchSize).map((q) => q.formattedJid);
 
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+    const createController = new AbortController();
+    abortControllerRef.current = createController;
+
     try {
       const createRes = await fetch('/api/whatsapp/sessions-proxy', {
         method: 'POST',
@@ -126,9 +152,11 @@ export function BulkGroupGenerator({ sessions, selectedSessionId }: BulkGroupGen
           name: groupName.trim(),
           participants: initialParticipants,
         }),
+        signal: createController.signal,
       });
 
       const createData = await createRes.json().catch(() => ({}));
+      if (!isMountedRef.current || createController.signal.aborted) return;
 
       if (!createRes.ok || !createData.success || !createData.group?.id) {
         throw new Error(createData.error || 'Failed to create WhatsApp group');
@@ -157,6 +185,7 @@ export function BulkGroupGenerator({ sessions, selectedSessionId }: BulkGroupGen
             groupId: newGrpId,
             description: groupDescription.trim(),
           }),
+          signal: createController.signal,
         }).catch(() => {});
       }
 
@@ -169,16 +198,18 @@ export function BulkGroupGenerator({ sessions, selectedSessionId }: BulkGroupGen
           id: selectedSessionId,
           groupId: newGrpId,
         }),
+        signal: createController.signal,
       })
         .then((r) => r.json())
         .then((d) => {
-          if (d.success && d.invite?.inviteLink) {
+          if (isMountedRef.current && d.success && d.invite?.inviteLink) {
             setInviteLink(d.invite.inviteLink);
           }
         })
         .catch(() => {});
 
       // 4. Fall through to Bulk Member Adder flow for the remaining participants
+      if (!isMountedRef.current) return;
       if (parsedQueue.length > initialBatchSize) {
         setStatusMessage('Group created! Continuing chunked participant additions...');
         await processRemainderLoop(newGrpId, initialBatchSize, parsedQueue);
@@ -187,12 +218,17 @@ export function BulkGroupGenerator({ sessions, selectedSessionId }: BulkGroupGen
         setIsRunning(false);
       }
     } catch (err: any) {
+      if (!isMountedRef.current || isAbortError(err) || createController.signal.aborted) {
+        return;
+      }
       setError(err.message || 'Group creation failed');
       setIsRunning(false);
     }
   };
 
   const processRemainderLoop = async (grpId: string, startIndex: number, currentQueue: QueueItem[]) => {
+    if (!isMountedRef.current) return;
+
     if (startIndex >= currentQueue.length) {
       setIsRunning(false);
       setCountdown(0);
@@ -211,6 +247,12 @@ export function BulkGroupGenerator({ sessions, selectedSessionId }: BulkGroupGen
       return copy;
     });
 
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
     try {
       const res = await fetch('/api/whatsapp/sessions-proxy', {
         method: 'POST',
@@ -221,9 +263,11 @@ export function BulkGroupGenerator({ sessions, selectedSessionId }: BulkGroupGen
           groupId: grpId,
           participants: batchJids,
         }),
+        signal: controller.signal,
       });
 
       const data = await res.json().catch(() => ({}));
+      if (!isMountedRef.current || controller.signal.aborted) return;
 
       setQueue((prev) => {
         const copy = [...prev];
@@ -248,6 +292,9 @@ export function BulkGroupGenerator({ sessions, selectedSessionId }: BulkGroupGen
         return copy;
       });
     } catch (err: any) {
+      if (!isMountedRef.current || isAbortError(err) || controller.signal.aborted) {
+        return;
+      }
       setQueue((prev) => {
         const copy = [...prev];
         for (let i = startIndex; i < startIndex + batch.length; i++) {
@@ -255,18 +302,39 @@ export function BulkGroupGenerator({ sessions, selectedSessionId }: BulkGroupGen
         }
         return copy;
       });
+    } finally {
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
+      }
     }
+
+    if (!isMountedRef.current) return;
 
     const nextIndex = startIndex + batch.length;
     if (nextIndex < currentQueue.length) {
       let remaining = delayBetweenBatchesSec;
       setCountdown(remaining);
-      const interval = setInterval(() => {
+      if (countdownTimerRef.current) {
+        clearInterval(countdownTimerRef.current);
+      }
+      countdownTimerRef.current = setInterval(() => {
+        if (!isMountedRef.current) {
+          if (countdownTimerRef.current) {
+            clearInterval(countdownTimerRef.current);
+            countdownTimerRef.current = null;
+          }
+          return;
+        }
         remaining -= 1;
         setCountdown(remaining);
         if (remaining <= 0) {
-          clearInterval(interval);
-          processRemainderLoop(grpId, nextIndex, currentQueue);
+          if (countdownTimerRef.current) {
+            clearInterval(countdownTimerRef.current);
+            countdownTimerRef.current = null;
+          }
+          if (isMountedRef.current) {
+            processRemainderLoop(grpId, nextIndex, currentQueue);
+          }
         }
       }, 1000);
     } else {

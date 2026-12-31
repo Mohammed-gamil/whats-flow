@@ -6,6 +6,7 @@ import {
   QrCodeResponseDto,
   RequestPairingCodePayload,
 } from '@/types/openwa-session';
+import { isAbortError } from '@/lib/polling-controller';
 
 /**
  * Standard default WhatsApp gateway REST base URL
@@ -90,13 +91,18 @@ export class OpenWaClient {
   /**
    * Universal helper to route session actions through server proxy endpoint
    */
-  private async callProxy<T>(action: string, payload: Record<string, any> = {}): Promise<T> {
+  private async callProxy<T>(
+    action: string,
+    payload: Record<string, any> = {},
+    signal?: AbortSignal
+  ): Promise<T> {
     try {
       const res = await fetch('/api/whatsapp/sessions-proxy', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action, ...payload }),
         cache: 'no-store',
+        ...(signal ? { signal } : {}),
       });
 
       const data = await res.json();
@@ -106,6 +112,9 @@ export class OpenWaClient {
 
       return data as T;
     } catch (err: any) {
+      if (isAbortError(err) || signal?.aborted) {
+        throw err;
+      }
       throw new Error(parseNestJsError(err));
     }
   }
@@ -114,17 +123,21 @@ export class OpenWaClient {
    * GET /api/sessions
    * Fetches all sessions.
    */
-  async fetchSessions(): Promise<OpenWaSessionDto[]> {
+  async fetchSessions(signal?: AbortSignal): Promise<OpenWaSessionDto[]> {
     try {
-      const data: any = await this.callProxy('list');
+      const data: any = await this.callProxy('list', {}, signal);
       return Array.isArray(data.sessions) ? data.sessions : [];
     } catch (err) {
+      if (isAbortError(err) || signal?.aborted) {
+        throw err;
+      }
       // Direct fallback if proxy is unavailable
       const url = `${this.baseUrl}/sessions`;
       const res = await fetch(url, {
         method: 'GET',
         headers: buildGatewayHeaders(this.apiKey),
         cache: 'no-store',
+        ...(signal ? { signal } : {}),
       });
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
@@ -201,8 +214,8 @@ export class OpenWaClient {
    * GET /api/sessions/{id}/qr
    * Returns QR code dataURL string when status is qr_ready.
    */
-  async fetchQrCode(id: string): Promise<QrCodeResponseDto> {
-    const data: any = await this.callProxy('qr', { id });
+  async fetchQrCode(id: string, signal?: AbortSignal): Promise<QrCodeResponseDto> {
+    const data: any = await this.callProxy('qr', { id }, signal);
     return data.qr;
   }
 

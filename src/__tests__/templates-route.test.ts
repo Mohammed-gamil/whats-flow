@@ -4,28 +4,49 @@ import path from "path";
 import { NextRequest } from "next/server";
 import { GET, POST } from "@/app/api/whatsapp/templates/route";
 
+const TEST_AUTH_TOKEN = "test-templates-auth-token";
+
+function makeGetRequest(): NextRequest {
+  return new NextRequest("http://localhost:3000/api/whatsapp/templates", {
+    method: "GET",
+    headers: { Authorization: `Bearer ${TEST_AUTH_TOKEN}` },
+  });
+}
+
 function makePostRequest(body: Record<string, unknown>): NextRequest {
-  return {
-    json: async () => body,
-  } as unknown as NextRequest;
+  return new NextRequest("http://localhost:3000/api/whatsapp/templates", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${TEST_AUTH_TOKEN}`,
+    },
+    body: JSON.stringify(body),
+  });
 }
 
 describe("/api/whatsapp/templates async storage and write serialization", () => {
   let tempDir: string;
   let cwdSpy: jest.SpyInstance;
+  const originalAuthToken = process.env.AUTH_API_TOKEN;
 
   beforeEach(() => {
+    process.env.AUTH_API_TOKEN = TEST_AUTH_TOKEN;
     tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "wa-templates-route-"));
     cwdSpy = jest.spyOn(process, "cwd").mockReturnValue(tempDir);
   });
 
   afterEach(() => {
+    if (originalAuthToken === undefined) {
+      delete process.env.AUTH_API_TOKEN;
+    } else {
+      process.env.AUTH_API_TOKEN = originalAuthToken;
+    }
     cwdSpy.mockRestore();
     fs.rmSync(tempDir, { recursive: true, force: true });
   });
 
   it("initializes default templates asynchronously on GET when file is missing", async () => {
-    const res = await GET();
+    const res = await GET(makeGetRequest());
     const json = await res.json();
 
     expect(res.status).toBe(200);

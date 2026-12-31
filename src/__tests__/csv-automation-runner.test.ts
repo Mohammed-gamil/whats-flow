@@ -23,17 +23,7 @@ function createRecipient(index: number): RecipientQueueItem {
     id: `queue_${index + 1}`,
     recipientId: `row_${index + 1}`,
     recipientContact: `+20100000${String(index).padStart(4, '0')}`,
-    rowData: {
-      __id: `row_${index + 1}`,
-      name: `Customer ${index + 1}`,
-      phone: `+20100000${String(index).padStart(4, '0')}`,
-      notes: 'Sample CSV metadata payload for realistic row sizing',
-    },
-    assignedVariation: {
-      id: `var_${(index % 3) + 1}`,
-      title: `Variation ${(index % 3) + 1}`,
-      content: 'Hello {{name}}, here is your campaign update!',
-    },
+    variationTitle: `Variation ${(index % 3) + 1}`,
     resolvedMessage: `Hello Customer ${index + 1}, here is your campaign update!`,
     status: 'queued',
   };
@@ -97,6 +87,10 @@ function createSpyKv(base: MemoryKv = new MemoryKv()) {
       base.zrevrange(key, start, stop)
     ),
     zscore: jest.fn((key: string, member: string) => base.zscore(key, member)),
+    extendLock: jest.fn((key: string, token: string, ttlSeconds: number) =>
+      base.extendLock(key, token, ttlSeconds)
+    ),
+    releaseLock: jest.fn((key: string, token: string) => base.releaseLock(key, token)),
   };
 
   return { kv, base, setCalls, hsetCalls, delCalls };
@@ -347,6 +341,7 @@ describe('CsvAutomationRunner split KV persistence and recovery', () => {
       totalRecipients: 2,
       sentCount: 1,
       failedCount: 0,
+      queuedCount: 1,
       remainingSecondsForNext: 18,
       queue: legacyQueue,
       logs: [

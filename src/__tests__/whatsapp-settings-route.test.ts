@@ -35,9 +35,21 @@ describe("/api/whatsapp/settings route redaction & validation", () => {
     updatedAt: Date;
   } | null;
 
+  const TEST_AUTH_TOKEN = "test_settings_auth_token_2026";
+  const authHeaders = { Authorization: `Bearer ${TEST_AUTH_TOKEN}` };
+  const makeGetReq = () =>
+    new NextRequest("http://localhost:3000/api/whatsapp/settings", {
+      method: "GET",
+      headers: authHeaders,
+    });
+
   beforeEach(() => {
     jest.clearAllMocks();
-    process.env = { ...ORIGINAL_ENV, OPENWA_API_KEY: CANARY_ENV_KEY };
+    process.env = {
+      ...ORIGINAL_ENV,
+      OPENWA_API_KEY: CANARY_ENV_KEY,
+      AUTH_API_TOKEN: TEST_AUTH_TOKEN,
+    };
     storedRow = null;
 
     mockFindUnique.mockImplementation(async () => storedRow);
@@ -92,7 +104,7 @@ describe("/api/whatsapp/settings route redaction & validation", () => {
   });
 
   it("GET never exposes OPENWA_API_KEY and does not copy env secret into default settings row", async () => {
-    const getRes = await GET();
+    const getRes = await GET(makeGetReq());
     expect(getRes.status).toBe(200);
 
     const getBody = await getRes.json();
@@ -119,7 +131,7 @@ describe("/api/whatsapp/settings route redaction & validation", () => {
       updatedAt: new Date("2026-01-01T00:00:00.000Z"),
     };
 
-    const getRes = await GET();
+    const getRes = await GET(makeGetReq());
     expect(getRes.status).toBe(200);
 
     const getBody = await getRes.json();
@@ -135,7 +147,7 @@ describe("/api/whatsapp/settings route redaction & validation", () => {
     expect(JSON.stringify(getBody)).not.toContain(CANARY_ENV_KEY);
   });
 
-  it("POST updates allowed settings, ignores extra/blank apiKey fields, preserves stored key, and redacts response", async () => {
+  it("POST updates allowed settings, preserves stored DB apiKey, and redacts response", async () => {
     storedRow = {
       id: "default",
       gatewayUrl: "http://localhost:2785",
@@ -149,16 +161,11 @@ describe("/api/whatsapp/settings route redaction & validation", () => {
 
     const req = new NextRequest("http://localhost:3000/api/whatsapp/settings", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...authHeaders },
       body: JSON.stringify({
-        id: "default",
-        updatedAt: "2026-01-01T00:00:00.000Z",
-        hasApiKey: true,
-        gatewayUrl: "http://gateway.internal:2785",
         systemPrompt: "Updated prompt",
         delaySeconds: 12,
         autoReply: false,
-        apiKey: "   ",
       }),
     });
 
@@ -169,7 +176,7 @@ describe("/api/whatsapp/settings route redaction & validation", () => {
     expect(postBody.success).toBe(true);
     expect(postBody.settings?.apiKey).toBeUndefined();
     expect(postBody.settings?.hasApiKey).toBe(true);
-    expect(postBody.settings?.gatewayUrl).toBe("http://gateway.internal:2785");
+    expect(postBody.settings?.gatewayUrl).toBe("http://localhost:2785");
     expect(postBody.settings?.systemPrompt).toBe("Updated prompt");
     expect(postBody.settings?.delaySeconds).toBe(12);
     expect(postBody.settings?.autoReply).toBe(false);
@@ -181,7 +188,6 @@ describe("/api/whatsapp/settings route redaction & validation", () => {
     expect(mockUpsert).toHaveBeenCalledWith(
       expect.objectContaining({
         update: {
-          gatewayUrl: "http://gateway.internal:2785",
           systemPrompt: "Updated prompt",
           delaySeconds: 12,
           autoReply: false,
@@ -190,33 +196,28 @@ describe("/api/whatsapp/settings route redaction & validation", () => {
     );
   });
 
-  it("POST redacts a newly submitted non-empty apiKey from the response", async () => {
-    const newSecret = "newly_rotated_secret_key_7788";
+  it("POST rejects client-supplied gatewayUrl or apiKey fields under strict schema", async () => {
     const req = new NextRequest("http://localhost:3000/api/whatsapp/settings", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...authHeaders },
       body: JSON.stringify({
         gatewayUrl: "http://localhost:2785",
-        apiKey: newSecret,
+        apiKey: "newly_rotated_secret_key_7788",
       }),
     });
 
     const postRes = await POST(req);
-    expect(postRes.status).toBe(200);
+    expect(postRes.status).toBe(400);
 
     const postBody = await postRes.json();
-    expect(postBody.success).toBe(true);
-    expect(postBody.settings?.apiKey).toBeUndefined();
-    expect(postBody.settings?.hasApiKey).toBe(true);
-    expect(JSON.stringify(postBody)).not.toContain(newSecret);
-    expect(JSON.stringify(postBody)).not.toContain(CANARY_ENV_KEY);
-    expect(storedRow?.apiKey).toBe(newSecret);
+    expect(postBody.success).toBe(false);
+    expect(mockUpsert).not.toHaveBeenCalled();
   });
 
   it("POST rejects invalid payloads with HTTP 400", async () => {
     const badReq = new NextRequest("http://localhost:3000/api/whatsapp/settings", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...authHeaders },
       body: JSON.stringify({
         delaySeconds: -10,
       }),

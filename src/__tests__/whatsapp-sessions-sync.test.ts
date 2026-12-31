@@ -1,4 +1,5 @@
 import axios from "axios";
+import { NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { WhatsAppService } from "@/services/whatsapp-service";
 import { GET as getSessionsRoute } from "@/app/api/whatsapp/sessions/route";
@@ -348,11 +349,28 @@ describe("WhatsAppService.getSessions() batched sync, diff writes, webhook cache
       throw new Error(`Unexpected GET ${url}`);
     });
 
-    const responses = await Promise.all([
-      getSessionsRoute(),
-      getSessionsRoute(),
-      getSessionsRoute(),
-    ]);
+    const prevAuthToken = process.env.AUTH_API_TOKEN;
+    process.env.AUTH_API_TOKEN = "test-sessions-sync-token";
+    const makeReq = () =>
+      new NextRequest("http://localhost:3000/api/whatsapp/sessions", {
+        method: "GET",
+        headers: { Authorization: "Bearer test-sessions-sync-token" },
+      });
+
+    let responses: Response[];
+    try {
+      responses = await Promise.all([
+        getSessionsRoute(makeReq()),
+        getSessionsRoute(makeReq()),
+        getSessionsRoute(makeReq()),
+      ]);
+    } finally {
+      if (prevAuthToken === undefined) {
+        delete process.env.AUTH_API_TOKEN;
+      } else {
+        process.env.AUTH_API_TOKEN = prevAuthToken;
+      }
+    }
 
     for (const res of responses) {
       const json = await res.json();

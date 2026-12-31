@@ -275,6 +275,8 @@ function createMockKv(initialData: Record<string, string> = {}) {
     zadd: jest.fn(async () => {}),
     zrevrange: jest.fn(async () => []),
     zscore: jest.fn(async () => null),
+    extendLock: jest.fn(async () => true),
+    releaseLock: jest.fn(async () => true),
   };
 
   return { kv, store, setCalls };

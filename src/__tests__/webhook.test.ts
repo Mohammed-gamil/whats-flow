@@ -97,7 +97,7 @@ describe("processInboundWebhook", () => {
     };
 
     jest.spyOn(sendQueue, 'startSendWorker').mockResolvedValue(undefined);
-    const enqueueSpy = jest.spyOn(sendQueue, 'enqueueSend').mockResolvedValue(undefined);
+    const enqueueSpy = jest.spyOn(sendQueue, 'enqueueSend').mockResolvedValue(true);
     jest
       .spyOn(leadQualifier, 'applyLeadScore')
       .mockResolvedValue({ newScore: 30, qualified: false, zohoSynced: false });

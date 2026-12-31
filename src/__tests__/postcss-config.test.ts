@@ -14,7 +14,7 @@ describe('postcss.config.mjs static security and structure checks', () => {
 
   it('should not contain tab padding or hidden trailing whitespace', () => {
     expect(content).not.toContain('\t');
-    const lines = content.split('\n');
+    const lines = content.replace(/\r\n/g, '\n').split('\n');
     for (const line of lines) {
       expect(line).toBe(line.trimEnd());
       expect(line.length).toBeLessThan(120);

@@ -30,6 +30,7 @@ const fs = require('fs');
 const { LicenseManager } = require('./license/license-manager');
 const { DEFAULT_LICENSE_SERVER_URL } = require('./license/public-key');
 const { findDatabaseTemplate, syncSqliteFromTemplate } = require('./schema-sync');
+const { parseSafeExternalUrl, isAllowedNavigationUrl } = require('./url-guard');
 
 // Strict Chromium & V8 memory/idle optimization flags (must run before app.whenReady)
 app.commandLine.appendSwitch('js-flags', '--max-old-space-size=512');
@@ -923,11 +924,32 @@ function createWindow(appPort) {
   const uiUrl = app.isPackaged
     ? `http://127.0.0.1:${appPort}`
     : (process.env.VITE_DEV_SERVER_URL || 'http://127.0.0.1:5173');
-  mainWindow.loadURL(uiUrl);
+  const allowedOrigin = new URL(uiUrl).origin;
+  const localDashboardOrigin = new URL(`http://127.0.0.1:${appPort}`).origin;
+  const allowedHttpOrigins = Array.from(
+    new Set([allowedOrigin, localDashboardOrigin].filter((origin) => origin.startsWith('http://')))
+  );
+
+  mainWindow.webContents.on('will-navigate', (event, navigationUrl) => {
+    if (!isAllowedNavigationUrl(navigationUrl, allowedOrigin)) {
+      console.warn('[Security] Blocked navigation outside app origin:', navigationUrl);
+      event.preventDefault();
+    }
+  });
+
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    shell.openExternal(url);
+    const safeUrl = parseSafeExternalUrl(url, { allowedHttpOrigins });
+    if (safeUrl) {
+      Promise.resolve(shell.openExternal(safeUrl.toString())).catch((err) => {
+        console.warn('[Security] Failed to open external URL:', err?.message || err);
+      });
+    } else {
+      console.warn('[Security] Blocked external URL with disallowed scheme or origin:', url);
+    }
     return { action: 'deny' };
   });
+
+  mainWindow.loadURL(uiUrl);
 
   // Minimize to tray instead of quitting (background engine keeps running).
   mainWindow.on('close', (event) => {
@@ -961,7 +983,17 @@ function setupTray(appPort) {
     },
     {
       label: 'Open in Browser',
-      click: () => { shell.openExternal(`http://127.0.0.1:${appPort}`); },
+      click: () => {
+        const localUrl = `http://127.0.0.1:${appPort}`;
+        const safeUrl = parseSafeExternalUrl(localUrl, {
+          allowedHttpOrigins: [new URL(localUrl).origin],
+        });
+        if (safeUrl) {
+          Promise.resolve(shell.openExternal(safeUrl.toString())).catch((err) => {
+            console.warn('[Tray] Failed to open dashboard in browser:', err?.message || err);
+          });
+        }
+      },
     },
     { type: 'separator' },
     {

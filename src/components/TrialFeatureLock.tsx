@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { openSafeExternalUrl } from '@/lib/safe-url';
 import { Lock, ArrowUpRight, Loader2 } from 'lucide-react';
 
 interface TrialFeatureLockProps {
@@ -20,7 +21,7 @@ export async function openLicenseUpgradeCheckout(renew: boolean = true): Promise
   });
   const data = await res.json().catch(() => ({}));
   if (res.ok && data?.url) {
-    window.open(data.url, '_blank', 'noopener,noreferrer');
+    openSafeExternalUrl(data.url);
   }
 }
 

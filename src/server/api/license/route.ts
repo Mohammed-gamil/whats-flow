@@ -155,6 +155,12 @@ export async function POST(req: NextRequest) {
         renew: Boolean(body.renew),
         plan: body.plan ? String(body.plan).trim().slice(0, 64) : undefined,
       });
+      if (!url) {
+        return NextResponse.json(
+          { success: false, error: 'Invalid license server URL' },
+          { status: 400 }
+        );
+      }
       return NextResponse.json({ success: true, url });
     }
 

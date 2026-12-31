@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { openSafeExternalUrl } from '@/lib/safe-url';
 import {
   ShieldCheck,
   RefreshCw,
@@ -97,7 +98,7 @@ export function LicenseBadge({ status, onRefresh, compact = false }: LicenseBadg
       });
       const data = await res.json();
       if (res.ok && data?.url) {
-        window.open(data.url, '_blank', 'noopener,noreferrer');
+        openSafeExternalUrl(data.url);
       }
     } finally {
       setBusy(false);

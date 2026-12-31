@@ -3,6 +3,7 @@ import path from 'path';
 import axios from 'axios';
 import { NextResponse } from 'next/server';
 import { getLocalLicenseStatus } from '@/lib/license/license-verifier';
+import { sanitizeExternalUrl } from '@/lib/safe-url';
 
 export const dynamic = 'force-dynamic';
 
@@ -54,6 +55,10 @@ export async function GET() {
   const updateAvailable = compareSemver(latestVersion, currentVersion) > 0;
   const forceUpdate = compareSemver(minRequiredVersion, currentVersion) > 0;
 
+  const safeDownloadUrl = sanitizeExternalUrl(manifest?.downloadUrl, {
+    allowLocalHttp: process.env.NODE_ENV !== 'production',
+  });
+
   return NextResponse.json({
     success: true,
     currentVersion,
@@ -61,7 +66,7 @@ export async function GET() {
     minRequiredVersion,
     updateAvailable,
     forceUpdate,
-    downloadUrl: manifest?.downloadUrl || '',
+    downloadUrl: safeDownloadUrl,
     sha256: manifest?.sha256 || '',
     releaseNotes: manifest?.releaseNotes || '',
   });

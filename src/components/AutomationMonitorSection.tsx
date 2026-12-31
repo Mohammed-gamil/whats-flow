@@ -26,7 +26,8 @@ import {
   CsvParseResult,
 } from '@/types/automation';
 import { buildRecipientQueue } from '@/lib/template-engine';
-import { createInitialExecutionState } from '@/lib/automation-engine';
+import { addExecutionLog, createInitialExecutionState } from '@/lib/automation-engine';
+import { createGuardedPoller } from '@/lib/polling-controller';
 
 interface AutomationMonitorSectionProps {
   parseResult: CsvParseResult | null;
@@ -67,7 +68,6 @@ export function AutomationMonitorSection({
   const [serverSynced, setServerSynced] = useState<boolean>(false);
 
   const terminalContainerRef = useRef<HTMLDivElement>(null);
-  const pollIntervalRef = useRef<NodeJS.Timeout | null>(null);
   const localQueueRef = useRef<RecipientQueueItem[]>([]);
   const requestSeqRef = useRef<number>(0);
 
@@ -190,28 +190,34 @@ export function AutomationMonitorSection({
 
   // Polling loop: continuously sync state from server whenever running
   useEffect(() => {
-    if (executionState.status === 'running') {
-      if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
-
-      pollIntervalRef.current = setInterval(async () => {
-        try {
-          const data = await fetchServerPage(activeFilter, page);
-          if (data && data.success && data.state) {
-            applyServerSnapshot(data.state, data.pagination);
-          }
-        } catch (e) {
-          console.warn('[AutomationMonitor] polling error:', e);
-        }
-      }, 1200);
-    } else {
-      if (pollIntervalRef.current) {
-        clearInterval(pollIntervalRef.current);
-        pollIntervalRef.current = null;
-      }
+    if (executionState.status !== 'running') {
+      return;
     }
 
+    const poller = createGuardedPoller({
+      intervalMs: 1200,
+      immediate: false,
+      task: async (signal) => {
+        const params = new URLSearchParams({
+          filter: activeFilter,
+          page: String(page),
+          pageSize: String(PAGE_SIZE),
+        });
+        const res = await apiFetch(`/api/whatsapp/automation-runner?${params.toString()}`, { signal });
+        const data = await res.json().catch(() => ({}));
+        if (!signal.aborted && data.success && data.state) {
+          applyServerSnapshot(data.state, data.pagination);
+        }
+      },
+      onError: (e) => {
+        console.warn('[AutomationMonitor] polling error:', e);
+      },
+    });
+
+    poller.start();
+
     return () => {
-      if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
+      poller.stop();
     };
   }, [executionState.status, activeFilter, page, fetchServerPage, applyServerSnapshot]);
 

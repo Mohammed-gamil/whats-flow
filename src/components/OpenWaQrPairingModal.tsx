@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { OpenWaSessionDto, QrCodeResponseDto } from '@/types/openwa-session';
 import { OpenWaClient } from '@/lib/openwa-client';
+import { createGuardedPoller, isAbortError } from '@/lib/polling-controller';
 
 interface OpenWaQrPairingModalProps {
   session: OpenWaSessionDto;
@@ -46,46 +47,99 @@ export function OpenWaQrPairingModal({
   const [pairingError, setPairingError] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState<boolean>(false);
 
-  const qrIntervalRef = useRef<NodeJS.Timeout | null>(null);
   const timerRef = useRef<NodeJS.Timeout | null>(null);
+  const manualAbortRef = useRef<AbortController | null>(null);
   const client = new OpenWaClient(baseUrl, apiKey);
 
   // Fetch QR Code function
-  const fetchQr = async () => {
+  const fetchQr = async (signal?: AbortSignal) => {
+    let activeSignal = signal;
+    if (!activeSignal) {
+      if (manualAbortRef.current) {
+        manualAbortRef.current.abort();
+      }
+      const controller = new AbortController();
+      manualAbortRef.current = controller;
+      activeSignal = controller.signal;
+    }
+
     setLoadingQr(true);
     setQrError(null);
     try {
-      const res = await client.fetchQrCode(session.id);
+      const res = await client.fetchQrCode(session.id, activeSignal);
+      if (activeSignal.aborted) return;
+
       if (res && res.qrCode) {
         setQrCodeData(res.qrCode);
       } else {
         setQrError('QR code string not ready yet. Retrying...');
       }
     } catch (err: any) {
+      if (isAbortError(err) || activeSignal.aborted) {
+        return;
+      }
       setQrError(err.message || 'Failed to load QR code. Session might be authenticating.');
     } finally {
-      setLoadingQr(false);
-      setQrRefreshSeconds(20);
+      if (!activeSignal.aborted) {
+        setLoadingQr(false);
+        setQrRefreshSeconds(20);
+      }
     }
   };
 
-  // Setup QR polling interval (every 20 seconds while status is qr_ready)
+  // Setup guarded QR polling (every 20 seconds) and visibility-aware 1s countdown
   useEffect(() => {
-    fetchQr();
+    const poller = createGuardedPoller({
+      intervalMs: 20000,
+      immediate: true,
+      task: (signal) => fetchQr(signal),
+    });
 
-    qrIntervalRef.current = setInterval(() => {
-      fetchQr();
-    }, 20000);
+    const startCountdown = () => {
+      if (timerRef.current) clearInterval(timerRef.current);
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        timerRef.current = null;
+        return;
+      }
+      timerRef.current = setInterval(() => {
+        setQrRefreshSeconds((prev) => (prev > 1 ? prev - 1 : 20));
+      }, 1000);
+    };
 
-    timerRef.current = setInterval(() => {
-      setQrRefreshSeconds((prev) => (prev > 1 ? prev - 1 : 20));
-    }, 1000);
+    const stopCountdown = () => {
+      if (timerRef.current) {
+        clearInterval(timerRef.current);
+        timerRef.current = null;
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        stopCountdown();
+      } else {
+        startCountdown();
+      }
+    };
+
+    poller.start();
+    startCountdown();
+
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+    }
 
     return () => {
-      if (qrIntervalRef.current) clearInterval(qrIntervalRef.current);
-      if (timerRef.current) clearInterval(timerRef.current);
+      poller.stop();
+      stopCountdown();
+      if (manualAbortRef.current) {
+        manualAbortRef.current.abort();
+        manualAbortRef.current = null;
+      }
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
     };
-  }, [session.id]);
+  }, [session.id, baseUrl, apiKey]);
 
   // Request Pairing Code
   const handleRequestPairingCode = async (e: React.FormEvent) => {
@@ -211,7 +265,7 @@ export function OpenWaQrPairingModal({
                   <AlertCircle className="w-8 h-8 mx-auto text-rose-500" />
                   <span className="block font-medium">{qrError}</span>
                   <button
-                    onClick={fetchQr}
+                    onClick={() => fetchQr()}
                     className="px-4 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-lg font-bold text-xs shadow-sm transition-all"
                   >
                     Retry Fetching QR
@@ -239,7 +293,7 @@ export function OpenWaQrPairingModal({
                 Auto-refreshes in <span className="text-[#ff8c5a] font-bold">{qrRefreshSeconds}s</span>
               </span>
               <button
-                onClick={fetchQr}
+                onClick={() => fetchQr()}
                 disabled={loadingQr}
                 className="text-[#ff8c5a] hover:text-[#ffa77f] font-bold underline transition-colors"
               >

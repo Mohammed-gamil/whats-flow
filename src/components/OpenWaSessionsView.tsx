@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { OpenWaSessionDto } from '@/types/openwa-session';
 import { OpenWaClient } from '@/lib/openwa-client';
+import { createGuardedPoller, isAbortError } from '@/lib/polling-controller';
 import { OpenWaSessionCard } from './OpenWaSessionCard';
 import { CreateSessionModal } from './CreateSessionModal';
 
@@ -28,10 +29,21 @@ export function OpenWaSessionsView() {
   const [isLivePolling, setIsLivePolling] = useState<boolean>(true);
   const [showCreateModal, setShowCreateModal] = useState<boolean>(false);
 
-  const pollingTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const hasLoadedOnceRef = useRef<boolean>(false);
+  const manualAbortRef = useRef<AbortController | null>(null);
 
   // Fetch all sessions seamlessly via server proxy endpoint
-  const fetchSessionsList = async (isManual = false) => {
+  const fetchSessionsList = async (isManual = false, signal?: AbortSignal) => {
+    let activeSignal = signal;
+    if (!activeSignal) {
+      if (manualAbortRef.current) {
+        manualAbortRef.current.abort();
+      }
+      const controller = new AbortController();
+      manualAbortRef.current = controller;
+      activeSignal = controller.signal;
+    }
+
     if (isManual) setLoading(true);
     setGlobalError(null);
 
@@ -41,42 +53,73 @@ export function OpenWaSessionsView() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'list' }),
+        signal: activeSignal,
       });
 
       const data = await proxyRes.json();
+      if (activeSignal.aborted) return;
+
       if (data.success && Array.isArray(data.sessions)) {
         setSessions(data.sessions);
       } else if (data.error) {
         setGlobalError(data.error);
       } else {
         const client = new OpenWaClient();
-        const directSessions = await client.fetchSessions();
+        const directSessions = await client.fetchSessions(activeSignal);
+        if (activeSignal.aborted) return;
         setSessions(directSessions);
       }
     } catch (err: any) {
+      if (isAbortError(err) || activeSignal.aborted) {
+        return;
+      }
       setGlobalError(
         err.message ||
           'Unable to connect to WhatsApp Gateway server. Please ensure the gateway process is running.'
       );
     } finally {
-      setLoading(false);
+      if (!activeSignal.aborted) {
+        setLoading(false);
+      }
     }
   };
 
-  // Setup live polling every 3 seconds
+  // Abort any in-flight manual refresh on unmount
   useEffect(() => {
-    fetchSessionsList(true);
+    return () => {
+      if (manualAbortRef.current) {
+        manualAbortRef.current.abort();
+        manualAbortRef.current = null;
+      }
+    };
+  }, []);
 
-    if (pollingTimerRef.current) clearInterval(pollingTimerRef.current);
-
-    if (isLivePolling) {
-      pollingTimerRef.current = setInterval(() => {
-        fetchSessionsList(false);
-      }, 3000);
+  // Setup guarded live polling every 3 seconds
+  useEffect(() => {
+    if (!isLivePolling) {
+      if (!hasLoadedOnceRef.current) {
+        hasLoadedOnceRef.current = true;
+        const controller = new AbortController();
+        void fetchSessionsList(true, controller.signal);
+        return () => controller.abort();
+      }
+      return;
     }
 
+    const poller = createGuardedPoller({
+      intervalMs: 3000,
+      immediate: true,
+      task: async (signal) => {
+        const isInitial = !hasLoadedOnceRef.current;
+        hasLoadedOnceRef.current = true;
+        await fetchSessionsList(isInitial, signal);
+      },
+    });
+
+    poller.start();
+
     return () => {
-      if (pollingTimerRef.current) clearInterval(pollingTimerRef.current);
+      poller.stop();
     };
   }, [isLivePolling]);
 

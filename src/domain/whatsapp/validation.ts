@@ -37,21 +37,24 @@ export const PatchOutreachSchema = z.object({
 
 export type PatchOutreachInput = z.infer<typeof PatchOutreachSchema>;
 
-export const UpdateWhatsAppSettingsSchema = z.object({
-  gatewayUrl: z.string().trim().min(1, "Gateway URL cannot be empty").max(500).optional(),
-  apiKey: z
-    .string()
-    .max(500)
-    .optional()
-    .transform((val) => {
-      const trimmed = val?.trim();
-      return trimmed ? trimmed : undefined;
-    }),
-  systemPrompt: z.string().max(20000).optional(),
-  delaySeconds: z.number().int().min(0).max(3600).optional(),
-  autoReply: z.boolean().optional(),
-  slangEnabled: z.boolean().optional(),
-});
+export const UpdateWhatsAppSettingsSchema = z
+  .object({
+    systemPrompt: z
+      .string()
+      .trim()
+      .min(1, "System prompt cannot be empty")
+      .max(10000, "System prompt must be at most 10000 characters")
+      .optional(),
+    delaySeconds: z
+      .number()
+      .int("Delay seconds must be an integer")
+      .min(1, "Delay seconds must be at least 1")
+      .max(300, "Delay seconds must be at most 300")
+      .optional(),
+    autoReply: z.boolean().optional(),
+    slangEnabled: z.boolean().optional(),
+  })
+  .strict();
 
 export type UpdateWhatsAppSettingsInput = z.infer<typeof UpdateWhatsAppSettingsSchema>;
 

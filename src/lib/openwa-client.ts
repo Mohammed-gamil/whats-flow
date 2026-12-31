@@ -6,6 +6,7 @@ import {
   QrCodeResponseDto,
   RequestPairingCodePayload,
 } from '@/types/openwa-session';
+import { validateGatewayUrl } from '@/lib/gateway-url';
 
 /**
  * Standard default WhatsApp gateway REST base URL
@@ -13,15 +14,13 @@ import {
 export const DEFAULT_OPENWA_BASE_URL = 'http://localhost:2785/api';
 
 /**
- * Sanitizes base URL ensuring no trailing slash and adding /api if missing
+ * Validates and sanitizes base URL ensuring allowed scheme/host, no trailing slash, and adding /api if missing
  */
 export function sanitizeGatewayUrl(rawUrl: string): string {
-  if (!rawUrl || !rawUrl.trim()) return DEFAULT_OPENWA_BASE_URL;
-  let clean = rawUrl.trim().replace(/\/+$/, '');
-  if (!clean.endsWith('/api') && !clean.includes('/api/')) {
-    clean = `${clean}/api`;
+  if (!rawUrl || !rawUrl.trim()) {
+    return validateGatewayUrl(DEFAULT_OPENWA_BASE_URL, { appendApiPath: true });
   }
-  return clean;
+  return validateGatewayUrl(rawUrl, { appendApiPath: true });
 }
 
 /**
@@ -125,6 +124,7 @@ export class OpenWaClient {
         method: 'GET',
         headers: buildGatewayHeaders(this.apiKey),
         cache: 'no-store',
+        redirect: 'error',
       });
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));

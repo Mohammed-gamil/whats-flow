@@ -8,7 +8,25 @@ describe('OpenWA Client & Helper Utilities', () => {
   it('should sanitize gateway base URL cleanly', () => {
     expect(sanitizeGatewayUrl('http://localhost:2785')).toBe('http://localhost:2785/api');
     expect(sanitizeGatewayUrl('http://localhost:2785/')).toBe('http://localhost:2785/api');
-    expect(sanitizeGatewayUrl('http://192.168.1.50:2785/api')).toBe('http://192.168.1.50:2785/api');
+
+    const prevAllowlist = process.env.ALLOWED_GATEWAY_HOSTS;
+    process.env.ALLOWED_GATEWAY_HOSTS = '192.168.1.50';
+    try {
+      expect(sanitizeGatewayUrl('http://192.168.1.50:2785/api')).toBe('http://192.168.1.50:2785/api');
+    } finally {
+      if (prevAllowlist === undefined) {
+        delete process.env.ALLOWED_GATEWAY_HOSTS;
+      } else {
+        process.env.ALLOWED_GATEWAY_HOSTS = prevAllowlist;
+      }
+    }
+  });
+
+  it('should reject non-allowlisted, metadata, and non-http(s) gateway URLs', () => {
+    expect(() => sanitizeGatewayUrl('http://169.254.169.254/latest/meta-data')).toThrow();
+    expect(() => sanitizeGatewayUrl('http://evil.example.com:2785')).toThrow();
+    expect(() => sanitizeGatewayUrl('file:///etc/passwd')).toThrow();
+    expect(() => sanitizeGatewayUrl('javascript:alert(1)')).toThrow();
   });
 
   it('should attach X-API-Key header and NEVER use query parameters', () => {

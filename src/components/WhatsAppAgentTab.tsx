@@ -157,13 +157,23 @@ export function WhatsAppAgentTab() {
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
 
+  const [adminToken, setAdminToken] = useState('');
   const [settings, setSettings] = useState({
     gatewayUrl: 'http://localhost:2785',
     systemPrompt:
       'You are an expert B2B AI Solution Engineer & Sales Representative for Reference Agency — an HR & AI Consulting Agency. Your goal is to engage potential B2B clients warmly on WhatsApp, understand their operational/HR/technical challenges, present our custom agentic solutions (D4G Framework) with technical precision and anti-buzzword clarity, answer architecture & integration questions, handle objections (IP, escrow, local hosting), and invite them to book a Free 30-Minute AI Readiness & Architecture Assessment Meeting before discussing custom pricing. (Respond in natural Egyptian Arabic first if contact is Egyptian/Arab).',
     delaySeconds: 5,
     autoReply: true,
+    slangEnabled: true,
   });
+
+  const buildSettingsAuthHeaders = () => {
+    const headers: Record<string, string> = {};
+    if (adminToken.trim()) {
+      headers['Authorization'] = `Bearer ${adminToken.trim()}`;
+    }
+    return headers;
+  };
 
   const loadData = async () => {
     setLoading(true);
@@ -171,12 +181,26 @@ export function WhatsAppAgentTab() {
       const [sessRes, outRes, setRes] = await Promise.all([
         fetch('/api/whatsapp/sessions').then((r) => r.json()),
         fetch('/api/whatsapp/outreach').then((r) => r.json()),
-        fetch('/api/whatsapp/settings').then((r) => r.json()),
+        fetch('/api/whatsapp/settings', {
+          headers: buildSettingsAuthHeaders(),
+          credentials: 'same-origin',
+        })
+          .then((r) => r.json())
+          .catch(() => ({ success: false })),
       ]);
 
       if (sessRes.success) setSessions(sessRes.sessions);
       if (outRes.success) setOutreaches(outRes.outreaches);
-      if (setRes.success && setRes.settings) setSettings(setRes.settings);
+      if (setRes.success && setRes.settings) {
+        setSettings((prev) => ({
+          ...prev,
+          gatewayUrl: setRes.settings.gatewayUrl ?? prev.gatewayUrl,
+          systemPrompt: setRes.settings.systemPrompt ?? prev.systemPrompt,
+          delaySeconds: setRes.settings.delaySeconds ?? prev.delaySeconds,
+          autoReply: setRes.settings.autoReply ?? prev.autoReply,
+          slangEnabled: setRes.settings.slangEnabled ?? prev.slangEnabled,
+        }));
+      }
     } catch (e) {
       console.error(e);
     } finally {
@@ -409,14 +433,39 @@ export function WhatsAppAgentTab() {
 
   const handleSaveSettings = async () => {
     try {
-      await fetch('/api/whatsapp/settings', {
+      const res = await fetch('/api/whatsapp/settings', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(settings),
+        headers: {
+          'Content-Type': 'application/json',
+          ...buildSettingsAuthHeaders(),
+        },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          systemPrompt: settings.systemPrompt,
+          delaySeconds: settings.delaySeconds,
+          autoReply: settings.autoReply,
+          slangEnabled: settings.slangEnabled,
+        }),
       });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) {
+        alert(data.error || `Failed to save settings (HTTP ${res.status})`);
+        return;
+      }
+      if (data.settings) {
+        setSettings((prev) => ({
+          ...prev,
+          gatewayUrl: data.settings.gatewayUrl ?? prev.gatewayUrl,
+          systemPrompt: data.settings.systemPrompt ?? prev.systemPrompt,
+          delaySeconds: data.settings.delaySeconds ?? prev.delaySeconds,
+          autoReply: data.settings.autoReply ?? prev.autoReply,
+          slangEnabled: data.settings.slangEnabled ?? prev.slangEnabled,
+        }));
+      }
       alert('WhatsApp AI Settings saved.');
-    } catch (e) {
+    } catch (e: any) {
       console.error(e);
+      alert(e?.message || 'Failed to save settings.');
     }
   };
 
@@ -984,12 +1033,25 @@ export function WhatsAppAgentTab() {
 
           <div className="space-y-4 text-xs">
             <div className="space-y-1">
-              <label className="text-zinc-300 font-medium">Gateway URL</label>
+              <label className="text-zinc-300 font-medium">Admin API Token</label>
+              <input
+                type="password"
+                placeholder="Enter ADMIN_API_TOKEN to load or save settings"
+                value={adminToken}
+                onChange={(e) => setAdminToken(e.target.value)}
+                className="w-full bg-[#0a0b0e] border border-zinc-800/40 rounded-lg px-3.5 py-2 text-xs text-white font-mono outline-none focus:outline-none"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-zinc-300 font-medium">
+                Gateway URL <span className="text-zinc-500 font-normal">(read-only, configured via OPENWA_URL)</span>
+              </label>
               <input
                 type="text"
+                readOnly
                 value={settings.gatewayUrl}
-                onChange={(e) => setSettings({ ...settings, gatewayUrl: e.target.value })}
-                className="w-full bg-[#0a0b0e] border border-zinc-800/40 rounded-lg px-3.5 py-2 text-xs text-white font-mono outline-none focus:outline-none"
+                className="w-full bg-[#0a0b0e]/60 border border-zinc-800/40 rounded-lg px-3.5 py-2 text-xs text-zinc-400 font-mono outline-none cursor-not-allowed"
               />
             </div>
 

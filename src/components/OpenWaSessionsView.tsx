@@ -1,5 +1,6 @@
 'use client';
 
+import { apiFetch } from '@/lib/api-client';
 import React, { useState, useEffect, useRef } from 'react';
 import {
   Plus,
@@ -36,7 +37,7 @@ export function OpenWaSessionsView() {
 
     try {
       // 1. Try server proxy route first (zero browser CORS or mixed-content issues)
-      const proxyRes = await fetch('/api/whatsapp/sessions-proxy', {
+      const proxyRes = await apiFetch('/api/whatsapp/sessions-proxy', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'list' }),

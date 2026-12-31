@@ -1,5 +1,6 @@
 'use client';
 
+import { apiFetch } from '@/lib/api-client';
 import React, { useState } from 'react';
 import {
   FolderPlus,
@@ -117,7 +118,7 @@ export function BulkGroupGenerator({ sessions, selectedSessionId }: BulkGroupGen
     const initialParticipants = parsedQueue.slice(0, initialBatchSize).map((q) => q.formattedJid);
 
     try {
-      const createRes = await fetch('/api/whatsapp/sessions-proxy', {
+      const createRes = await apiFetch('/api/whatsapp/sessions-proxy', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -148,7 +149,7 @@ export function BulkGroupGenerator({ sessions, selectedSessionId }: BulkGroupGen
 
       // 2. Set Group Description if provided
       if (groupDescription.trim()) {
-        fetch('/api/whatsapp/sessions-proxy', {
+        apiFetch('/api/whatsapp/sessions-proxy', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -161,7 +162,7 @@ export function BulkGroupGenerator({ sessions, selectedSessionId }: BulkGroupGen
       }
 
       // 3. Fetch Group Invite Link
-      fetch('/api/whatsapp/sessions-proxy', {
+      apiFetch('/api/whatsapp/sessions-proxy', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -212,7 +213,7 @@ export function BulkGroupGenerator({ sessions, selectedSessionId }: BulkGroupGen
     });
 
     try {
-      const res = await fetch('/api/whatsapp/sessions-proxy', {
+      const res = await apiFetch('/api/whatsapp/sessions-proxy', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

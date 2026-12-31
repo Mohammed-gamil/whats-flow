@@ -1,5 +1,6 @@
 'use client';
 
+import { apiFetch } from '@/lib/api-client';
 import React, { useState, useEffect } from 'react';
 import {
   Users,
@@ -30,7 +31,7 @@ export function GroupSuiteManager({ onImportToAutomation }: GroupSuiteManagerPro
   const fetchSessions = async () => {
     setLoadingSessions(true);
     try {
-      const res = await fetch('/api/whatsapp/sessions-proxy', {
+      const res = await apiFetch('/api/whatsapp/sessions-proxy', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'list' }),

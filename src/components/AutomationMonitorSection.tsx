@@ -1,5 +1,6 @@
 'use client';
 
+import { apiFetch } from '@/lib/api-client';
 import React, { useState, useEffect, useRef } from 'react';
 import {
   Play,
@@ -87,7 +88,7 @@ export function AutomationMonitorSection({
   useEffect(() => {
     const fetchServerState = async () => {
       try {
-        const res = await fetch('/api/whatsapp/automation-runner');
+        const res = await apiFetch('/api/whatsapp/automation-runner');
         const data = await res.json().catch(() => ({}));
         if (data.success && data.state && data.state.queue && data.state.queue.length > 0) {
           setExecutionState(data.state);
@@ -115,7 +116,7 @@ export function AutomationMonitorSection({
 
       pollIntervalRef.current = setInterval(async () => {
         try {
-          const res = await fetch('/api/whatsapp/automation-runner');
+          const res = await apiFetch('/api/whatsapp/automation-runner');
           const data = await res.json().catch(() => ({}));
           if (data.success && data.state) {
             setExecutionState(data.state);
@@ -161,7 +162,7 @@ export function AutomationMonitorSection({
     setIsActionLoading(true);
 
     try {
-      const res = await fetch('/api/whatsapp/automation-runner', {
+      const res = await apiFetch('/api/whatsapp/automation-runner', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -196,7 +197,7 @@ export function AutomationMonitorSection({
   const handlePauseAutomation = async () => {
     setIsActionLoading(true);
     try {
-      const res = await fetch('/api/whatsapp/automation-runner', {
+      const res = await apiFetch('/api/whatsapp/automation-runner', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'pause' }),
@@ -218,7 +219,7 @@ export function AutomationMonitorSection({
   const handleResumeAutomation = async () => {
     setIsActionLoading(true);
     try {
-      const res = await fetch('/api/whatsapp/automation-runner', {
+      const res = await apiFetch('/api/whatsapp/automation-runner', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'resume' }),
@@ -240,7 +241,7 @@ export function AutomationMonitorSection({
   const handleStopAutomation = async () => {
     setIsActionLoading(true);
     try {
-      const res = await fetch('/api/whatsapp/automation-runner', {
+      const res = await apiFetch('/api/whatsapp/automation-runner', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'stop' }),
@@ -263,7 +264,7 @@ export function AutomationMonitorSection({
     const delaySec = getDelaySeconds();
     setIsActionLoading(true);
     try {
-      const res = await fetch('/api/whatsapp/automation-runner', {
+      const res = await apiFetch('/api/whatsapp/automation-runner', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -294,7 +295,7 @@ export function AutomationMonitorSection({
   const handleRetrySingle = async (recipientId: string) => {
     setRetryingSingleId(recipientId);
     try {
-      const res = await fetch('/api/whatsapp/automation-runner', {
+      const res = await apiFetch('/api/whatsapp/automation-runner', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'retry-single', recipientId }),

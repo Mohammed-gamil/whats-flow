@@ -35,6 +35,11 @@ services:
       OPENWA_API_KEY: "${OPENWA_API_KEY:-esmat_whatsapp_master_key_2026}"
       API_MASTER_KEY: "${API_MASTER_KEY:-esmat_whatsapp_master_key_2026}"
       WHATSAPP_WEBHOOK_URL: "${WHATSAPP_WEBHOOK_URL:-http://localhost:3000/api/whatsapp/webhook}"
+      WHATSAPP_WEBHOOK_SECRET: "${WHATSAPP_WEBHOOK_SECRET:-}"
+      AUTH_SESSION_SECRET: "${AUTH_SESSION_SECRET:-}"
+      AUTH_ADMIN_USERNAME: "${AUTH_ADMIN_USERNAME:-}"
+      AUTH_ADMIN_PASSWORD: "${AUTH_ADMIN_PASSWORD:-}"
+      AUTH_API_TOKEN: "${AUTH_API_TOKEN:-}"
       REDIS_HOST: redis
       REDIS_PORT: 6379
       OPENAI_API_KEY: "${OPENAI_API_KEY}"

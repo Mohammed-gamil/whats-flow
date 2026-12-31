@@ -1,5 +1,6 @@
 'use client';
 
+import { apiFetch } from '@/lib/api-client';
 import React, { useState, useEffect } from 'react';
 import {
   Users,
@@ -65,7 +66,7 @@ export function GroupNumbersExtractor({ onImportToAutomation }: GroupNumbersExtr
     setLoadingSessions(true);
     setError(null);
     try {
-      const res = await fetch('/api/whatsapp/sessions-proxy', {
+      const res = await apiFetch('/api/whatsapp/sessions-proxy', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'list' }),
@@ -106,7 +107,7 @@ export function GroupNumbersExtractor({ onImportToAutomation }: GroupNumbersExtr
     setParticipants([]);
 
     try {
-      const res = await fetch('/api/whatsapp/sessions-proxy', {
+      const res = await apiFetch('/api/whatsapp/sessions-proxy', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'groups', id: sessId }),
@@ -146,7 +147,7 @@ export function GroupNumbersExtractor({ onImportToAutomation }: GroupNumbersExtr
     setError(null);
 
     try {
-      const res = await fetch('/api/whatsapp/sessions-proxy', {
+      const res = await apiFetch('/api/whatsapp/sessions-proxy', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'group-info', id: sessId, groupId: grpId }),

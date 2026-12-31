@@ -1,3 +1,4 @@
+import { apiFetch } from '@/lib/api-client';
 import {
   AutomationExecutionState,
   ExecutionLog,
@@ -119,7 +120,7 @@ export async function sendRecipientMessage(
 
     if (hasImage) {
       // Send the image (with caption = the message text for context)
-      const imageRes = await fetch('/api/whatsapp/sessions-proxy', {
+      const imageRes = await apiFetch('/api/whatsapp/sessions-proxy', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -137,7 +138,7 @@ export async function sendRecipientMessage(
       if (!imageRes.ok || !imageData.success) {
         // Fallback: if image send fails, try sending as plain text instead
         console.warn('[automation-engine] Image send failed, falling back to text-only:', imageData.error);
-        const textRes = await fetch('/api/whatsapp/sessions-proxy', {
+        const textRes = await apiFetch('/api/whatsapp/sessions-proxy', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -159,7 +160,7 @@ export async function sendRecipientMessage(
     }
 
     // No image — standard text-only send
-    const res = await fetch('/api/whatsapp/sessions-proxy', {
+    const res = await apiFetch('/api/whatsapp/sessions-proxy', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({

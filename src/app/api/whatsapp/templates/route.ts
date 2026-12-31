@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { SavedTemplate } from '@/types/automation';
 import { DEFAULT_SAVED_TEMPLATES } from '@/lib/template-store';
+import { requireApiAuth } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,12 +27,18 @@ function ensureTemplatesFile(): SavedTemplate[] {
   }
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const authError = requireApiAuth(req);
+  if (authError) return authError;
+
   const templates = ensureTemplatesFile();
   return NextResponse.json({ success: true, templates });
 }
 
 export async function POST(req: NextRequest) {
+  const authError = requireApiAuth(req);
+  if (authError) return authError;
+
   try {
     const body = await req.json().catch(() => ({}));
     const { action, template, id } = body;

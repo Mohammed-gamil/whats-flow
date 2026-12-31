@@ -1,11 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { WhatsAppService } from "@/services/whatsapp-service";
 import { SendChatMessageSchema } from "@/domain/whatsapp/validation";
+import { requireApiAuth } from "@/lib/auth";
 
 export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const authError = requireApiAuth(req);
+  if (authError) return authError;
+
   try {
     const { id } = await params;
     const body = await req.json();

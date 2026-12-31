@@ -9,8 +9,22 @@ export async function GET(req: NextRequest) {
   if (authError) return authError;
 
   try {
+    const searchParams = req?.nextUrl?.searchParams;
+    const filter = searchParams?.get('filter') || 'all';
+    const pageParam = searchParams?.get('page');
+    const pageSizeParam = searchParams?.get('pageSize');
+    const exportParam = searchParams?.get('export') || undefined;
+
+    const page = pageParam ? Number.parseInt(pageParam, 10) : 1;
+    const pageSize = pageSizeParam ? Number.parseInt(pageSizeParam, 10) : 50;
+
     const runner = CsvAutomationRunner.getInstance();
-    const data = await runner.getState();
+    const data = await runner.getState({
+      filter,
+      page,
+      pageSize,
+      exportMode: exportParam,
+    });
     return NextResponse.json({ success: true, ...data });
   } catch (error: any) {
     return NextResponse.json(
@@ -26,7 +40,23 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = await req.json().catch(() => ({}));
-    const { action, queue, delaySettings, defaultCountryCode, simulateTyping, recipientId } = body;
+    const {
+      action,
+      queue,
+      delaySettings,
+      defaultCountryCode,
+      simulateTyping,
+      recipientId,
+      filter,
+      page,
+      pageSize,
+    } = body;
+
+    const viewOptions = {
+      filter: typeof filter === 'string' ? filter : 'all',
+      page: typeof page === 'number' ? page : 1,
+      pageSize: typeof pageSize === 'number' ? pageSize : 50,
+    };
 
     const runner = CsvAutomationRunner.getInstance();
 
@@ -41,38 +71,44 @@ export async function POST(req: NextRequest) {
         queue,
         delaySettings,
         defaultCountryCode || '20',
-        simulateTyping !== false
+        simulateTyping !== false,
+        viewOptions
       );
-      return NextResponse.json({ success: true, state });
+      return NextResponse.json({ success: true, state, pagination: state.pagination });
     }
 
     if (action === 'pause') {
-      const state = await runner.pause();
-      return NextResponse.json({ success: true, state });
+      const state = await runner.pause(viewOptions);
+      return NextResponse.json({ success: true, state, pagination: state.pagination });
     }
 
     if (action === 'resume') {
-      const state = await runner.resume();
-      return NextResponse.json({ success: true, state });
+      const state = await runner.resume(viewOptions);
+      return NextResponse.json({ success: true, state, pagination: state.pagination });
     }
 
     if (action === 'stop') {
-      const state = await runner.stop();
-      return NextResponse.json({ success: true, state });
+      const state = await runner.stop(viewOptions);
+      return NextResponse.json({ success: true, state, pagination: state.pagination });
     }
 
     if (action === 'retry-failed') {
-      const state = await runner.retryFailed(delaySettings);
-      return NextResponse.json({ success: true, state });
+      const state = await runner.retryFailed(delaySettings, viewOptions);
+      return NextResponse.json({ success: true, state, pagination: state.pagination });
     }
 
     if (action === 'retry-single' && recipientId) {
-      const res = await runner.retrySingle(recipientId);
-      return NextResponse.json({ success: res.success, state: res.state, error: res.error });
+      const res = await runner.retrySingle(recipientId, viewOptions);
+      return NextResponse.json({
+        success: res.success,
+        state: res.state,
+        pagination: res.state.pagination,
+        error: res.error,
+      });
     }
 
     if (action === 'sync') {
-      const data = await runner.getState();
+      const data = await runner.getState(viewOptions);
       return NextResponse.json({ success: true, ...data });
     }
 

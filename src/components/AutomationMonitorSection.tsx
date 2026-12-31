@@ -1,7 +1,7 @@
 'use client';
 
 import { apiFetch } from '@/lib/api-client';
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   Play,
   Pause,
@@ -11,25 +11,22 @@ import {
   Square,
   Activity,
   RotateCcw,
-  AlertTriangle,
-  CheckCircle2,
-  XCircle,
-  Filter,
   RefreshCw,
   Server,
-  Cloud,
-  Check,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import {
   AutomationExecutionState,
+  AutomationPagination,
   DelaySettings,
-  ExecutionLog,
   MessageVariation,
+  QueueFilter,
   RecipientQueueItem,
   CsvParseResult,
 } from '@/types/automation';
 import { buildRecipientQueue } from '@/lib/template-engine';
-import { addExecutionLog, createInitialExecutionState } from '@/lib/automation-engine';
+import { createInitialExecutionState } from '@/lib/automation-engine';
 
 interface AutomationMonitorSectionProps {
   parseResult: CsvParseResult | null;
@@ -37,7 +34,7 @@ interface AutomationMonitorSectionProps {
   delaySettings: DelaySettings;
 }
 
-type QueueFilter = 'all' | 'sent' | 'failed' | 'queued';
+const PAGE_SIZE = 50;
 
 export function AutomationMonitorSection({
   parseResult,
@@ -50,18 +47,29 @@ export function AutomationMonitorSection({
     totalRecipients: 0,
     sentCount: 0,
     failedCount: 0,
+    queuedCount: 0,
     remainingSecondsForNext: 0,
     queue: [],
     logs: [],
   });
 
   const [activeFilter, setActiveFilter] = useState<QueueFilter>('all');
+  const [page, setPage] = useState<number>(1);
+  const [pagination, setPagination] = useState<AutomationPagination>({
+    page: 1,
+    pageSize: PAGE_SIZE,
+    totalFiltered: 0,
+    totalPages: 1,
+  });
   const [retryingSingleId, setRetryingSingleId] = useState<string | null>(null);
   const [isActionLoading, setIsActionLoading] = useState<boolean>(false);
+  const [isExporting, setIsExporting] = useState<boolean>(false);
   const [serverSynced, setServerSynced] = useState<boolean>(false);
 
   const terminalContainerRef = useRef<HTMLDivElement>(null);
   const pollIntervalRef = useRef<NodeJS.Timeout | null>(null);
+  const localQueueRef = useRef<RecipientQueueItem[]>([]);
+  const requestSeqRef = useRef<number>(0);
 
   const recipientColumn = parseResult?.recipientColumn || 'phone';
   const rows = parseResult?.rows || [];
@@ -84,30 +92,101 @@ export function AutomationMonitorSection({
     return s > 0 ? `${m}m ${s}s` : `${m}m`;
   };
 
+  const applyServerSnapshot = useCallback(
+    (state: AutomationExecutionState, nextPagination?: AutomationPagination) => {
+      const resolvedPagination: AutomationPagination = nextPagination ||
+        state.pagination || {
+          page: 1,
+          pageSize: PAGE_SIZE,
+          totalFiltered: state.totalRecipients || state.queue.length,
+          totalPages: Math.max(
+            1,
+            Math.ceil((state.totalRecipients || state.queue.length) / PAGE_SIZE)
+          ),
+        };
+      setExecutionState(state);
+      setPagination(resolvedPagination);
+      setPage(resolvedPagination.page);
+    },
+    []
+  );
+
+  const applyLocalPreviewPage = useCallback(
+    (fullQueue: RecipientQueueItem[], filter: QueueFilter, targetPage: number) => {
+      const matched =
+        filter === 'all' || filter === 'queued'
+          ? fullQueue
+          : [];
+      const totalFiltered = matched.length;
+      const totalPages = Math.max(1, Math.ceil(totalFiltered / PAGE_SIZE));
+      const safePage = Math.min(Math.max(1, targetPage), totalPages);
+      const startIndex = (safePage - 1) * PAGE_SIZE;
+      const pageSlice = matched.slice(startIndex, startIndex + PAGE_SIZE);
+      const initial = createInitialExecutionState(fullQueue);
+      const nextPagination: AutomationPagination = {
+        page: safePage,
+        pageSize: PAGE_SIZE,
+        totalFiltered,
+        totalPages,
+      };
+      setExecutionState({
+        ...initial,
+        queue: pageSlice,
+        pagination: nextPagination,
+      });
+      setPagination(nextPagination);
+      setPage(safePage);
+    },
+    []
+  );
+
+  const fetchServerPage = useCallback(
+    async (filter: QueueFilter, targetPage: number) => {
+      const seq = ++requestSeqRef.current;
+      const params = new URLSearchParams({
+        filter,
+        page: String(targetPage),
+        pageSize: String(PAGE_SIZE),
+      });
+      const res = await fetch(`/api/whatsapp/automation-runner?${params.toString()}`);
+      const data = await res.json().catch(() => ({}));
+      if (seq !== requestSeqRef.current) return null;
+      return data;
+    },
+    []
+  );
+
   // Sync state from server on mount
   useEffect(() => {
     const fetchServerState = async () => {
       try {
-        const res = await apiFetch('/api/whatsapp/automation-runner');
-        const data = await res.json().catch(() => ({}));
-        if (data.success && data.state && data.state.queue && data.state.queue.length > 0) {
-          setExecutionState(data.state);
+        const data = await fetchServerPage('all', 1);
+        if (!data) return;
+        if (
+          data.success &&
+          data.state &&
+          (data.state.totalRecipients > 0 || data.state.status !== 'idle')
+        ) {
+          applyServerSnapshot(data.state, data.pagination);
           setServerSynced(true);
         } else if (rows.length > 0) {
           const queue = buildRecipientQueue(rows, recipientColumn, variations);
-          const initial = createInitialExecutionState(queue);
-          setExecutionState(initial);
+          localQueueRef.current = queue;
+          setServerSynced(false);
+          applyLocalPreviewPage(queue, 'all', 1);
         }
       } catch (e) {
         if (rows.length > 0) {
           const queue = buildRecipientQueue(rows, recipientColumn, variations);
-          setExecutionState(createInitialExecutionState(queue));
+          localQueueRef.current = queue;
+          setServerSynced(false);
+          applyLocalPreviewPage(queue, 'all', 1);
         }
       }
     };
 
     fetchServerState();
-  }, [rows.length, recipientColumn]);
+  }, [rows.length, recipientColumn, fetchServerPage, applyServerSnapshot, applyLocalPreviewPage]);
 
   // Polling loop: continuously sync state from server whenever running
   useEffect(() => {
@@ -116,10 +195,9 @@ export function AutomationMonitorSection({
 
       pollIntervalRef.current = setInterval(async () => {
         try {
-          const res = await apiFetch('/api/whatsapp/automation-runner');
-          const data = await res.json().catch(() => ({}));
-          if (data.success && data.state) {
-            setExecutionState(data.state);
+          const data = await fetchServerPage(activeFilter, page);
+          if (data && data.success && data.state) {
+            applyServerSnapshot(data.state, data.pagination);
           }
         } catch (e) {
           console.warn('[AutomationMonitor] polling error:', e);
@@ -135,7 +213,42 @@ export function AutomationMonitorSection({
     return () => {
       if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
     };
-  }, [executionState.status]);
+  }, [executionState.status, activeFilter, page, fetchServerPage, applyServerSnapshot]);
+
+  const handleFilterChange = async (nextFilter: QueueFilter) => {
+    setActiveFilter(nextFilter);
+    setPage(1);
+    if (serverSynced) {
+      try {
+        const data = await fetchServerPage(nextFilter, 1);
+        if (data && data.success && data.state) {
+          applyServerSnapshot(data.state, data.pagination);
+        }
+      } catch (e) {
+        console.warn('[AutomationMonitor] filter fetch error:', e);
+      }
+    } else if (localQueueRef.current.length > 0) {
+      applyLocalPreviewPage(localQueueRef.current, nextFilter, 1);
+    }
+  };
+
+  const handlePageChange = async (nextPage: number) => {
+    const clampedPage = Math.min(Math.max(1, nextPage), pagination.totalPages);
+    if (clampedPage === page) return;
+    setPage(clampedPage);
+    if (serverSynced) {
+      try {
+        const data = await fetchServerPage(activeFilter, clampedPage);
+        if (data && data.success && data.state) {
+          applyServerSnapshot(data.state, data.pagination);
+        }
+      } catch (e) {
+        console.warn('[AutomationMonitor] page fetch error:', e);
+      }
+    } else if (localQueueRef.current.length > 0) {
+      applyLocalPreviewPage(localQueueRef.current, activeFilter, clampedPage);
+    }
+  };
 
   // Scroll internal log terminal box when new logs arrive while running
   useEffect(() => {
@@ -175,12 +288,17 @@ export function AutomationMonitorSection({
           },
           defaultCountryCode: '20',
           simulateTyping: true,
+          filter: 'all',
+          page: 1,
+          pageSize: PAGE_SIZE,
         }),
       });
 
       const data = await res.json().catch(() => ({}));
       if (data.success && data.state) {
-        setExecutionState(data.state);
+        setActiveFilter('all');
+        setServerSynced(true);
+        applyServerSnapshot(data.state, data.pagination);
       } else {
         alert(data.error || 'Failed to start background automation');
       }
@@ -200,11 +318,11 @@ export function AutomationMonitorSection({
       const res = await apiFetch('/api/whatsapp/automation-runner', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'pause' }),
+        body: JSON.stringify({ action: 'pause', filter: activeFilter, page, pageSize: PAGE_SIZE }),
       });
       const data = await res.json().catch(() => ({}));
       if (data.success && data.state) {
-        setExecutionState(data.state);
+        applyServerSnapshot(data.state, data.pagination);
       }
     } catch (e) {
       console.error(e);
@@ -222,11 +340,11 @@ export function AutomationMonitorSection({
       const res = await apiFetch('/api/whatsapp/automation-runner', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'resume' }),
+        body: JSON.stringify({ action: 'resume', filter: activeFilter, page, pageSize: PAGE_SIZE }),
       });
       const data = await res.json().catch(() => ({}));
       if (data.success && data.state) {
-        setExecutionState(data.state);
+        applyServerSnapshot(data.state, data.pagination);
       }
     } catch (e) {
       console.error(e);
@@ -244,11 +362,11 @@ export function AutomationMonitorSection({
       const res = await apiFetch('/api/whatsapp/automation-runner', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'stop' }),
+        body: JSON.stringify({ action: 'stop', filter: activeFilter, page, pageSize: PAGE_SIZE }),
       });
       const data = await res.json().catch(() => ({}));
       if (data.success && data.state) {
-        setExecutionState(data.state);
+        applyServerSnapshot(data.state, data.pagination);
       }
     } catch (e) {
       console.error(e);
@@ -274,11 +392,14 @@ export function AutomationMonitorSection({
             delayMinutes: Math.round((delaySec / 60) * 100) / 100,
             customSeconds: delaySec,
           },
+          filter: activeFilter,
+          page,
+          pageSize: PAGE_SIZE,
         }),
       });
       const data = await res.json().catch(() => ({}));
       if (data.success && data.state) {
-        setExecutionState(data.state);
+        applyServerSnapshot(data.state, data.pagination);
       } else {
         alert(data.error || 'Failed to retry messages');
       }
@@ -298,11 +419,17 @@ export function AutomationMonitorSection({
       const res = await apiFetch('/api/whatsapp/automation-runner', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'retry-single', recipientId }),
+        body: JSON.stringify({
+          action: 'retry-single',
+          recipientId,
+          filter: activeFilter,
+          page,
+          pageSize: PAGE_SIZE,
+        }),
       });
       const data = await res.json().catch(() => ({}));
-      if (data.success && data.state) {
-        setExecutionState(data.state);
+      if (data.state) {
+        applyServerSnapshot(data.state, data.pagination);
       }
     } catch (e) {
       console.error(e);
@@ -312,71 +439,112 @@ export function AutomationMonitorSection({
   };
 
   /**
-   * Export full CSV report.
+   * Export full CSV report on demand across all pages.
    */
-  const handleExportLog = () => {
-    if (executionState.queue.length === 0) return;
-    const csvLines = [
-      'Recipient ID,Recipient Contact,Variation Assigned,Status,Sent At,Error Reason,Message Content',
-    ];
+  const handleExportLog = async () => {
+    if (totalCount === 0 || isExporting) return;
+    setIsExporting(true);
+    try {
+      let items: RecipientQueueItem[] = localQueueRef.current;
+      if (serverSynced) {
+        const res = await fetch('/api/whatsapp/automation-runner?export=all');
+        const data = await res.json().catch(() => ({}));
+        if (!data.success || !data.state || !Array.isArray(data.state.queue)) {
+          alert(data.error || 'Failed to export campaign report.');
+          return;
+        }
+        items = data.state.queue;
+      }
 
-    executionState.queue.forEach((q) => {
-      const cleanMsg = `"${q.resolvedMessage.replace(/"/g, '""')}"`;
-      const cleanErr = `"${(q.error || '').replace(/"/g, '""')}"`;
-      csvLines.push(
-        `"${q.recipientId}","${q.recipientContact}","${q.assignedVariation.title}","${q.status}","${q.sentAt || ''}",${cleanErr},${cleanMsg}`
-      );
-    });
+      if (items.length === 0) return;
 
-    const blob = new Blob([csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.setAttribute('download', `automation_report_${Date.now()}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+      const csvLines = [
+        'Recipient ID,Recipient Contact,Variation Assigned,Status,Sent At,Error Reason,Message Content',
+      ];
+
+      items.forEach((q) => {
+        const cleanMsg = `"${q.resolvedMessage.replace(/"/g, '""')}"`;
+        const cleanErr = `"${(q.error || '').replace(/"/g, '""')}"`;
+        csvLines.push(
+          `"${q.recipientId}","${q.recipientContact}","${q.variationTitle || ''}","${q.status}","${q.sentAt || ''}",${cleanErr},${cleanMsg}`
+        );
+      });
+
+      const blob = new Blob([csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.setAttribute('download', `automation_report_${Date.now()}.csv`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    } catch (e) {
+      console.error('[AutomationMonitor] export error:', e);
+    } finally {
+      setIsExporting(false);
+    }
   };
 
   /**
-   * Export only failed numbers CSV.
+   * Export only failed numbers CSV on demand across all pages.
    */
-  const handleExportFailedCsv = () => {
-    const failedItems = executionState.queue.filter((q) => q.status === 'failed');
-    if (failedItems.length === 0) {
-      alert('No failed recipients to export.');
+  const handleExportFailedCsv = async () => {
+    if (failedCount === 0 || isExporting) {
+      if (failedCount === 0) alert('No failed recipients to export.');
       return;
     }
 
-    const csvLines = ['Recipient Contact,Error Reason,Assigned Variation,Message Content'];
-    failedItems.forEach((q) => {
-      const cleanMsg = `"${q.resolvedMessage.replace(/"/g, '""')}"`;
-      const cleanErr = `"${(q.error || '').replace(/"/g, '""')}"`;
-      csvLines.push(`"${q.recipientContact}",${cleanErr},"${q.assignedVariation.title}",${cleanMsg}`);
-    });
+    setIsExporting(true);
+    try {
+      let failedItems: RecipientQueueItem[] = [];
+      if (serverSynced) {
+        const res = await fetch('/api/whatsapp/automation-runner?export=failed');
+        const data = await res.json().catch(() => ({}));
+        if (!data.success || !data.state || !Array.isArray(data.state.queue)) {
+          alert(data.error || 'Failed to export failed recipients.');
+          return;
+        }
+        failedItems = data.state.queue;
+      }
 
-    const blob = new Blob([csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.setAttribute('download', `failed_recipients_${Date.now()}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+      if (failedItems.length === 0) {
+        alert('No failed recipients to export.');
+        return;
+      }
+
+      const csvLines = ['Recipient Contact,Error Reason,Assigned Variation,Message Content'];
+      failedItems.forEach((q) => {
+        const cleanMsg = `"${q.resolvedMessage.replace(/"/g, '""')}"`;
+        const cleanErr = `"${(q.error || '').replace(/"/g, '""')}"`;
+        csvLines.push(`"${q.recipientContact}",${cleanErr},"${q.variationTitle || ''}",${cleanMsg}`);
+      });
+
+      const blob = new Blob([csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.setAttribute('download', `failed_recipients_${Date.now()}.csv`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    } catch (e) {
+      console.error('[AutomationMonitor] export failed CSV error:', e);
+    } finally {
+      setIsExporting(false);
+    }
   };
 
-  // Filtered queue items
-  const filteredQueue = executionState.queue.filter((item) => {
-    if (activeFilter === 'sent') return item.status === 'sent';
-    if (activeFilter === 'failed') return item.status === 'failed';
-    if (activeFilter === 'queued') return item.status === 'queued' || item.status === 'sending';
-    return true;
-  });
+  // Server-provided paginated queue slice and summary counters (no client-side full-queue scans)
+  const visibleQueue = executionState.queue;
+  const totalCount = executionState.totalRecipients;
+  const sentCount = executionState.sentCount;
+  const failedCount = executionState.failedCount;
+  const queuedCount = executionState.queuedCount;
 
-  const totalCount = executionState.totalRecipients || executionState.queue.length;
-  const sentCount = executionState.queue.filter((q) => q.status === 'sent').length;
-  const failedCount = executionState.queue.filter((q) => q.status === 'failed').length;
-  const queuedCount = executionState.queue.filter((q) => q.status === 'queued' || q.status === 'sending').length;
+  const totalFiltered = pagination.totalFiltered;
+  const totalPages = Math.max(1, pagination.totalPages);
+  const pageStart = totalFiltered === 0 ? 0 : (pagination.page - 1) * pagination.pageSize + 1;
+  const pageEnd = Math.min(pagination.page * pagination.pageSize, totalFiltered);
 
   const progressPercent =
     totalCount > 0 ? Math.round(((sentCount + failedCount) / totalCount) * 100) : 0;
@@ -550,7 +718,7 @@ export function AutomationMonitorSection({
             <div className="flex items-center gap-1 p-1 bg-[#081419] border border-white/10 rounded-xl text-xs font-mono">
               <button
                 type="button"
-                onClick={() => setActiveFilter('all')}
+                onClick={() => handleFilterChange('all')}
                 className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer ${
                   activeFilter === 'all'
                     ? 'bg-brand-gradient text-white font-bold shadow-sm'
@@ -561,7 +729,7 @@ export function AutomationMonitorSection({
               </button>
               <button
                 type="button"
-                onClick={() => setActiveFilter('sent')}
+                onClick={() => handleFilterChange('sent')}
                 className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer ${
                   activeFilter === 'sent'
                     ? 'bg-emerald-500 text-white font-bold shadow-sm'
@@ -572,7 +740,7 @@ export function AutomationMonitorSection({
               </button>
               <button
                 type="button"
-                onClick={() => setActiveFilter('failed')}
+                onClick={() => handleFilterChange('failed')}
                 className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer ${
                   activeFilter === 'failed'
                     ? 'bg-rose-500 text-white font-bold shadow-sm'
@@ -585,7 +753,7 @@ export function AutomationMonitorSection({
               </button>
               <button
                 type="button"
-                onClick={() => setActiveFilter('queued')}
+                onClick={() => handleFilterChange('queued')}
                 className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer ${
                   activeFilter === 'queued'
                     ? 'bg-cyan-500 text-white font-bold shadow-sm'
@@ -601,7 +769,8 @@ export function AutomationMonitorSection({
               {failedCount > 0 && (
                 <button
                   onClick={handleExportFailedCsv}
-                  className="text-xs text-rose-400 hover:text-rose-300 flex items-center gap-1 font-medium bg-rose-500/10 px-2 py-1 rounded-lg border border-rose-500/20 cursor-pointer"
+                  disabled={isExporting}
+                  className="text-xs text-rose-400 hover:text-rose-300 flex items-center gap-1 font-medium bg-rose-500/10 px-2 py-1 rounded-lg border border-rose-500/20 cursor-pointer disabled:opacity-50"
                   title="Export only failed recipients as CSV"
                 >
                   <Download className="w-3 h-3" />
@@ -609,10 +778,11 @@ export function AutomationMonitorSection({
                 </button>
               )}
 
-              {executionState.queue.length > 0 && (
+              {totalCount > 0 && (
                 <button
                   onClick={handleExportLog}
-                  className="text-xs text-[#ff8c5a] hover:text-white flex items-center gap-1 font-medium bg-white/5 px-2 py-1 rounded-lg border border-white/10 cursor-pointer"
+                  disabled={isExporting}
+                  className="text-xs text-[#ff8c5a] hover:text-white flex items-center gap-1 font-medium bg-white/5 px-2 py-1 rounded-lg border border-white/10 cursor-pointer disabled:opacity-50"
                 >
                   <Download className="w-3 h-3" />
                   <span>Export CSV</span>
@@ -622,96 +792,132 @@ export function AutomationMonitorSection({
           </div>
 
           {/* Queue List Table */}
-          <div className="overflow-hidden rounded-xl border border-white/10 bg-[#081419] max-h-[350px] overflow-y-auto scrollbar-thin">
-            {filteredQueue.length === 0 ? (
-              <div className="p-8 text-center text-xs text-white/40 font-mono">
-                {activeFilter === 'all'
-                  ? 'No items in execution queue. Upload a CSV file above to populate.'
-                  : `No ${activeFilter} recipients in current queue.`}
-              </div>
-            ) : (
-              <table className="w-full text-left text-xs font-mono">
-                <thead className="bg-[#0d2530] text-white/60 sticky top-0 border-b border-white/10">
-                  <tr>
-                    <th className="p-2.5">Target</th>
-                    <th className="p-2.5">Variation</th>
-                    <th className="p-2.5 text-right">Status / Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-white/5 text-slate-300">
-                  {filteredQueue.map((item) => {
-                    const isCurrent =
-                      executionState.queue[executionState.currentIndex]?.id === item.id &&
-                      executionState.status === 'running';
-                    const isRetrying = retryingSingleId === item.id;
+          <div className="overflow-hidden rounded-xl border border-white/10 bg-[#081419] flex flex-col">
+            <div className="max-h-[350px] overflow-y-auto scrollbar-thin">
+              {visibleQueue.length === 0 ? (
+                <div className="p-8 text-center text-xs text-white/40 font-mono">
+                  {activeFilter === 'all'
+                    ? 'No items in execution queue. Upload a CSV file above to populate.'
+                    : `No ${activeFilter} recipients in current queue.`}
+                </div>
+              ) : (
+                <table className="w-full text-left text-xs font-mono">
+                  <thead className="bg-[#0d2530] text-white/60 sticky top-0 border-b border-white/10">
+                    <tr>
+                      <th className="p-2.5">Target</th>
+                      <th className="p-2.5">Variation</th>
+                      <th className="p-2.5 text-right">Status / Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-white/5 text-slate-300">
+                    {visibleQueue.map((item) => {
+                      const isCurrent =
+                        executionState.status === 'running' &&
+                        (executionState.currentItemId
+                          ? executionState.currentItemId === item.id
+                          : item.status === 'sending');
+                      const isRetrying = retryingSingleId === item.id;
 
-                    return (
-                      <tr
-                        key={item.id}
-                        className={`transition-colors ${
-                          isCurrent ? 'bg-[#f05a28]/15 font-bold' : 'hover:bg-white/5'
-                        }`}
-                      >
-                        <td className="p-2.5">
-                          <span className="text-white block font-medium">
-                            {item.recipientContact}
-                          </span>
-                          <span className="text-[10px] text-white/40 block max-w-[140px] truncate">
-                            {item.imageUrl ? '📷 ' : ''}
-                            {item.resolvedMessage}
-                          </span>
-                          {item.error && (
-                            <span className="text-[10px] text-rose-400 block max-w-[180px] truncate mt-0.5">
-                              ⚠️ {item.error}
+                      return (
+                        <tr
+                          key={item.id}
+                          className={`transition-colors ${
+                            isCurrent ? 'bg-[#f05a28]/15 font-bold' : 'hover:bg-white/5'
+                          }`}
+                        >
+                          <td className="p-2.5">
+                            <span className="text-white block font-medium">
+                              {item.recipientContact}
                             </span>
-                          )}
-                        </td>
-
-                        <td className="p-2.5">
-                          <span className="px-2 py-0.5 rounded bg-[#0d2530] text-slate-200 text-[10px] border border-white/10">
-                            {item.assignedVariation.title}
-                          </span>
-                        </td>
-
-                        <td className="p-2.5 text-right">
-                          <div className="flex items-center justify-end gap-1.5">
-                            <span
-                              className={`px-2 py-0.5 rounded text-[10px] uppercase font-bold border ${
-                                item.status === 'sent'
-                                  ? 'bg-[#10b981]/20 text-[#10b981] border-[#10b981]/40'
-                                  : item.status === 'sending'
-                                  ? 'bg-[#f05a28]/20 text-[#ff8c5a] border-[#f05a28]/40 animate-pulse'
-                                  : item.status === 'failed'
-                                  ? 'bg-rose-500/20 text-rose-400 border-rose-500/40'
-                                  : 'bg-[#0d2530] text-white/50 border-white/10'
-                              }`}
-                            >
-                              {item.status}
+                            <span className="text-[10px] text-white/40 block max-w-[140px] truncate">
+                              {item.imageUrl ? '📷 ' : ''}
+                              {item.resolvedMessage}
                             </span>
-
-                            {/* Individual Retry button on failed rows */}
-                            {item.status === 'failed' && executionState.status !== 'running' && (
-                              <button
-                                onClick={() => handleRetrySingle(item.id)}
-                                disabled={isRetrying}
-                                className="p-1 rounded bg-rose-500/20 hover:bg-rose-500/40 text-rose-300 border border-rose-500/30 text-[10px] transition-all cursor-pointer flex items-center gap-0.5"
-                                title="Resend message to this number now"
-                              >
-                                {isRetrying ? (
-                                  <RefreshCw className="w-3 h-3 animate-spin" />
-                                ) : (
-                                  <RotateCcw className="w-3 h-3" />
-                                )}
-                                <span>Retry</span>
-                              </button>
+                            {item.error && (
+                              <span className="text-[10px] text-rose-400 block max-w-[180px] truncate mt-0.5">
+                                ⚠️ {item.error}
+                              </span>
                             )}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+                          </td>
+
+                          <td className="p-2.5">
+                            <span className="px-2 py-0.5 rounded bg-[#0d2530] text-slate-200 text-[10px] border border-white/10">
+                              {item.variationTitle}
+                            </span>
+                          </td>
+
+                          <td className="p-2.5 text-right">
+                            <div className="flex items-center justify-end gap-1.5">
+                              <span
+                                className={`px-2 py-0.5 rounded text-[10px] uppercase font-bold border ${
+                                  item.status === 'sent'
+                                    ? 'bg-[#10b981]/20 text-[#10b981] border-[#10b981]/40'
+                                    : item.status === 'sending'
+                                    ? 'bg-[#f05a28]/20 text-[#ff8c5a] border-[#f05a28]/40 animate-pulse'
+                                    : item.status === 'failed'
+                                    ? 'bg-rose-500/20 text-rose-400 border-rose-500/40'
+                                    : 'bg-[#0d2530] text-white/50 border-white/10'
+                                }`}
+                              >
+                                {item.status}
+                              </span>
+
+                              {/* Individual Retry button on failed rows */}
+                              {item.status === 'failed' && executionState.status !== 'running' && (
+                                <button
+                                  onClick={() => handleRetrySingle(item.id)}
+                                  disabled={isRetrying}
+                                  className="p-1 rounded bg-rose-500/20 hover:bg-rose-500/40 text-rose-300 border border-rose-500/30 text-[10px] transition-all cursor-pointer flex items-center gap-0.5"
+                                  title="Resend message to this number now"
+                                >
+                                  {isRetrying ? (
+                                    <RefreshCw className="w-3 h-3 animate-spin" />
+                                  ) : (
+                                    <RotateCcw className="w-3 h-3" />
+                                  )}
+                                  <span>Retry</span>
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              )}
+            </div>
+
+            {/* Pagination Footer */}
+            {totalFiltered > 0 && (
+              <div className="flex items-center justify-between gap-2 px-3 py-2 bg-[#0d2530] border-t border-white/10 text-[11px] font-mono text-white/60">
+                <span>
+                  Showing {pageStart}–{pageEnd} of {totalFiltered}
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handlePageChange(page - 1)}
+                    disabled={page <= 1}
+                    className="px-2 py-1 rounded-lg bg-[#081419] border border-white/10 text-white/80 hover:text-white hover:border-white/25 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center gap-1 transition-colors"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" />
+                    <span>Previous</span>
+                  </button>
+                  <span className="text-white/70">
+                    Page {pagination.page} / {totalPages}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handlePageChange(page + 1)}
+                    disabled={page >= totalPages}
+                    className="px-2 py-1 rounded-lg bg-[#081419] border border-white/10 text-white/80 hover:text-white hover:border-white/25 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center gap-1 transition-colors"
+                  >
+                    <span>Next</span>
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
             )}
           </div>
         </div>

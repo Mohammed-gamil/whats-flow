@@ -54,6 +54,7 @@ export function createInitialExecutionState(
     totalRecipients: queue.length,
     sentCount: 0,
     failedCount: 0,
+    queuedCount: queue.length,
     remainingSecondsForNext: 0,
     queue: queue.map((q) => ({ ...q, status: 'queued' })),
     logs: [

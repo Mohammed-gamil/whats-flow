@@ -281,7 +281,7 @@ export function GroupNumbersExtractor({ onImportToAutomation }: GroupNumbersExtr
               value={selectedSessionId}
               onChange={(e) => setSelectedSessionId(e.target.value)}
               disabled={loadingSessions}
-              className="bg-transparent text-white text-xs font-mono font-bold focus:outline-none"
+              className="bg-transparent text-white text-xs font-mono font-bold"
             >
               {sessions.map((s) => (
                 <option key={s.id} value={s.id} className="bg-[#081419] text-white">
@@ -342,7 +342,7 @@ export function GroupNumbersExtractor({ onImportToAutomation }: GroupNumbersExtr
                     <button
                       key={grp.id}
                       onClick={() => handleGroupSelect(grp.id)}
-                      className={`w-full text-left p-3 rounded-xl border transition-all flex items-center justify-between gap-2 ${
+                      className={`w-full text-left p-3 rounded-xl border transition-all flex items-center justify-between gap-2 focus-ring-inset ${
                         isSelected
                           ? 'bg-[#081419] border-[#ff8c5a] text-white shadow-lg'
                           : 'bg-[#081419]/40 border-control-rim hover:border-white/50 text-ink-dim hover:text-white'
@@ -376,7 +376,7 @@ export function GroupNumbersExtractor({ onImportToAutomation }: GroupNumbersExtr
                 value={defaultCountryCode}
                 onChange={(e) => setDefaultCountryCode(e.target.value.replace(/[^\d]/g, ''))}
                 placeholder="20"
-                className="w-16 bg-[#0d2530] border border-control-rim rounded-lg p-1.5 text-xs text-white placeholder:text-ink-dim font-mono font-bold text-center focus:outline-none focus:border-[#f05a28]"
+                className="w-16 bg-[#0d2530] border border-control-rim rounded-lg p-1.5 text-xs text-white placeholder:text-ink-dim font-mono font-bold text-center focus:border-[#f05a28]"
               />
               <span className="text-[10px] text-ink-dim">(Default 20 Egypt)</span>
             </div>
@@ -437,7 +437,7 @@ export function GroupNumbersExtractor({ onImportToAutomation }: GroupNumbersExtr
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search phone number or JID..."
-                className="w-full bg-[#0d2530] border border-control-rim rounded-lg pl-9 pr-3 py-1.5 text-xs text-white placeholder:text-ink-dim focus:outline-none focus:border-[#f05a28]"
+                className="w-full bg-[#0d2530] border border-control-rim rounded-lg pl-9 pr-3 py-1.5 text-xs text-white placeholder:text-ink-dim focus:border-[#f05a28]"
               />
             </div>
 
@@ -446,7 +446,7 @@ export function GroupNumbersExtractor({ onImportToAutomation }: GroupNumbersExtr
               <select
                 value={filterRole}
                 onChange={(e) => setFilterRole(e.target.value as any)}
-                className="bg-[#0d2530] border border-control-rim text-white text-xs rounded-lg px-3 py-1.5 font-mono focus:outline-none focus:border-[#f05a28]"
+                className="bg-[#0d2530] border border-control-rim text-white text-xs rounded-lg px-3 py-1.5 font-mono focus:border-[#f05a28]"
               >
                 <option value="all">All Roles ({participants.length})</option>
                 <option value="admin">Admins Only ({adminCount})</option>

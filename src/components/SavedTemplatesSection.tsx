@@ -245,7 +245,7 @@ export function SavedTemplatesSection({
                   value={newTemplateName}
                   onChange={(e) => setNewTemplateName(e.target.value)}
                   placeholder="e.g., Monthly Exam Results Broadcast"
-                  className="w-full bg-[#081419] border border-control-rim rounded-xl p-2.5 text-xs text-white placeholder:text-ink-dim focus:outline-none focus:border-[#f05a28]"
+                  className="w-full bg-[#081419] border border-control-rim rounded-xl p-2.5 text-xs text-white placeholder:text-ink-dim focus:border-[#f05a28]"
                 />
               </div>
 
@@ -258,7 +258,7 @@ export function SavedTemplatesSection({
                   onChange={(e) => setNewTemplateDesc(e.target.value)}
                   placeholder="e.g., Requires name, result, and course columns"
                   rows={3}
-                  className="w-full bg-[#081419] border border-control-rim rounded-xl p-2.5 text-xs text-white placeholder:text-ink-dim focus:outline-none focus:border-[#f05a28]"
+                  className="w-full bg-[#081419] border border-control-rim rounded-xl p-2.5 text-xs text-white placeholder:text-ink-dim focus:border-[#f05a28]"
                 />
               </div>
             </div>

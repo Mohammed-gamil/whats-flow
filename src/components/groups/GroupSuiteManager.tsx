@@ -90,7 +90,7 @@ export function GroupSuiteManager({ onImportToAutomation }: GroupSuiteManagerPro
               value={selectedSessionId}
               onChange={(e) => setSelectedSessionId(e.target.value)}
               disabled={loadingSessions}
-              className="bg-transparent text-white text-xs font-mono font-bold focus:outline-none"
+              className="bg-transparent text-white text-xs font-mono font-bold"
             >
               {sessions.map((s) => (
                 <option key={s.id} value={s.id} className="bg-[#081419] text-white">

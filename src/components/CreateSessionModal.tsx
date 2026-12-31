@@ -108,7 +108,7 @@ export function CreateSessionModal({
               onChange={(e) => setSessionNameInput(e.target.value)}
               placeholder="e.g., sales-agent-1"
               maxLength={50}
-              className="w-full bg-[#081419] border border-control-rim rounded-xl p-3 text-xs text-white placeholder:text-ink-dim font-mono focus:outline-none focus:border-[#f05a28]"
+              className="w-full bg-[#081419] border border-control-rim rounded-xl p-3 text-xs text-white placeholder:text-ink-dim font-mono focus:border-[#f05a28]"
             />
             <span className="text-[10px] text-ink-dim mt-1 block">
               3 to 50 characters. Used as unique identifier on the gateway.

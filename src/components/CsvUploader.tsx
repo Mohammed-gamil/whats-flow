@@ -216,7 +216,7 @@ export function CsvUploader({
             onChange={(e) => setPastedContent(e.target.value)}
             rows={5}
             placeholder={`name,phone,result\nSarah,+12025550143,Passed\nMohamed,+201234567890,Passed`}
-            className="w-full bg-[#0d2530] border border-control-rim rounded-lg p-3 text-xs font-mono text-white placeholder:text-ink-dim focus:outline-none focus:border-[#f05a28]"
+            className="w-full bg-[#0d2530] border border-control-rim rounded-lg p-3 text-xs font-mono text-white placeholder:text-ink-dim focus:border-[#f05a28]"
           />
           <div className="flex justify-end">
             <button
@@ -243,7 +243,7 @@ export function CsvUploader({
             <select
               value={parseResult.selectedSheet || parseResult.availableSheets[0]}
               onChange={(e) => handleSheetChange(e.target.value)}
-              className="bg-[#0d2530] border border-control-rim text-[#06b6d4] font-bold text-xs rounded-lg px-3 py-1 font-mono focus:outline-none focus:border-[#06b6d4]"
+              className="bg-[#0d2530] border border-control-rim text-[#06b6d4] font-bold text-xs rounded-lg px-3 py-1 font-mono focus:border-[#06b6d4]"
             >
               {parseResult.availableSheets.map((sheet) => (
                 <option key={sheet} value={sheet}>
@@ -294,7 +294,7 @@ export function CsvUploader({
               <select
                 value={parseResult.recipientColumn || parseResult.headers[0]}
                 onChange={(e) => onSelectRecipientColumn && onSelectRecipientColumn(e.target.value)}
-                className="bg-[#0d2530] border border-control-rim text-[#10b981] text-xs rounded-lg px-3 py-1.5 font-mono focus:outline-none focus:border-[#10b981]"
+                className="bg-[#0d2530] border border-control-rim text-[#10b981] text-xs rounded-lg px-3 py-1.5 font-mono focus:border-[#10b981]"
               >
                 {parseResult.headers.map((header) => (
                   <option key={header} value={header}>

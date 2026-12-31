@@ -210,7 +210,7 @@ export function AutoGroupJoiner({ sessions, selectedSessionId }: AutoGroupJoiner
               placeholder="https://chat.whatsapp.com/AbCdEfGhIjKlMnOp&#10;https://chat.whatsapp.com/XyZ123456789&#10;AbCdEfGhIjKlMnOp"
               rows={8}
               disabled={isRunning}
-              className="w-full bg-[#081419] border border-control-rim rounded-xl p-3 text-xs font-mono text-white placeholder:text-ink-dim focus:outline-none focus:border-[#f05a28]"
+              className="w-full bg-[#081419] border border-control-rim rounded-xl p-3 text-xs font-mono text-white placeholder:text-ink-dim focus:border-[#f05a28]"
             />
           </div>
 

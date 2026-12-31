@@ -244,7 +244,7 @@ export function MessageBuilderSection({
             onChange={(e) => handleTextareaChange(e.target.value)}
             rows={7}
             placeholder="Type your message here... Use {{name}}, {{result}}, {{phone}} to insert dynamic variables."
-            className="w-full bg-[#081419] border border-control-rim rounded-xl p-4 text-xs font-sans text-white placeholder:text-ink-dim focus:outline-none focus:border-[#f05a28] leading-relaxed shadow-inner resize-none"
+            className="w-full bg-[#081419] border border-control-rim rounded-xl p-4 text-xs font-sans text-white placeholder:text-ink-dim focus:border-[#f05a28] leading-relaxed shadow-inner resize-none"
           />
 
           {/* Quick Insert Variable Pills */}
@@ -286,7 +286,7 @@ export function MessageBuilderSection({
                 value={currentVariation?.imageUrl || ''}
                 onChange={(e) => handleImageUrlChange(e.target.value)}
                 placeholder="Paste image URL (https://...) — supports {{variables}} too"
-                className="flex-1 bg-[#081419] border border-control-rim rounded-lg px-3 py-2 text-xs text-white placeholder:text-ink-dim focus:outline-none focus:border-[#06b6d4] transition-colors"
+                className="flex-1 bg-[#081419] border border-control-rim rounded-lg px-3 py-2 text-xs text-white placeholder:text-ink-dim focus:border-[#06b6d4] transition-colors"
               />
               {currentVariation?.imageUrl && (
                 <button

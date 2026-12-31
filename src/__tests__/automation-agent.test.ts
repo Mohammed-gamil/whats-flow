@@ -1,4 +1,5 @@
 import { parseCsv, SAMPLE_CSV_DATASETS } from '@/lib/csv-parser';
+import type { CsvRow } from '@/types/automation';
 import {
   extractVariables,
   extractVariablesFromVariations,
@@ -63,6 +64,38 @@ describe('Message Builder & Dynamic Variables Engine', () => {
     const rendered = renderMessageTemplate(template, row);
     expect(rendered).toBe('Hello Sarah, you Passed!');
   });
+
+  it('should resolve Arabic, case-insensitive, and separator-normalized keys consistently across sequential calls', () => {
+    const row = {
+      __id: 'row_1',
+      'Full Name': 'Omar Ali',
+      'اسم العميل': 'عمر علي',
+      'Order-ID': 'ORD-42',
+    };
+    const template = 'Hi {{full_name}} ({{اسم_العميل}}) - {{ORDER.ID}} / {{missing}} / {{   }}';
+
+    expect(renderMessageTemplate(template, row)).toBe('Hi Omar Ali (عمر علي) - ORD-42 /  / {{   }}');
+    // Sequential call verifies reused global RegExp does not skip matches
+    expect(renderMessageTemplate(template, row)).toBe('Hi Omar Ali (عمر علي) - ORD-42 /  / {{   }}');
+  });
+
+  it('should preserve first-match precedence for duplicate normalized headers and resolve 1-based numeric indexes', () => {
+    const row = {
+      __id: 'row_1',
+      'Full Name': 'First Match',
+      'full_name': 'Second Match',
+      'Phone': '+201000000001',
+    };
+
+    // Normalized lookup for a non-exact spelling picks the first matching column
+    expect(renderMessageTemplate('{{FULL-NAME}}', row)).toBe('First Match');
+    // Direct exact match still wins when the key matches verbatim
+    expect(renderMessageTemplate('{{full_name}}', row)).toBe('Second Match');
+    // 1-based numeric column indexes skip __id
+    expect(renderMessageTemplate('{1} | {2} | {3} | {4} | {0}', row)).toBe(
+      'First Match | Second Match | +201000000001 |  | '
+    );
+  });
 });
 
 describe('Multiple Variations & Distribution Rules', () => {
@@ -85,6 +118,81 @@ describe('Multiple Variations & Distribution Rules', () => {
       expect(item.assignedVariation).toBeDefined();
       expect(item.resolvedMessage).toContain('User');
       expect(item.status).toBe('queued');
+    });
+  });
+
+  it('should resolve exact, normalized, Arabic, numeric, and imageUrl variables in buildRecipientQueue', () => {
+    const rows = [
+      {
+        __id: 'r1',
+        'Full Name': 'Layla Hassan',
+        'اسم العميل': 'ليلى حسن',
+        'Phone': '01012345678',
+        'Image_Slug': 'layla-card',
+      },
+      {
+        __id: 'r2',
+        'Full Name': 'Karim Adel',
+        'اسم العميل': 'كريم عادل',
+        'Phone': '01087654321',
+        'Image_Slug': 'karim-card',
+      },
+    ];
+    const variations = [
+      {
+        id: 'v1',
+        title: 'Var 1',
+        content: 'Hello {{full_name}} ({{اسم_العميل}}), col3={3}, exact={{Full Name}}',
+        imageUrl: 'https://cdn.example.com/{{image-slug}}/{1}.png',
+      },
+    ];
+
+    const queue = buildRecipientQueue(rows, 'Phone', variations);
+    expect(queue).toHaveLength(2);
+    expect(queue[0].resolvedMessage).toBe(
+      'Hello Layla Hassan (ليلى حسن), col3=01012345678, exact=Layla Hassan'
+    );
+    expect(queue[0].imageUrl).toBe('https://cdn.example.com/layla-card/Layla Hassan.png');
+    expect(queue[1].resolvedMessage).toBe(
+      'Hello Karim Adel (كريم عادل), col3=01087654321, exact=Karim Adel'
+    );
+    expect(queue[1].imageUrl).toBe('https://cdn.example.com/karim-card/Karim Adel.png');
+  });
+
+  it('should fall back to per-row indexing for heterogeneous rows in buildRecipientQueue', () => {
+    const rows: CsvRow[] = [
+      { __id: 'r1', phone: '01011111111', 'Full Name': 'Alice' },
+      { __id: 'r2', phone: '01022222222', 'Full Name': 'Bob', 'Bonus Code': 'VIP2026' },
+      { __id: 'r3', 'Bonus Code': 'FIRSTCOL', phone: '01033333333', 'Full Name': 'Charlie' },
+    ];
+    const variations = [
+      {
+        id: 'v1',
+        title: 'Heterogeneous Var',
+        content: '{{full_name}} | {{bonus_code}} | first={1}',
+        imageUrl: 'https://cdn.example.com/{{bonus-code}}.png',
+      },
+    ];
+
+    const queue = buildRecipientQueue(rows, 'phone', variations);
+    expect(queue).toHaveLength(3);
+
+    // Row 0: no Bonus Code column
+    expect(queue[0].resolvedMessage).toBe('Alice |  | first=01011111111');
+    expect(queue[0].imageUrl).toBe('https://cdn.example.com/.png');
+
+    // Row 1: extra Bonus Code key not present on row 0
+    expect(queue[1].resolvedMessage).toBe('Bob | VIP2026 | first=01022222222');
+    expect(queue[1].imageUrl).toBe('https://cdn.example.com/VIP2026.png');
+
+    // Row 2: reordered keys so {1} resolves to Bonus Code
+    expect(queue[2].resolvedMessage).toBe('Charlie | FIRSTCOL | first=FIRSTCOL');
+    expect(queue[2].imageUrl).toBe('https://cdn.example.com/FIRSTCOL.png');
+
+    // Parity check with standalone renderMessageTemplate
+    rows.forEach((row, idx) => {
+      expect(queue[idx].resolvedMessage).toBe(renderMessageTemplate(variations[0].content, row));
+      expect(queue[idx].imageUrl).toBe(renderMessageTemplate(variations[0].imageUrl!, row));
     });
   });
 });

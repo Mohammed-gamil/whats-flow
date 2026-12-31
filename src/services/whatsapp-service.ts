@@ -19,6 +19,17 @@ export interface ConnectLeadsInput {
   autoSend?: boolean;
 }
 
+export interface PublicWhatsAppSettings {
+  id: string;
+  gatewayUrl: string;
+  systemPrompt: string;
+  delaySeconds: number;
+  autoReply: boolean;
+  slangEnabled: boolean;
+  updatedAt: Date;
+  hasApiKey: boolean;
+}
+
 export class WhatsAppService {
   static getOpenWaApiKey(settingsApiKey?: string): string {
     const candidatePaths = [
@@ -299,29 +310,44 @@ STRICT PRICING & NEXT STEPS POLICY:
 CRITICAL LANGUAGE & EGYPTIAN/ARABIC RULE:
 - If the contact phone number starts with +20, 20, or 01 (Egyptian/Arab number), OR if the lead speaks in Arabic, YOU MUST RESPOND IN NATURAL EGYPTIAN/ARABIC FIRST!`;
 
+  static toPublicSettings(settings: {
+    id: string;
+    gatewayUrl: string;
+    apiKey?: string | null;
+    systemPrompt: string;
+    delaySeconds: number;
+    autoReply: boolean;
+    slangEnabled: boolean;
+    updatedAt: Date;
+  }): PublicWhatsAppSettings {
+    return {
+      id: settings.id,
+      gatewayUrl: settings.gatewayUrl,
+      systemPrompt: settings.systemPrompt,
+      delaySeconds: settings.delaySeconds,
+      autoReply: settings.autoReply,
+      slangEnabled: settings.slangEnabled,
+      updatedAt: settings.updatedAt,
+      hasApiKey: Boolean(settings.apiKey && settings.apiKey.trim()),
+    };
+  }
+
   static async getSettings() {
     let settings = await prisma.whatsAppSetting.findUnique({
       where: { id: "default" },
     });
-
-    const fileApiKey = this.getOpenWaApiKey("");
 
     if (!settings) {
       settings = await prisma.whatsAppSetting.create({
         data: {
           id: "default",
           gatewayUrl: process.env.OPENWA_URL || "http://localhost:2785",
-          apiKey: fileApiKey,
+          apiKey: "",
           systemPrompt: this.MASTER_SYSTEM_PROMPT,
           delaySeconds: 5,
           autoReply: true,
           slangEnabled: true,
         },
-      });
-    } else if (!settings.apiKey && fileApiKey) {
-      settings = await prisma.whatsAppSetting.update({
-        where: { id: "default" },
-        data: { apiKey: fileApiKey },
       });
     }
 
@@ -336,13 +362,31 @@ CRITICAL LANGUAGE & EGYPTIAN/ARABIC RULE:
     autoReply?: boolean;
     slangEnabled?: boolean;
   }) {
+    const trimmedApiKey = typeof data.apiKey === "string" ? data.apiKey.trim() : "";
+
+    const updateData: {
+      gatewayUrl?: string;
+      apiKey?: string;
+      systemPrompt?: string;
+      delaySeconds?: number;
+      autoReply?: boolean;
+      slangEnabled?: boolean;
+    } = {};
+
+    if (data.gatewayUrl !== undefined) updateData.gatewayUrl = data.gatewayUrl;
+    if (trimmedApiKey) updateData.apiKey = trimmedApiKey;
+    if (data.systemPrompt !== undefined) updateData.systemPrompt = data.systemPrompt;
+    if (data.delaySeconds !== undefined) updateData.delaySeconds = data.delaySeconds;
+    if (data.autoReply !== undefined) updateData.autoReply = data.autoReply;
+    if (data.slangEnabled !== undefined) updateData.slangEnabled = data.slangEnabled;
+
     return prisma.whatsAppSetting.upsert({
       where: { id: "default" },
-      update: data,
+      update: updateData,
       create: {
         id: "default",
-        gatewayUrl: data.gatewayUrl || "http://localhost:2785",
-        apiKey: data.apiKey || "",
+        gatewayUrl: data.gatewayUrl || process.env.OPENWA_URL || "http://localhost:2785",
+        apiKey: trimmedApiKey,
         systemPrompt: data.systemPrompt || this.MASTER_SYSTEM_PROMPT,
         delaySeconds: data.delaySeconds ?? 5,
         autoReply: data.autoReply ?? true,

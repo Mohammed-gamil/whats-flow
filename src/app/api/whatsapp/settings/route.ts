@@ -1,21 +1,47 @@
 import { NextRequest, NextResponse } from "next/server";
 import { WhatsAppService } from "@/services/whatsapp-service";
+import { UpdateWhatsAppSettingsSchema } from "@/domain/whatsapp/validation";
 
 export async function GET() {
   try {
     const settings = await WhatsAppService.getSettings();
-    return NextResponse.json({ success: true, settings });
-  } catch (error: any) {
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+    return NextResponse.json({
+      success: true,
+      settings: WhatsAppService.toPublicSettings(settings),
+    });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Failed to load settings";
+    return NextResponse.json({ success: false, error: message }, { status: 500 });
   }
 }
 
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json();
-    const updated = await WhatsAppService.updateSettings(body);
-    return NextResponse.json({ success: true, settings: updated });
-  } catch (error: any) {
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+    let rawBody: unknown;
+    try {
+      rawBody = await req.json();
+    } catch {
+      return NextResponse.json(
+        { success: false, error: "Invalid JSON payload" },
+        { status: 400 }
+      );
+    }
+
+    const parsed = UpdateWhatsAppSettingsSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { success: false, error: "Validation failed", details: parsed.error.format() },
+        { status: 400 }
+      );
+    }
+
+    const updated = await WhatsAppService.updateSettings(parsed.data);
+    return NextResponse.json({
+      success: true,
+      settings: WhatsAppService.toPublicSettings(updated),
+    });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Failed to update settings";
+    return NextResponse.json({ success: false, error: message }, { status: 500 });
   }
 }

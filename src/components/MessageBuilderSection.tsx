@@ -23,6 +23,7 @@ import {
 } from '@/lib/template-engine';
 import { FormField } from '@/components/ui/FormField';
 import { IconButton } from '@/components/ui/IconButton';
+import { TabList, TabItem } from '@/components/ui/TabList';
 
 interface MessageBuilderSectionProps {
   parseResult: CsvParseResult | null;
@@ -70,8 +71,7 @@ export function MessageBuilderSection({
     setActiveVariationIndex(updated.length - 1);
   };
 
-  const handleDeleteVariation = (index: number, e: React.MouseEvent) => {
-    e.stopPropagation();
+  const handleDeleteVariation = (index: number) => {
     if (variations.length <= 1) return;
     const updated = variations.filter((_, i) => i !== index);
     onUpdateVariations(updated);
@@ -194,42 +194,48 @@ export function MessageBuilderSection({
       )}
 
       {/* Variation Tabs */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-1 border-b border-white/10 scrollbar-thin">
+      <TabList aria-label="Message variations">
         {variations.map((varObj, idx) => {
           const isActive = idx === activeVariationIndex;
           return (
-            <div
+            <TabItem
               key={varObj.id}
-              onClick={() => setActiveVariationIndex(idx)}
-              className={`px-3.5 py-2 rounded-xl text-xs font-semibold cursor-pointer border transition-all flex items-center gap-2 whitespace-nowrap ${
-                isActive
-                  ? 'bg-brand-gradient text-ink-on-brand border-[#ff8c5a]/50 shadow-md scale-[1.02] font-bold'
-                  : 'bg-[#081419] text-ink-dim border-control-rim hover:text-white hover:border-white/50'
-              }`}
+              id={`variation-tab-${varObj.id}`}
+              controls="message-variation-panel"
+              selected={isActive}
+              onSelect={() => setActiveVariationIndex(idx)}
+              action={
+                variations.length > 1 ? (
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteVariation(idx)}
+                    aria-label={`Remove variation ${varObj.title}`}
+                    title="Remove variation"
+                    className={`p-0.5 rounded transition-colors focus-visible:ring-2 focus-visible:ring-rose-400 ${
+                      isActive
+                        ? 'text-ink-on-brand/80 hover:text-ink-on-brand hover:bg-black/15'
+                        : 'text-ink-dim hover:text-white hover:bg-rose-500/30'
+                    }`}
+                  >
+                    <Trash2 className="w-3 h-3" aria-hidden="true" />
+                  </button>
+                ) : undefined
+              }
             >
-              <Layers className="w-3.5 h-3.5" />
+              <Layers className="w-3.5 h-3.5" aria-hidden="true" />
               <span>{varObj.title}</span>
-              {variations.length > 1 && (
-                <IconButton
-                  onClick={(e) => handleDeleteVariation(idx, e)}
-                  aria-label={`Remove ${varObj.title}`}
-                  className={`p-0.5 rounded transition-colors ${
-                    isActive
-                      ? 'text-ink-on-brand/80 hover:text-ink-on-brand hover:bg-black/15'
-                      : 'text-ink-dim hover:text-white hover:bg-rose-500/30'
-                  }`}
-                  title="Remove variation"
-                >
-                  <Trash2 className="w-3 h-3" />
-                </IconButton>
-              )}
-            </div>
+            </TabItem>
           );
         })}
-      </div>
+      </TabList>
 
       {/* Editor & Live Preview 2-Column Split */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div
+        role="tabpanel"
+        id="message-variation-panel"
+        aria-labelledby={currentVariation ? `variation-tab-${currentVariation.id}` : undefined}
+        className="grid grid-cols-1 lg:grid-cols-2 gap-6"
+      >
         {/* Left Column: Textarea & Variable Inserter */}
         <div className="space-y-3">
           <FormField

@@ -20,6 +20,7 @@ import { formatWhatsAppPhone, formatWhatsAppJid } from '@/lib/phone-formatter';
 import { parseCsv } from '@/lib/csv-parser';
 import { isAbortError } from '@/lib/polling-controller';
 import { FormField } from '@/components/ui/FormField';
+import { FileUploadTrigger } from '@/components/ui/FileUploadTrigger';
 
 interface GroupItem {
   id: string;
@@ -111,8 +112,7 @@ export function BulkMemberAdder({ sessions, selectedSessionId }: BulkMemberAdder
   }, [selectedSessionId]);
 
   // Handle CSV File Upload
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  const handleFileUpload = (file: File) => {
     if (!file) return;
 
     const reader = new FileReader();
@@ -337,11 +337,14 @@ export function BulkMemberAdder({ sessions, selectedSessionId }: BulkMemberAdder
             }
             labelClassName="flex items-center gap-1.5 mb-0"
             labelAction={
-              <label className="px-3 py-1 bg-white/10 hover:bg-white/20 border border-white/40 text-white text-[11px] rounded-lg cursor-pointer flex items-center gap-1">
+              <FileUploadTrigger
+                variant="compact"
+                accept=".csv,.txt"
+                onFileSelect={handleFileUpload}
+              >
                 <Upload className="w-3 h-3 text-cyan-400" aria-hidden="true" />
                 <span>Upload CSV / Excel</span>
-                <input type="file" accept=".csv,.txt" onChange={handleFileUpload} className="hidden" />
-              </label>
+              </FileUploadTrigger>
             }
             className="space-y-2"
           >

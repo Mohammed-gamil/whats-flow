@@ -37,6 +37,7 @@ import { useToast } from '@/components/ui/ToastProvider';
 import { FormField } from '@/components/ui/FormField';
 import { IconButton } from '@/components/ui/IconButton';
 import { ModalDialog } from './ModalDialog';
+import { SelectableCard } from '@/components/ui/SelectableCard';
 
 interface WhatsAppSession {
   id: string;
@@ -822,65 +823,74 @@ export function WhatsAppAgentTab() {
                   const lastMsg = o.messages?.length > 0 ? o.messages[o.messages.length - 1] : null;
 
                   return (
-                    <div
+                    <SelectableCard
                       key={o.id}
-                      onClick={() => handleSelectOutreach(o)}
+                      label={
+                        o.recipientName
+                          ? `${o.recipientName} (${o.contactPhone})`
+                          : o.contactPhone
+                      }
+                      onSelect={() => handleSelectOutreach(o)}
+                      selected={isActive}
+                      selectionMode="current"
                       className={cn(
-                        'p-3 cursor-pointer transition-colors space-y-1.5',
+                        'p-3 transition-colors space-y-1.5',
                         isActive
                           ? 'bg-[#181a26] border-l-2 border-l-emerald-400'
                           : 'hover:bg-[#12141e]'
                       )}
+                      triggerClassName="focus-visible:ring-emerald-400"
+                      actionsClassName="flex items-center justify-between text-[11px] text-zinc-500 font-mono"
+                      actions={
+                        <>
+                          <span>{o.contactPhone}</span>
+                          {o.status === 'queued' && (
+                            <button
+                              type="button"
+                              onClick={() => handleDispatchQueued(o.id)}
+                              className="text-[10px] text-emerald-400 hover:underline font-sans font-medium rounded px-1 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                            >
+                              Send Hook Now
+                            </button>
+                          )}
+                        </>
+                      }
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <div className="w-7 h-7 rounded-full bg-zinc-800 flex items-center justify-center text-xs font-semibold text-emerald-400 shrink-0 uppercase">
-                            {(o.recipientName || o.contactPhone)?.[0] || '?'}
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <div className="w-7 h-7 rounded-full bg-zinc-800 flex items-center justify-center text-xs font-semibold text-emerald-400 shrink-0 uppercase">
+                              {(o.recipientName || o.contactPhone)?.[0] || '?'}
+                            </div>
+                            <span className="text-xs font-semibold text-white truncate">
+                              {o.recipientName || 'Lead'}
+                            </span>
                           </div>
-                          <span className="text-xs font-semibold text-white truncate">
-                            {o.recipientName || 'Lead'}
+
+                          <span className="text-[10px] text-zinc-500 font-mono shrink-0">
+                            {timeAgo(o.updatedAt)}
                           </span>
                         </div>
 
-                        <span className="text-[10px] text-zinc-400 font-mono shrink-0">
-                          {timeAgo(o.updatedAt)}
-                        </span>
-                      </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-xs text-zinc-400 truncate max-w-[200px]">
+                            {lastMsg ? lastMsg.body : o.initialHook || 'No messages yet'}
+                          </p>
 
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="text-xs text-zinc-400 truncate max-w-[200px]">
-                          {lastMsg ? lastMsg.body : o.initialHook || 'No messages yet'}
-                        </p>
-
-                        <span
-                          className={cn(
-                            'text-[10px] font-medium px-2 py-0.5 rounded-full capitalize shrink-0',
-                            o.status === 'replied' && 'bg-emerald-950 text-emerald-300 border border-emerald-800/40',
-                            o.status === 'sent' && 'bg-indigo-950 text-indigo-300 border border-indigo-800/40',
-                            o.status === 'queued' && 'bg-amber-950 text-amber-300 border border-amber-800/40',
-                            o.status === 'closed' && 'bg-zinc-900 text-zinc-400'
-                          )}
-                        >
-                          {o.status}
-                        </span>
-                      </div>
-
-                      <div className="flex items-center justify-between text-[11px] text-zinc-400 font-mono">
-                        <span>{o.contactPhone}</span>
-                        {o.status === 'queued' && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleDispatchQueued(o.id);
-                            }}
-                            className="text-[10px] text-emerald-400 hover:underline font-sans font-medium"
+                          <span
+                            className={cn(
+                              'text-[10px] font-medium px-2 py-0.5 rounded-full capitalize shrink-0',
+                              o.status === 'replied' && 'bg-emerald-950 text-emerald-300 border border-emerald-800/40',
+                              o.status === 'sent' && 'bg-indigo-950 text-indigo-300 border border-indigo-800/40',
+                              o.status === 'queued' && 'bg-amber-950 text-amber-300 border border-amber-800/40',
+                              o.status === 'closed' && 'bg-zinc-900 text-zinc-400'
+                            )}
                           >
-                            Send Hook Now
-                          </button>
-                        )}
+                            {o.status}
+                          </span>
+                        </div>
                       </div>
-                    </div>
+                    </SelectableCard>
                   );
                 })
               )}

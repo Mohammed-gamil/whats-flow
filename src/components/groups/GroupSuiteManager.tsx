@@ -15,6 +15,7 @@ import { GroupNumbersExtractor } from '../GroupNumbersExtractor';
 import { AutoGroupJoiner } from './AutoGroupJoiner';
 import { BulkMemberAdder } from './BulkMemberAdder';
 import { BulkGroupGenerator } from './BulkGroupGenerator';
+import { Tabs, TabList, Tab, TabPanel } from '@/components/ui/Tabs';
 
 interface GroupSuiteManagerProps {
   onImportToAutomation?: () => void;
@@ -60,12 +61,18 @@ export function GroupSuiteManager({ onImportToAutomation }: GroupSuiteManagerPro
   }, []);
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto pb-12">
+    <Tabs
+      value={activeSubTab}
+      onValueChange={(val) =>
+        setActiveSubTab(val as 'extractor' | 'joiner' | 'adder' | 'generator')
+      }
+      className="space-y-6 max-w-7xl mx-auto pb-12"
+    >
       {/* Sub-Navigation Header Bar for the 4 Group Features */}
       <div className="glass-panel rounded-2xl p-4 shadow-xl flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <div className="w-11 h-11 rounded-xl bg-brand-gradient flex items-center justify-center text-white font-bold shadow-brand-glow">
-            <Users className="w-6 h-6" />
+            <Users className="w-6 h-6" aria-hidden="true" />
           </div>
           <div>
             <h2 className="text-lg font-bold text-white flex items-center gap-2">
@@ -100,68 +107,63 @@ export function GroupSuiteManager({ onImportToAutomation }: GroupSuiteManagerPro
           </div>
 
           {/* Sub-Tab Selector Buttons */}
-          <div className="flex items-center gap-1.5 p-1 rounded-xl bg-[#081419] border border-white/10">
-            <button
-              onClick={() => setActiveSubTab('extractor')}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center gap-1.5 ${
-                activeSubTab === 'extractor'
-                  ? 'bg-brand-gradient text-white shadow-md font-bold'
-                  : 'text-white/60 hover:text-white'
-              }`}
+          <TabList
+            aria-label="WhatsApp Group Feature Suite tools"
+            className="gap-1.5 p-1 rounded-xl bg-[#081419] border border-white/10"
+          >
+            <Tab
+              value="extractor"
+              className="px-3 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center gap-1.5"
+              activeClassName="bg-brand-gradient text-white shadow-md font-bold"
+              inactiveClassName="text-white/60 hover:text-white"
             >
-              <Users className="w-3.5 h-3.5" />
+              <Users className="w-3.5 h-3.5" aria-hidden="true" />
               <span>1. Group Extractor</span>
-            </button>
+            </Tab>
 
-            <button
-              onClick={() => setActiveSubTab('joiner')}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center gap-1.5 ${
-                activeSubTab === 'joiner'
-                  ? 'bg-brand-gradient text-white shadow-md font-bold'
-                  : 'text-white/60 hover:text-white'
-              }`}
+            <Tab
+              value="joiner"
+              className="px-3 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center gap-1.5"
+              activeClassName="bg-brand-gradient text-white shadow-md font-bold"
+              inactiveClassName="text-white/60 hover:text-white"
             >
-              <Link className="w-3.5 h-3.5" />
+              <Link className="w-3.5 h-3.5" aria-hidden="true" />
               <span>2. Auto Group Joiner</span>
-            </button>
+            </Tab>
 
-            <button
-              onClick={() => setActiveSubTab('adder')}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center gap-1.5 ${
-                activeSubTab === 'adder'
-                  ? 'bg-brand-gradient text-white shadow-md font-bold'
-                  : 'text-white/60 hover:text-white'
-              }`}
+            <Tab
+              value="adder"
+              className="px-3 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center gap-1.5"
+              activeClassName="bg-brand-gradient text-white shadow-md font-bold"
+              inactiveClassName="text-white/60 hover:text-white"
             >
-              <UserPlus className="w-3.5 h-3.5" />
+              <UserPlus className="w-3.5 h-3.5" aria-hidden="true" />
               <span>3. Bulk Member Adder</span>
-            </button>
+            </Tab>
 
-            <button
-              onClick={() => setActiveSubTab('generator')}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center gap-1.5 ${
-                activeSubTab === 'generator'
-                  ? 'bg-brand-gradient text-white shadow-md font-bold'
-                  : 'text-white/60 hover:text-white'
-              }`}
+            <Tab
+              value="generator"
+              className="px-3 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center gap-1.5"
+              activeClassName="bg-brand-gradient text-white shadow-md font-bold"
+              inactiveClassName="text-white/60 hover:text-white"
             >
-              <FolderPlus className="w-3.5 h-3.5" />
+              <FolderPlus className="w-3.5 h-3.5" aria-hidden="true" />
               <span>4. Group Generator</span>
-            </button>
-          </div>
+            </Tab>
+          </TabList>
         </div>
       </div>
 
       {/* Render Active Sub-Feature */}
-      {activeSubTab === 'extractor' && (
+      <TabPanel value="extractor">
         <GroupNumbersExtractor onImportToAutomation={onImportToAutomation} />
-      )}
+      </TabPanel>
 
-      {activeSubTab === 'joiner' && (
+      <TabPanel value="joiner">
         <div className="glass-panel rounded-2xl p-6 shadow-2xl space-y-4">
           <div className="border-b border-white/10 pb-3">
             <h3 className="text-base font-bold text-white flex items-center gap-2">
-              <Link className="w-5 h-5 text-[#ff8c5a]" />
+              <Link className="w-5 h-5 text-[#ff8c5a]" aria-hidden="true" />
               <span>Feature #2: Auto Group Joiner</span>
             </h3>
             <p className="text-xs text-white/50">
@@ -170,13 +172,13 @@ export function GroupSuiteManager({ onImportToAutomation }: GroupSuiteManagerPro
           </div>
           <AutoGroupJoiner sessions={sessions} selectedSessionId={selectedSessionId} />
         </div>
-      )}
+      </TabPanel>
 
-      {activeSubTab === 'adder' && (
+      <TabPanel value="adder">
         <div className="glass-panel rounded-2xl p-6 shadow-2xl space-y-4">
           <div className="border-b border-white/10 pb-3">
             <h3 className="text-base font-bold text-white flex items-center gap-2">
-              <UserPlus className="w-5 h-5 text-emerald-400" />
+              <UserPlus className="w-5 h-5 text-emerald-400" aria-hidden="true" />
               <span>Feature #3: Bulk Member Adder</span>
             </h3>
             <p className="text-xs text-white/50">
@@ -185,13 +187,13 @@ export function GroupSuiteManager({ onImportToAutomation }: GroupSuiteManagerPro
           </div>
           <BulkMemberAdder sessions={sessions} selectedSessionId={selectedSessionId} />
         </div>
-      )}
+      </TabPanel>
 
-      {activeSubTab === 'generator' && (
+      <TabPanel value="generator">
         <div className="glass-panel rounded-2xl p-6 shadow-2xl space-y-4">
           <div className="border-b border-white/10 pb-3">
             <h3 className="text-base font-bold text-white flex items-center gap-2">
-              <FolderPlus className="w-5 h-5 text-cyan-400" />
+              <FolderPlus className="w-5 h-5 text-cyan-400" aria-hidden="true" />
               <span>Feature #4: Bulk Group Generator</span>
             </h3>
             <p className="text-xs text-white/50">
@@ -200,7 +202,7 @@ export function GroupSuiteManager({ onImportToAutomation }: GroupSuiteManagerPro
           </div>
           <BulkGroupGenerator sessions={sessions} selectedSessionId={selectedSessionId} />
         </div>
-      )}
-    </div>
+      </TabPanel>
+    </Tabs>
   );
 }

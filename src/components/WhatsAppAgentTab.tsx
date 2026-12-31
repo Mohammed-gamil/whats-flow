@@ -25,8 +25,12 @@ import {
   Plus,
   Check,
   Sparkles,
+  Wifi,
+  WifiOff,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { Tabs, TabList, Tab, TabPanel } from '@/components/ui/Tabs';
+import { StatusBadge } from '@/components/ui/StatusBadge';
 
 interface WhatsAppSession {
   id: string;
@@ -429,102 +433,109 @@ export function WhatsAppAgentTab() {
   });
 
   return (
-    <div className="space-y-4 font-sans text-zinc-100 antialiased outline-none">
+    <Tabs
+      value={activeTab}
+      onValueChange={(val) => setActiveTab(val as 'pipeline' | 'sessions' | 'settings')}
+      className="space-y-4 font-sans text-zinc-100 antialiased outline-none"
+    >
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-[#11131c]/80 backdrop-blur-md border border-zinc-800/40 rounded-xl p-3.5 shadow-sm">
-        <div className="flex items-center gap-1.5 bg-[#0a0b0e] p-1 rounded-lg border border-zinc-800/40">
-          <button
-            onClick={() => setActiveTab('pipeline')}
-            className={cn(
-              'px-3 py-1.5 text-xs font-medium rounded-md transition-all flex items-center gap-2 outline-none',
-              activeTab === 'pipeline'
-                ? 'bg-zinc-800 text-white font-semibold'
-                : 'text-zinc-400 hover:text-zinc-200'
-            )}
+        <TabList
+          aria-label="WhatsApp AI Agent sections"
+          className="gap-1.5 bg-[#0a0b0e] p-1 rounded-lg border border-zinc-800/40"
+        >
+          <Tab
+            value="pipeline"
+            className="px-3 py-1.5 text-xs font-medium rounded-md transition-all flex items-center gap-2"
+            activeClassName="bg-zinc-800 text-white font-semibold"
+            inactiveClassName="text-zinc-400 hover:text-zinc-200"
           >
-            <MessageSquare className="w-3.5 h-3.5 text-emerald-400" />
+            <MessageSquare className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />
             <span>Conversations</span>
             {outreaches.length > 0 && (
               <span className="px-1.5 py-0.2 rounded-full bg-zinc-700/60 text-white text-[10px] font-mono">
                 {outreaches.length}
               </span>
             )}
-          </button>
+          </Tab>
 
-          <button
-            onClick={() => setActiveTab('sessions')}
-            className={cn(
-              'px-3 py-1.5 text-xs font-medium rounded-md transition-all flex items-center gap-2 outline-none',
-              activeTab === 'sessions'
-                ? 'bg-zinc-800 text-white font-semibold'
-                : 'text-zinc-400 hover:text-zinc-200'
-            )}
+          <Tab
+            value="sessions"
+            className="px-3 py-1.5 text-xs font-medium rounded-md transition-all flex items-center gap-2"
+            activeClassName="bg-zinc-800 text-white font-semibold"
+            inactiveClassName="text-zinc-400 hover:text-zinc-200"
           >
-            <QrCode className="w-3.5 h-3.5 text-indigo-400" />
+            <QrCode className="w-3.5 h-3.5 text-indigo-400" aria-hidden="true" />
             <span>Connection & QR</span>
-            <div
-              className={cn(
-                'w-2 h-2 rounded-full',
-                isConnected ? 'bg-emerald-400 animate-pulse' : 'bg-zinc-600'
-              )}
+            <StatusBadge
+              variant={isConnected ? 'success' : 'neutral'}
+              label={isConnected ? 'Connected' : 'Offline'}
+              icon={
+                isConnected ? (
+                  <Wifi className="w-3 h-3" aria-hidden="true" />
+                ) : (
+                  <WifiOff className="w-3 h-3" aria-hidden="true" />
+                )
+              }
+              size="xs"
             />
-          </button>
+          </Tab>
 
-          <button
-            onClick={() => setActiveTab('settings')}
-            className={cn(
-              'px-3 py-1.5 text-xs font-medium rounded-md transition-all flex items-center gap-2 outline-none',
-              activeTab === 'settings'
-                ? 'bg-zinc-800 text-white font-semibold'
-                : 'text-zinc-400 hover:text-zinc-200'
-            )}
+          <Tab
+            value="settings"
+            className="px-3 py-1.5 text-xs font-medium rounded-md transition-all flex items-center gap-2"
+            activeClassName="bg-zinc-800 text-white font-semibold"
+            inactiveClassName="text-zinc-400 hover:text-zinc-200"
           >
-            <SlidersHorizontal className="w-3.5 h-3.5 text-cyan-400" />
+            <SlidersHorizontal className="w-3.5 h-3.5 text-cyan-400" aria-hidden="true" />
             <span>AI Settings</span>
-          </button>
-        </div>
+          </Tab>
+        </TabList>
 
-        <div className="flex items-center gap-2 justify-end">
+        <div className="flex items-center gap-2 justify-end flex-wrap">
           {queuedCount > 0 && (
             <button
+              type="button"
               onClick={() => handleDispatchQueued()}
               disabled={dispatchingBatch}
               className="px-3.5 py-1.5 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-zinc-950 text-xs font-semibold flex items-center gap-1.5 transition-all shadow-md outline-none"
             >
               {dispatchingBatch ? (
-                <RefreshCw className="w-3.5 h-3.5 animate-spin text-zinc-950" />
+                <RefreshCw className="w-3.5 h-3.5 animate-spin motion-reduce:animate-none text-zinc-950" aria-hidden="true" />
               ) : (
-                <Zap className="w-3.5 h-3.5 fill-current text-zinc-950" />
+                <Zap className="w-3.5 h-3.5 fill-current text-zinc-950" aria-hidden="true" />
               )}
               <span>Send Queued Messages ({queuedCount})</span>
             </button>
           )}
 
           <button
+            type="button"
             onClick={() => setShowCustomModal(true)}
             className="px-3 py-1.5 rounded-lg bg-[#0a0b0e] hover:bg-zinc-800/60 border border-zinc-800/40 text-zinc-200 text-xs font-medium flex items-center gap-1.5 transition-colors outline-none"
           >
-            <Plus className="w-3.5 h-3.5 text-emerald-400" />
+            <Plus className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />
             <span>New Chat</span>
           </button>
 
           <button
+            type="button"
             onClick={loadData}
             className="p-1.5 rounded-lg border border-zinc-800/40 bg-[#0a0b0e] text-zinc-400 hover:text-white transition-colors outline-none"
             title="Refresh Conversations"
           >
-            <RefreshCw className={cn('w-3.5 h-3.5', loading && 'animate-spin')} />
+            <RefreshCw className={cn('w-3.5 h-3.5', loading && 'animate-spin motion-reduce:animate-none')} aria-hidden="true" />
           </button>
         </div>
       </div>
 
       {statusMsg && (
         <div className="p-2.5 rounded-lg bg-emerald-950/80 border border-emerald-800/60 text-emerald-300 text-xs font-medium flex items-center gap-2 animate-in fade-in">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden="true" />
           <span>{statusMsg}</span>
         </div>
       )}
 
-      {activeTab === 'pipeline' && (
+      <TabPanel value="pipeline">
         <div className="flex flex-col lg:flex-row h-[600px] min-h-[550px] bg-[#11131c]/80 backdrop-blur-md rounded-xl border border-zinc-800/40 overflow-hidden shadow-sm">
           <div className="w-full lg:w-[360px] border-r border-zinc-800/40 flex flex-col bg-[#0a0b0e]/60 flex-shrink-0">
             <div className="p-3 border-b border-zinc-800/40 space-y-2">
@@ -754,9 +765,9 @@ export function WhatsAppAgentTab() {
                       className="px-4 py-2 bg-emerald-400 hover:bg-emerald-300 disabled:bg-zinc-800 disabled:text-zinc-600 text-zinc-950 font-semibold rounded-xl text-xs flex items-center gap-1.5 transition-colors outline-none"
                     >
                       {sending ? (
-                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
                       ) : (
-                        <Send className="w-3.5 h-3.5 fill-current" />
+                        <Send className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
                       )}
                       <span>Send</span>
                     </button>
@@ -765,16 +776,16 @@ export function WhatsAppAgentTab() {
               </>
             ) : (
               <div className="flex-1 flex flex-col items-center justify-center text-zinc-500 space-y-2">
-                <MessageSquare className="w-10 h-10 text-zinc-600 stroke-1" />
+                <MessageSquare className="w-10 h-10 text-zinc-600 stroke-1" aria-hidden="true" />
                 <div className="text-zinc-300 font-medium text-sm">Select a Conversation</div>
                 <p className="text-zinc-500 text-xs">Choose a contact on the left to start chatting.</p>
               </div>
             )}
           </div>
         </div>
-      )}
+      </TabPanel>
 
-      {activeTab === 'sessions' && (
+      <TabPanel value="sessions">
         <div className="bg-[#11131c]/80 backdrop-blur-md border border-zinc-800/40 rounded-xl p-5 space-y-5 shadow-sm">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-zinc-800/40 pb-3 gap-3">
             <div className="space-y-0.5">
@@ -793,7 +804,7 @@ export function WhatsAppAgentTab() {
                 disabled={loading}
                 className="px-3.5 py-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-semibold text-xs flex items-center gap-1.5 transition-colors border border-zinc-700 outline-none cursor-pointer"
               >
-                <RefreshCw className={cn('w-3.5 h-3.5', loading && 'animate-spin')} />
+                <RefreshCw className={cn('w-3.5 h-3.5', loading && 'animate-spin motion-reduce:animate-none')} aria-hidden="true" />
                 <span>Check Status</span>
               </button>
 
@@ -882,7 +893,7 @@ export function WhatsAppAgentTab() {
                   disabled={loading}
                   className="w-full py-2.5 px-3 rounded-lg bg-rose-500 hover:bg-rose-400 text-zinc-950 font-bold text-xs flex items-center justify-center gap-2 transition-all shadow-md outline-none cursor-pointer"
                 >
-                  <RefreshCw className={cn('w-4 h-4', loading && 'animate-spin')} />
+                  <RefreshCw className={cn('w-4 h-4', loading && 'animate-spin motion-reduce:animate-none')} aria-hidden="true" />
                   <span>⚡ Force Reset & Re-Generate Fresh QR Code</span>
                 </button>
               </div>
@@ -968,9 +979,9 @@ export function WhatsAppAgentTab() {
             </div>
           </div>
         </div>
-      )}
+      </TabPanel>
 
-      {activeTab === 'settings' && (
+      <TabPanel value="settings">
         <div className="bg-[#11131c]/80 backdrop-blur-md border border-zinc-800/40 rounded-xl p-5 space-y-4 shadow-sm">
           <div className="border-b border-zinc-800/40 pb-3">
             <h3 className="text-sm font-semibold text-white flex items-center gap-2">
@@ -1038,7 +1049,7 @@ export function WhatsAppAgentTab() {
             </div>
           </div>
         </div>
-      )}
+      </TabPanel>
 
       {showCustomModal && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4">
@@ -1181,7 +1192,7 @@ export function WhatsAppAgentTab() {
                 disabled={isConnecting || !customPhone.trim()}
                 className="px-4 py-1.5 rounded-lg bg-emerald-400 hover:bg-emerald-300 disabled:bg-zinc-800 disabled:text-zinc-600 text-zinc-950 text-xs font-semibold flex items-center gap-1.5 transition-colors outline-none cursor-pointer shadow-md"
               >
-                {isConnecting ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5 fill-current" />}
+                {isConnecting ? <RefreshCw className="w-3.5 h-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Send className="w-3.5 h-3.5 fill-current" aria-hidden="true" />}
                 <span>{autoSend ? 'Send & Start Chat' : 'Save to Queue'}</span>
               </button>
             </div>
@@ -1214,7 +1225,7 @@ export function WhatsAppAgentTab() {
             <div className="flex-1 overflow-y-auto space-y-3 font-mono text-xs text-zinc-300 pr-1">
               {dossierLoading ? (
                 <div className="p-10 text-center text-zinc-400 space-y-2">
-                  <RefreshCw className="w-5 h-5 animate-spin mx-auto text-cyan-400" />
+                  <RefreshCw className="w-5 h-5 animate-spin motion-reduce:animate-none mx-auto text-cyan-400" aria-hidden="true" />
                   <div>Generating Client Custom System Prompt...</div>
                 </div>
               ) : clientDossier ? (
@@ -1254,7 +1265,7 @@ export function WhatsAppAgentTab() {
                 disabled={dossierLoading}
                 className="px-3.5 py-1.5 rounded-lg bg-emerald-950 hover:bg-emerald-900 border border-emerald-800/60 text-emerald-300 text-xs font-medium flex items-center gap-1.5 transition-all outline-none"
               >
-                {dossierLoading ? <RefreshCw className="w-3.5 h-3.5 animate-spin text-emerald-400" /> : <Zap className="w-3.5 h-3.5 text-emerald-400" />}
+                {dossierLoading ? <RefreshCw className="w-3.5 h-3.5 animate-spin motion-reduce:animate-none text-emerald-400" aria-hidden="true" /> : <Zap className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />}
                 <span>⚡ Run Live AI Dorks & Synthesize System Prompt</span>
               </button>
 
@@ -1269,6 +1280,6 @@ export function WhatsAppAgentTab() {
           </div>
         </div>
       )}
-    </div>
+    </Tabs>
   );
 }

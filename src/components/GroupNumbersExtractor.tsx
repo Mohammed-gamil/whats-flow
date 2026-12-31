@@ -20,6 +20,7 @@ import {
 import { OpenWaSessionDto } from '@/types/openwa-session';
 import { formatWhatsAppPhone } from '@/lib/phone-formatter';
 import { parseCsv } from '@/lib/csv-parser';
+import { DataTable } from '@/components/ui/DataTable';
 
 interface GroupItem {
   id: string;
@@ -295,7 +296,7 @@ export function GroupNumbersExtractor({ onImportToAutomation }: GroupNumbersExtr
             disabled={loadingGroups || loadingSessions}
             className="px-3 py-2 text-xs font-semibold rounded-xl bg-[#081419] hover:bg-white/10 text-white/70 hover:text-white border border-white/10 transition-colors flex items-center gap-1.5"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${loadingGroups ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-3.5 h-3.5 ${loadingGroups ? 'animate-spin motion-reduce:animate-none' : ''}`} aria-hidden="true" />
             <span>Reload Groups</span>
           </button>
         </div>
@@ -326,7 +327,7 @@ export function GroupNumbersExtractor({ onImportToAutomation }: GroupNumbersExtr
 
             {loadingGroups ? (
               <div className="p-8 text-center space-y-2">
-                <RefreshCw className="w-6 h-6 animate-spin text-[#ff8c5a] mx-auto" />
+                <RefreshCw className="w-6 h-6 animate-spin motion-reduce:animate-none text-[#ff8c5a] mx-auto" aria-hidden="true" />
                 <span className="text-xs text-white/50 font-mono">Fetching WhatsApp groups...</span>
               </div>
             ) : groups.length === 0 ? (
@@ -458,7 +459,7 @@ export function GroupNumbersExtractor({ onImportToAutomation }: GroupNumbersExtr
           <div className="bg-[#081419] rounded-xl border border-white/10 overflow-hidden">
             {loadingParticipants ? (
               <div className="p-12 text-center space-y-2">
-                <RefreshCw className="w-7 h-7 animate-spin text-[#ff8c5a] mx-auto" />
+                <RefreshCw className="w-7 h-7 animate-spin motion-reduce:animate-none text-[#ff8c5a] mx-auto" aria-hidden="true" />
                 <span className="text-xs text-white/50 font-mono">Extracting group phone numbers...</span>
               </div>
             ) : filteredParticipants.length === 0 ? (
@@ -467,43 +468,64 @@ export function GroupNumbersExtractor({ onImportToAutomation }: GroupNumbersExtr
               </div>
             ) : (
               <div className="max-h-[420px] overflow-y-auto">
-                <table className="w-full text-left text-xs font-mono border-collapse">
-                  <thead className="bg-[#0d2530] text-white/50 uppercase text-[10px] sticky top-0 border-b border-white/10">
-                    <tr>
-                      <th className="p-3">#</th>
-                      <th className="p-3">Formatted Phone (+20)</th>
-                      <th className="p-3">Raw Digits</th>
-                      <th className="p-3">Role Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-white/5 text-slate-200">
-                    {filteredParticipants.map((p, idx) => (
-                      <tr key={p.id} className="hover:bg-white/5 transition-colors">
-                        <td className="p-3 text-white/40">{idx + 1}</td>
-                        <td className="p-3 font-bold text-emerald-400 flex items-center gap-1.5">
-                          <Phone className="w-3 h-3 text-emerald-500" />
+                <DataTable<ParticipantItem>
+                  caption={`Extracted WhatsApp group participants (${filteredParticipants.length} shown)`}
+                  data={filteredParticipants}
+                  getRowKey={(p) => p.id}
+                  getRowClassName={() => 'hover:bg-white/5 transition-colors'}
+                  className="border-collapse"
+                  theadClassName="bg-[#0d2530] text-white/50 uppercase text-[10px] sticky top-0 border-b border-white/10"
+                  tbodyClassName="divide-y divide-white/5 text-slate-200"
+                  columns={[
+                    {
+                      key: 'index',
+                      header: '#',
+                      headerClassName: 'p-3',
+                      cellClassName: 'p-3 text-white/40',
+                      isRowHeader: true,
+                      render: (_p, idx) => idx + 1,
+                    },
+                    {
+                      key: 'formattedPhone',
+                      header: 'Formatted Phone (+20)',
+                      headerClassName: 'p-3',
+                      cellClassName: 'p-3 font-bold text-emerald-400',
+                      render: (p) => (
+                        <span className="inline-flex items-center gap-1.5">
+                          <Phone className="w-3 h-3 text-emerald-500" aria-hidden="true" />
                           <span>{p.formattedPhone}</span>
-                        </td>
-                        <td className="p-3 text-white/70">{p.phone}</td>
-                        <td className="p-3">
-                          {p.isSuperAdmin ? (
-                            <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-[10px] border border-amber-500/40 font-bold">
-                              Super Admin
-                            </span>
-                          ) : p.isAdmin ? (
-                            <span className="px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 text-[10px] border border-cyan-500/40 font-bold">
-                              Admin
-                            </span>
-                          ) : (
-                            <span className="px-2 py-0.5 rounded-full bg-white/10 text-white/60 text-[10px]">
-                              Member
-                            </span>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                        </span>
+                      ),
+                    },
+                    {
+                      key: 'rawDigits',
+                      header: 'Raw Digits',
+                      headerClassName: 'p-3',
+                      cellClassName: 'p-3 text-white/70',
+                      render: (p) => p.phone,
+                    },
+                    {
+                      key: 'roleStatus',
+                      header: 'Role Status',
+                      headerClassName: 'p-3',
+                      cellClassName: 'p-3',
+                      render: (p) =>
+                        p.isSuperAdmin ? (
+                          <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-[10px] border border-amber-500/40 font-bold">
+                            Super Admin
+                          </span>
+                        ) : p.isAdmin ? (
+                          <span className="px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 text-[10px] border border-cyan-500/40 font-bold">
+                            Admin
+                          </span>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded-full bg-white/10 text-white/60 text-[10px]">
+                            Member
+                          </span>
+                        ),
+                    },
+                  ]}
+                />
               </div>
             )}
           </div>

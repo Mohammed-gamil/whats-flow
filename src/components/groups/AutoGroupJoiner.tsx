@@ -244,7 +244,7 @@ export function AutoGroupJoiner({ sessions, selectedSessionId }: AutoGroupJoiner
             disabled={isRunning || !linksInput.trim()}
             className="w-full py-3 text-xs font-bold rounded-xl bg-brand-gradient hover:opacity-90 text-white shadow-brand-glow disabled:opacity-40 transition-all flex items-center justify-center gap-2"
           >
-            {isRunning ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4 fill-white" />}
+            {isRunning ? <RefreshCw className="w-4 h-4 animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Play className="w-4 h-4 fill-white" aria-hidden="true" />}
             <span>{isRunning ? `Joining Groups (Waiting ${countdown}s)...` : 'Start Auto Group Joiner'}</span>
           </button>
         </div>
@@ -277,7 +277,7 @@ export function AutoGroupJoiner({ sessions, selectedSessionId }: AutoGroupJoiner
                         : item.status === 'already_member'
                         ? 'bg-cyan-500/10 border-cyan-500/30 text-cyan-300'
                         : item.status === 'joining'
-                        ? 'bg-amber-500/10 border-amber-500/30 text-amber-300 animate-pulse'
+                        ? 'bg-amber-500/10 border-amber-500/30 text-amber-300 animate-pulse motion-reduce:animate-none'
                         : item.status === 'failed' || item.status === 'invalid'
                         ? 'bg-rose-500/10 border-rose-500/30 text-rose-300'
                         : 'bg-white/5 border-white/5 text-white/50'

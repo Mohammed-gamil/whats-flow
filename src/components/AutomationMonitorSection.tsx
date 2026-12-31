@@ -29,6 +29,19 @@ import {
 } from '@/types/automation';
 import { buildRecipientQueue } from '@/lib/template-engine';
 import { addExecutionLog, createInitialExecutionState } from '@/lib/automation-engine';
+import { DataTable } from '@/components/ui/DataTable';
+import { StatusBadge, StatusBadgeVariant } from '@/components/ui/StatusBadge';
+
+const LOG_SEVERITY_META: Record<
+  ExecutionLog['type'],
+  { tag: string; variant: StatusBadgeVariant }
+> = {
+  success: { tag: '[OK]', variant: 'success' },
+  error: { tag: '[ERR]', variant: 'error' },
+  warning: { tag: '[WARN]', variant: 'warning' },
+  step: { tag: '[STEP]', variant: 'step' },
+  info: { tag: '[INFO]', variant: 'neutral' },
+};
 
 interface AutomationMonitorSectionProps {
   parseResult: CsvParseResult | null;
@@ -398,7 +411,7 @@ export function AutomationMonitorSection({
               <span
                 className={`px-2.5 py-0.5 rounded-full text-xs font-mono border font-semibold ${
                   executionState.status === 'running'
-                    ? 'bg-[#10b981]/20 text-[#10b981] border-[#10b981]/40 animate-pulse'
+                    ? 'bg-[#10b981]/20 text-[#10b981] border-[#10b981]/40'
                     : executionState.status === 'paused'
                     ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
                     : executionState.status === 'completed'
@@ -428,13 +441,13 @@ export function AutomationMonitorSection({
             <button
               onClick={handleRetryFailedMessages}
               disabled={isActionLoading}
-              className="px-4 py-2.5 text-xs font-bold rounded-xl bg-rose-500 hover:bg-rose-600 text-white shadow-lg shadow-rose-500/25 transition-all flex items-center gap-2 cursor-pointer animate-pulse disabled:opacity-50"
+              className="px-4 py-2.5 text-xs font-bold rounded-xl bg-rose-500 hover:bg-rose-600 text-white shadow-lg shadow-rose-500/25 transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50"
               title="Resend messages to all failed numbers in background"
             >
               {isActionLoading ? (
-                <RefreshCw className="w-4 h-4 animate-spin" />
+                <RefreshCw className="w-4 h-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
               ) : (
-                <RotateCcw className="w-4 h-4" />
+                <RotateCcw className="w-4 h-4" aria-hidden="true" />
               )}
               <span>Resend to Failed ({failedCount})</span>
             </button>
@@ -447,9 +460,9 @@ export function AutomationMonitorSection({
               className="px-5 py-2.5 text-xs font-bold rounded-xl bg-brand-gradient hover:opacity-90 text-white shadow-brand-glow transition-all flex items-center gap-2 disabled:opacity-40 cursor-pointer"
             >
               {isActionLoading ? (
-                <RefreshCw className="w-4 h-4 animate-spin" />
+                <RefreshCw className="w-4 h-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
               ) : (
-                <Play className="w-4 h-4 fill-white" />
+                <Play className="w-4 h-4 fill-white" aria-hidden="true" />
               )}
               <span>Start Background Automation</span>
             </button>
@@ -629,88 +642,101 @@ export function AutomationMonitorSection({
                   : `No ${activeFilter} recipients in current queue.`}
               </div>
             ) : (
-              <table className="w-full text-left text-xs font-mono">
-                <thead className="bg-[#0d2530] text-white/60 sticky top-0 border-b border-white/10">
-                  <tr>
-                    <th className="p-2.5">Target</th>
-                    <th className="p-2.5">Variation</th>
-                    <th className="p-2.5 text-right">Status / Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-white/5 text-slate-300">
-                  {filteredQueue.map((item) => {
-                    const isCurrent =
-                      executionState.queue[executionState.currentIndex]?.id === item.id &&
-                      executionState.status === 'running';
-                    const isRetrying = retryingSingleId === item.id;
-
-                    return (
-                      <tr
-                        key={item.id}
-                        className={`transition-colors ${
-                          isCurrent ? 'bg-[#f05a28]/15 font-bold' : 'hover:bg-white/5'
-                        }`}
-                      >
-                        <td className="p-2.5">
-                          <span className="text-white block font-medium">
-                            {item.recipientContact}
+              <DataTable<RecipientQueueItem>
+                caption={`Automation recipient execution queue (${filteredQueue.length} shown)`}
+                data={filteredQueue}
+                getRowKey={(item) => item.id}
+                getRowClassName={(item) => {
+                  const isCurrent =
+                    executionState.queue[executionState.currentIndex]?.id === item.id &&
+                    executionState.status === 'running';
+                  return `transition-colors ${
+                    isCurrent ? 'bg-[#f05a28]/15 font-bold' : 'hover:bg-white/5'
+                  }`;
+                }}
+                theadClassName="bg-[#0d2530] text-white/60 sticky top-0 border-b border-white/10"
+                tbodyClassName="divide-y divide-white/5 text-slate-300"
+                columns={[
+                  {
+                    key: 'target',
+                    header: 'Target',
+                    headerClassName: 'p-2.5',
+                    cellClassName: 'p-2.5',
+                    isRowHeader: true,
+                    render: (item) => (
+                      <>
+                        <span className="text-white block font-medium">
+                          {item.recipientContact}
+                        </span>
+                        <span className="text-[10px] text-white/40 block max-w-[140px] truncate">
+                          {item.imageUrl ? '📷 ' : ''}
+                          {item.resolvedMessage}
+                        </span>
+                        {item.error && (
+                          <span className="text-[10px] text-rose-400 block max-w-[180px] truncate mt-0.5">
+                            ⚠️ {item.error}
                           </span>
-                          <span className="text-[10px] text-white/40 block max-w-[140px] truncate">
-                            {item.imageUrl ? '📷 ' : ''}
-                            {item.resolvedMessage}
+                        )}
+                      </>
+                    ),
+                  },
+                  {
+                    key: 'variation',
+                    header: 'Variation',
+                    headerClassName: 'p-2.5',
+                    cellClassName: 'p-2.5',
+                    render: (item) => (
+                      <span className="px-2 py-0.5 rounded bg-[#0d2530] text-slate-200 text-[10px] border border-white/10">
+                        {item.assignedVariation.title}
+                      </span>
+                    ),
+                  },
+                  {
+                    key: 'status',
+                    header: 'Status / Action',
+                    headerClassName: 'p-2.5 text-right',
+                    cellClassName: 'p-2.5 text-right',
+                    render: (item) => {
+                      const isRetrying = retryingSingleId === item.id;
+                      return (
+                        <div className="flex items-center justify-end gap-1.5">
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] uppercase font-bold border ${
+                              item.status === 'sent'
+                                ? 'bg-[#10b981]/20 text-[#10b981] border-[#10b981]/40'
+                                : item.status === 'sending'
+                                ? 'bg-[#f05a28]/20 text-[#ff8c5a] border-[#f05a28]/40 animate-pulse motion-reduce:animate-none'
+                                : item.status === 'failed'
+                                ? 'bg-rose-500/20 text-rose-400 border-rose-500/40'
+                                : 'bg-[#0d2530] text-white/50 border-white/10'
+                            }`}
+                          >
+                            {item.status}
                           </span>
-                          {item.error && (
-                            <span className="text-[10px] text-rose-400 block max-w-[180px] truncate mt-0.5">
-                              ⚠️ {item.error}
-                            </span>
-                          )}
-                        </td>
 
-                        <td className="p-2.5">
-                          <span className="px-2 py-0.5 rounded bg-[#0d2530] text-slate-200 text-[10px] border border-white/10">
-                            {item.assignedVariation.title}
-                          </span>
-                        </td>
-
-                        <td className="p-2.5 text-right">
-                          <div className="flex items-center justify-end gap-1.5">
-                            <span
-                              className={`px-2 py-0.5 rounded text-[10px] uppercase font-bold border ${
-                                item.status === 'sent'
-                                  ? 'bg-[#10b981]/20 text-[#10b981] border-[#10b981]/40'
-                                  : item.status === 'sending'
-                                  ? 'bg-[#f05a28]/20 text-[#ff8c5a] border-[#f05a28]/40 animate-pulse'
-                                  : item.status === 'failed'
-                                  ? 'bg-rose-500/20 text-rose-400 border-rose-500/40'
-                                  : 'bg-[#0d2530] text-white/50 border-white/10'
-                              }`}
+                          {/* Individual Retry button on failed rows */}
+                          {item.status === 'failed' && executionState.status !== 'running' && (
+                            <button
+                              type="button"
+                              onClick={() => handleRetrySingle(item.id)}
+                              disabled={isRetrying}
+                              className="p-1 rounded bg-rose-500/20 hover:bg-rose-500/40 text-rose-300 border border-rose-500/30 text-[10px] transition-all cursor-pointer flex items-center gap-0.5"
+                              title="Resend message to this number now"
                             >
-                              {item.status}
-                            </span>
-
-                            {/* Individual Retry button on failed rows */}
-                            {item.status === 'failed' && executionState.status !== 'running' && (
-                              <button
-                                onClick={() => handleRetrySingle(item.id)}
-                                disabled={isRetrying}
-                                className="p-1 rounded bg-rose-500/20 hover:bg-rose-500/40 text-rose-300 border border-rose-500/30 text-[10px] transition-all cursor-pointer flex items-center gap-0.5"
-                                title="Resend message to this number now"
-                              >
-                                {isRetrying ? (
-                                  <RefreshCw className="w-3 h-3 animate-spin" />
-                                ) : (
-                                  <RotateCcw className="w-3 h-3" />
-                                )}
-                                <span>Retry</span>
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+                              {isRetrying ? (
+                                <RefreshCw className="w-3 h-3 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                              ) : (
+                                <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                              )}
+                              <span>Retry</span>
+                            </button>
+                          )}
+                        </div>
+                      );
+                    },
+                  },
+                ]}
+              />
             )}
           </div>
         </div>
@@ -736,11 +762,18 @@ export function AutomationMonitorSection({
             ) : (
               executionState.logs.map((log) => {
                 const timeStr = new Date(log.timestamp).toLocaleTimeString();
+                const severity = LOG_SEVERITY_META[log.type] ?? LOG_SEVERITY_META.info;
                 return (
                   <div key={log.id} className="flex items-start gap-2">
                     <span className="text-white/40 text-[10px] shrink-0 font-mono">
                       [{timeStr}]
                     </span>
+                    <StatusBadge
+                      variant={severity.variant}
+                      label={severity.tag}
+                      size="xs"
+                      className="shrink-0"
+                    />
                     <span
                       className={`break-all ${
                         log.type === 'success'

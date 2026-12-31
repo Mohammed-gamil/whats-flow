@@ -423,7 +423,7 @@ export function BulkGroupGenerator({ sessions, selectedSessionId }: BulkGroupGen
             disabled={isRunning || !groupName.trim() || !rawText.trim()}
             className="w-full py-3 text-xs font-bold rounded-xl bg-brand-gradient hover:opacity-90 text-white shadow-brand-glow disabled:opacity-40 transition-all flex items-center justify-center gap-2"
           >
-            {isRunning ? <RefreshCw className="w-4 h-4 animate-spin" /> : <FolderPlus className="w-4 h-4" />}
+            {isRunning ? <RefreshCw className="w-4 h-4 animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <FolderPlus className="w-4 h-4" aria-hidden="true" />}
             <span>{isRunning ? `Generating Group (Waiting ${countdown}s)...` : 'Create Group & Populate Members'}</span>
           </button>
         </div>
@@ -443,7 +443,7 @@ export function BulkGroupGenerator({ sessions, selectedSessionId }: BulkGroupGen
 
             {statusMessage && (
               <div className="p-2.5 rounded-lg bg-brand-gradient/20 border border-[#f05a28]/40 text-white text-xs font-mono flex items-center gap-2">
-                <RefreshCw className={`w-3.5 h-3.5 ${isRunning ? 'animate-spin text-[#ff8c5a]' : ''}`} />
+                <RefreshCw className={`w-3.5 h-3.5 ${isRunning ? 'animate-spin motion-reduce:animate-none text-[#ff8c5a]' : ''}`} aria-hidden="true" />
                 <span>{statusMessage}</span>
               </div>
             )}
@@ -461,7 +461,7 @@ export function BulkGroupGenerator({ sessions, selectedSessionId }: BulkGroupGen
                       item.status === 'added'
                         ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
                         : item.status === 'adding'
-                        ? 'bg-indigo-500/10 border-indigo-500/30 text-indigo-300 animate-pulse'
+                        ? 'bg-indigo-500/10 border-indigo-500/30 text-indigo-300 animate-pulse motion-reduce:animate-none'
                         : item.status === 'failed'
                         ? 'bg-rose-500/10 border-rose-500/30 text-rose-300'
                         : 'bg-white/5 border-white/5 text-white/50'

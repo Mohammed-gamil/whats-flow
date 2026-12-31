@@ -7,8 +7,10 @@ import {
   Trash2,
   Save,
   Check,
+  AlertCircle,
   ArrowRight,
 } from 'lucide-react';
+import { StatusBadge } from '@/components/ui/StatusBadge';
 import { SavedTemplate, MessageVariation } from '@/types/automation';
 import {
   getSavedTemplates,
@@ -166,20 +168,23 @@ export function SavedTemplatesSection({
                   )}
 
                   {/* Required variables tags */}
-                  <div className="mt-3 flex flex-wrap gap-1">
+                  <div className="mt-3 flex flex-wrap gap-1.5">
                     {template.requiredVariables.map((v) => {
                       const isPresent = csvHeaders.some((h) => h.toLowerCase() === v.toLowerCase());
                       return (
-                        <span
+                        <StatusBadge
                           key={v}
-                          className={`px-1.5 py-0.5 rounded text-[10px] font-mono border ${
-                            isPresent
-                              ? 'bg-[#10b981]/15 text-[#10b981] border-[#10b981]/30'
-                              : 'bg-rose-500/15 text-rose-300 border-rose-500/30'
-                          }`}
-                        >
-                          &#123;&#123;{v}&#125;&#125;
-                        </span>
+                          variant={isPresent ? 'success' : 'error'}
+                          label={`{{${v}}} · ${isPresent ? 'Matched' : 'Missing'}`}
+                          icon={
+                            isPresent ? (
+                              <Check className="w-3 h-3" aria-hidden="true" />
+                            ) : (
+                              <AlertCircle className="w-3 h-3" aria-hidden="true" />
+                            )
+                          }
+                          size="xs"
+                        />
                       );
                     })}
                   </div>

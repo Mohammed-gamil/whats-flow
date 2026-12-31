@@ -139,7 +139,7 @@ export function CreateSessionModal({
             >
               {loading ? (
                 <>
-                  <RefreshCw className="w-4 h-4 animate-spin" />
+                  <RefreshCw className="w-4 h-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
                   <span>Creating Session...</span>
                 </>
               ) : (

@@ -680,12 +680,6 @@ export class CsvAutomationRunner {
       // Fall back to safe defaults if SystemSetting row isn't seeded yet
     }
 
-    const dailyLimit = Math.min(
-      userDailyLimit > 0 ? userDailyLimit : licDailyLimit,
-      licDailyLimit
-    );
-    const limitedByLicense = dailyLimit === licDailyLimit && (userDailyLimit <= 0 || licDailyLimit <= userDailyLimit);
-
     const quotaCheck = await enforceDailyMessageQuota();
     const skipUnactivatedInTest =
       process.env.NODE_ENV === 'test' &&
@@ -700,6 +694,16 @@ export class CsvAutomationRunner {
         hourlySent: this.recentSendTimestamps.filter((ts) => ts >= Date.now() - 3600_000).length,
       };
     }
+
+    const effectiveLicDailyLimit =
+      skipUnactivatedInTest && licDailyLimit <= 0 ? userDailyLimit : licDailyLimit;
+    const dailyLimit = Math.min(
+      userDailyLimit > 0 ? userDailyLimit : effectiveLicDailyLimit,
+      effectiveLicDailyLimit
+    );
+    const limitedByLicense =
+      dailyLimit === effectiveLicDailyLimit &&
+      (userDailyLimit <= 0 || effectiveLicDailyLimit <= userDailyLimit);
 
     const oneHourAgo = Date.now() - 3600_000;
     this.recentSendTimestamps = this.recentSendTimestamps.filter((ts) => ts >= oneHourAgo);

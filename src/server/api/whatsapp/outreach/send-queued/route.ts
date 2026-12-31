@@ -1,9 +1,25 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { enqueueSend, drainQueueOnce } from "@/services/send-queue";
+import { enforceDailyMessageQuota } from "@/lib/license/entitlements";
 
 export async function POST(req: NextRequest) {
   try {
+    const quota = await enforceDailyMessageQuota();
+    if (!quota.allowed) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: quota.code || "DAILY_LIMIT_REACHED",
+          error: quota.error || "Daily license message limit reached.",
+          limit: quota.limit,
+          used: quota.used,
+          daysRemaining: quota.daysRemaining,
+        },
+        { status: quota.code === "DAILY_LIMIT_REACHED" ? 429 : 403 }
+      );
+    }
+
     const body = await req.json().catch(() => ({}));
     const { outreachId } = body;
 

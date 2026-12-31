@@ -4,14 +4,19 @@ import { WhatsAppService } from "@/services/whatsapp-service";
 import { formatWhatsAppPhone } from "@/lib/phone-formatter";
 import { requireValidLicense } from "@/lib/license/guard";
 import { trackEvent } from "@/lib/telemetry";
-import { enforceFeatureEntitlement, enforceSessionLimit } from "@/lib/license/entitlements";
+import {
+  enforceDailyMessageQuota,
+  enforceFeatureEntitlement,
+  enforceSessionLimit,
+  incrementDailySentCount,
+} from "@/lib/license/entitlements";
 import { assertSafeGatewayUrl } from "@/lib/gateway-url-server";
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: NextRequest) {
   try {
-    const lic = await requireValidLicense();
+    const lic = await requireValidLicense(req);
     if (!lic.valid) return lic.response;
 
     const body = await req.json().catch(() => ({}));
@@ -192,6 +197,21 @@ export async function POST(req: NextRequest) {
           );
         }
 
+        const quota = await enforceDailyMessageQuota();
+        if (!quota.allowed) {
+          return NextResponse.json(
+            {
+              success: false,
+              code: quota.code || "DAILY_LIMIT_REACHED",
+              error: quota.error || "Daily license message limit reached.",
+              limit: quota.limit,
+              used: quota.used,
+              daysRemaining: quota.daysRemaining,
+            },
+            { status: quota.code === "DAILY_LIMIT_REACHED" ? 429 : 403 }
+          );
+        }
+
         // 1. Resolve active/ready session ID from OpenWA Gateway
         const listRes = await axios.get(`${targetUrl}/sessions`, { headers, timeout: 10000, maxRedirects: 0 }).catch(() => null);
         let activeSessionId = id;
@@ -240,6 +260,8 @@ export async function POST(req: NextRequest) {
           { headers, timeout: HTTP_TIMEOUT, maxRedirects: 0 }
         );
 
+        await incrementDailySentCount(1);
+
         return NextResponse.json({ success: true, result: res.data });
       }
 
@@ -252,6 +274,21 @@ export async function POST(req: NextRequest) {
           return NextResponse.json(
             { success: false, error: "Missing required chatId or imageUrl payload" },
             { status: 400 }
+          );
+        }
+
+        const imgQuota = await enforceDailyMessageQuota();
+        if (!imgQuota.allowed) {
+          return NextResponse.json(
+            {
+              success: false,
+              code: imgQuota.code || "DAILY_LIMIT_REACHED",
+              error: imgQuota.error || "Daily license message limit reached.",
+              limit: imgQuota.limit,
+              used: imgQuota.used,
+              daysRemaining: imgQuota.daysRemaining,
+            },
+            { status: imgQuota.code === "DAILY_LIMIT_REACHED" ? 429 : 403 }
           );
         }
 
@@ -311,6 +348,8 @@ export async function POST(req: NextRequest) {
           sendPayload,
           { headers, timeout: HTTP_TIMEOUT, maxRedirects: 0 }
         );
+
+        await incrementDailySentCount(1);
 
         return NextResponse.json({ success: true, result: res.data });
       }

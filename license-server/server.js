@@ -47,7 +47,25 @@ loadEnvFile(path.join(__dirname, '.env.keys'));
 const PORT = parseInt(process.env.PORT || '4100', 10);
 const ADMIN_SECRET = process.env.ADMIN_API_SECRET || '';
 const ADMIN_PATH = (process.env.ADMIN_PATH || '/admin').replace(/\/+$/, '') || '/admin';
-const TRUST_PROXY = String(process.env.TRUST_PROXY || '').toLowerCase() === 'true';
+function parseTrustProxyHops(rawValue) {
+  if (typeof rawValue === 'boolean') return rawValue ? 1 : 0;
+  if (typeof rawValue === 'number') {
+    return Number.isInteger(rawValue) && rawValue > 0 ? rawValue : 0;
+  }
+  const normalized = String(rawValue ?? '').trim().toLowerCase();
+  if (!normalized || normalized === 'false' || normalized === '0') return 0;
+  if (normalized === 'true') return 1;
+  if (/^\d+$/.test(normalized)) {
+    const parsed = parseInt(normalized, 10);
+    return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : 0;
+  }
+  return 0;
+}
+
+const TRUST_PROXY_HOPS = parseTrustProxyHops(process.env.TRUST_PROXY);
+const IS_VERCEL =
+  String(process.env.VERCEL || '').trim().toLowerCase() === '1' ||
+  String(process.env.VERCEL || '').trim().toLowerCase() === 'true';
 const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || '')
   .split(',')
   .map((s) => s.trim())
@@ -127,11 +145,37 @@ function clearAdminFailure(ip) {
   adminFailBuckets.delete(ip);
 }
 
+function parseForwardedIps(headerValue) {
+  if (!headerValue) return [];
+  const raw = Array.isArray(headerValue) ? headerValue.join(',') : String(headerValue);
+  return raw
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+}
+
 function getClientIp(req) {
-  if (TRUST_PROXY && req.headers['x-forwarded-for']) {
-    return String(req.headers['x-forwarded-for']).split(',')[0].trim() || 'unknown';
+  const headers = req?.headers || {};
+
+  if (IS_VERCEL) {
+    const vercelHops = parseForwardedIps(headers['x-vercel-forwarded-for']);
+    if (vercelHops.length > 0) {
+      return vercelHops[vercelHops.length - 1];
+    }
+    const realIpHops = parseForwardedIps(headers['x-real-ip']);
+    if (realIpHops.length > 0) {
+      return realIpHops[realIpHops.length - 1];
+    }
   }
-  return String(req.socket?.remoteAddress || 'unknown');
+
+  if (TRUST_PROXY_HOPS > 0 && headers['x-forwarded-for']) {
+    const hops = parseForwardedIps(headers['x-forwarded-for']);
+    if (hops.length > 0) {
+      return hops[Math.max(0, hops.length - TRUST_PROXY_HOPS)];
+    }
+  }
+
+  return String(req?.socket?.remoteAddress || 'unknown');
 }
 
 function getCorsHeaders(req) {
@@ -2523,4 +2567,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { server, store, handleRequest, computeTelemetrySummary };
+module.exports = { server, store, handleRequest, computeTelemetrySummary, getClientIp, parseTrustProxyHops };

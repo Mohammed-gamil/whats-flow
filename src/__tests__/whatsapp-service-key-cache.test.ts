@@ -75,8 +75,8 @@ describe("WhatsAppService API key caching and async resolution", () => {
       Object.assign(new Error("ENOENT"), { code: "ENOENT" })
     );
 
-    // 1. Default master key
-    expect(await WhatsAppService.resolveOpenWaApiKey()).toBe("esmat_whatsapp_master_key_2026");
+    // 1. Fail-closed empty string when no file, env var, or settings key exists
+    expect(await WhatsAppService.resolveOpenWaApiKey()).toBe("");
 
     // 2. settingsApiKey beats default
     expect(await WhatsAppService.resolveOpenWaApiKey("  settings_key  ")).toBe("settings_key");

@@ -148,10 +148,10 @@ describe('CsvAutomationRunner split KV persistence and recovery', () => {
     // item_status hash cleared before starting campaign
     expect(spy.delCalls).toContain(KV_ITEM_STATUS_KEY);
 
-    // Meta writes: 1 (start) + 2*3 (sending + sent per recipient) + 1 (completed) = 8
-    // Zero writes during pacing delay start or 5s countdown ticks!
+    // Meta writes: 1 (start) + 2*3 (sending + sent per recipient) + 1 (completed)
+    // + 2 pacing delay starts + 6 checkpoint ticks (10s, 5s, 0s per 12s gap) = 16
     const metaSetCalls = spy.setCalls.filter((c) => c.key === KV_META_KEY);
-    expect(metaSetCalls).toHaveLength(8);
+    expect(metaSetCalls).toHaveLength(16);
 
     // Per-recipient hset writes: 2 per recipient (sending + sent) = 6
     const itemHsetCalls = spy.hsetCalls.filter((c) => c.key === KV_ITEM_STATUS_KEY);

@@ -26,6 +26,8 @@ import * as connectLeadsRoute from "@/app/api/whatsapp/connect-leads/route";
 import * as templatesRoute from "@/app/api/whatsapp/templates/route";
 import * as webhookRoute from "@/app/api/whatsapp/webhook/route";
 import * as webhookUseCase from "@/application/whatsapp/process-inbound-webhook.use-case";
+import * as inboundWebhookQueue from "@/services/inbound-webhook-queue";
+import { resetKvForTesting } from "@/lib/redis";
 import { WhatsAppService } from "@/services/whatsapp-service";
 import * as chatStore from "@/lib/chat-store";
 
@@ -312,14 +314,25 @@ describe("Fail-closed authentication middleware and route guards", () => {
     });
 
     it("enforces HMAC-SHA256 verification on POST /api/whatsapp/webhook and fails closed without secret", async () => {
-      const processSpy = jest
-        .spyOn(webhookUseCase, "processInboundWebhook")
-        .mockResolvedValue({ success: true, ignored: true });
+      process.env.WHATSAPP_WORKER_DISABLED = "true";
+      resetKvForTesting();
+      inboundWebhookQueue.resetInboundWorkerForTesting();
+      const enqueueSpy = jest
+        .spyOn(inboundWebhookQueue, "enqueueInboundWebhook")
+        .mockResolvedValue({
+          id: "job-1",
+          payload: {},
+          createdAt: Date.now(),
+          attempts: 0,
+        });
 
       const bodyStr = JSON.stringify({
-        event: "session.status",
-        session: "sales-agent-1",
-        payload: { status: "WORKING" },
+        event: "message",
+        data: {
+          id: "auth-mw-msg-1",
+          from: "201001234567@c.us",
+          body: "Hello from signed webhook",
+        },
       });
 
       // Missing signature -> 401
@@ -331,9 +344,9 @@ describe("Fail-closed authentication middleware and route guards", () => {
         })
       );
       expect(unauthWebhook.status).toBe(401);
-      expect(processSpy).not.toHaveBeenCalled();
+      expect(enqueueSpy).not.toHaveBeenCalled();
 
-      // Valid HMAC signature -> 200
+      // Valid HMAC signature -> 202 queued asynchronously
       const validSig = `sha256=${crypto
         .createHmac("sha256", TEST_WEBHOOK_SECRET)
         .update(bodyStr, "utf8")
@@ -348,10 +361,10 @@ describe("Fail-closed authentication middleware and route guards", () => {
           body: bodyStr,
         })
       );
-      expect(validWebhook.status).toBe(200);
-      expect(processSpy).toHaveBeenCalledTimes(1);
+      expect(validWebhook.status).toBe(202);
+      expect(enqueueSpy).toHaveBeenCalledTimes(1);
 
-      // Missing WHATSAPP_WEBHOOK_SECRET env -> fails closed with 401
+      // Missing WHATSAPP_WEBHOOK_SECRET env -> fails closed with 503
       delete process.env.WHATSAPP_WEBHOOK_SECRET;
       const unconfiguredWebhook = await webhookRoute.POST(
         new NextRequest("http://localhost:3000/api/whatsapp/webhook", {
@@ -363,8 +376,8 @@ describe("Fail-closed authentication middleware and route guards", () => {
           body: bodyStr,
         })
       );
-      expect(unconfiguredWebhook.status).toBe(401);
-      expect(processSpy).toHaveBeenCalledTimes(1);
+      expect(unconfiguredWebhook.status).toBe(503);
+      expect(enqueueSpy).toHaveBeenCalledTimes(1);
     });
   });
 

@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import http from "http";
 import type { AddressInfo } from "net";
 import axios from "axios";
@@ -8,6 +9,9 @@ import {
   validateSafeMediaUrl,
 } from "@/lib/safe-media-url";
 import { VoiceTranscriptionService } from "@/services/voice-transcription-service";
+import { ProcessInboundWebhookUseCase } from "@/application/whatsapp/process-inbound-webhook.use-case";
+import { resetInboundWorkerForTesting } from "@/services/inbound-webhook-queue";
+import { resetKvForTesting } from "@/lib/redis";
 import { POST } from "@/app/api/whatsapp/webhook/route";
 
 function startServer(
@@ -313,31 +317,54 @@ describe("POST /api/whatsapp/webhook voice mediaUrl SSRF regression", () => {
 
     try {
       process.env.OPENAI_API_KEY = "test-openai-key";
+      process.env.WHATSAPP_WEBHOOK_SECRET = "test-voice-ssrf-secret-2026";
+      process.env.WHATSAPP_WORKER_DISABLED = "true";
       delete process.env.DEEPGRAM_API_KEY;
       delete process.env.OPENWA_URL;
       delete process.env.OPENWA_GATEWAY_URL;
+      resetInboundWorkerForTesting();
+      resetKvForTesting();
 
       const targetUrl = `http://127.0.0.1:${port}/voice-media-check`;
+      const payload = {
+        event: "message.received",
+        data: {
+          from: "201000000000@s.whatsapp.net",
+          fromMe: false,
+          type: "audio",
+          body: "",
+          mediaUrl: targetUrl,
+        },
+      };
+      const rawBody = JSON.stringify(payload);
+      const signature = `sha256=${crypto
+        .createHmac("sha256", process.env.WHATSAPP_WEBHOOK_SECRET)
+        .update(rawBody, "utf8")
+        .digest("hex")}`;
+
       const req = new NextRequest("http://localhost:3000/api/whatsapp/webhook", {
         method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          event: "message.received",
-          data: {
-            from: "201000000000@s.whatsapp.net",
-            fromMe: false,
-            type: "audio",
-            body: "",
-            mediaUrl: targetUrl,
-          },
-        }),
+        headers: {
+          "content-type": "application/json",
+          "x-openwa-signature": signature,
+        },
+        body: rawBody,
       });
 
       const response = await POST(req);
       const json = await response.json();
 
-      expect(response.status).toBe(200);
+      expect(response.status).toBe(202);
       expect(json).toEqual({
+        success: true,
+        status: "queued",
+      });
+
+      const execResult = await ProcessInboundWebhookUseCase.execute({
+        payload,
+        skipDedupe: true,
+      });
+      expect(execResult).toEqual({
         success: true,
         status: "voice_invalid_media_url",
       });

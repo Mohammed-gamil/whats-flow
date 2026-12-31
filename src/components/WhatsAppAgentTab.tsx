@@ -635,7 +635,7 @@ export function WhatsAppAgentTab() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.success) {
-        alert(data.error || `Failed to save settings (HTTP ${res.status})`);
+        showError(data.error || `Failed to save settings (HTTP ${res.status})`);
         return;
       }
       if (data.settings) {
@@ -651,7 +651,7 @@ export function WhatsAppAgentTab() {
       showStatus('WhatsApp AI Settings saved.');
     } catch (e: any) {
       console.error(e);
-      alert(e?.message || 'Failed to save settings.');
+      showError(e?.message || 'Failed to save settings.');
     }
   };
 

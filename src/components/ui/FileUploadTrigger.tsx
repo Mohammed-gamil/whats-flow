@@ -14,6 +14,10 @@ export interface FileUploadTriggerProps {
   onFileSelect: (file: File) => void;
   /** Optional explicit accessible name for the trigger button. */
   ariaLabel?: string;
+  /** Optional aria-invalid attribute forwarded to the underlying file input. */
+  ariaInvalid?: boolean | 'true' | 'false';
+  /** Optional aria-describedby attribute forwarded to the file input and trigger button. */
+  ariaDescribedBy?: string;
   /** Optional id for the underlying file input. */
   id?: string;
   /** Content rendered inside the trigger button. */
@@ -30,6 +34,8 @@ export function FileUploadTrigger({
   disabled = false,
   onFileSelect,
   ariaLabel,
+  ariaInvalid,
+  ariaDescribedBy,
   id,
   children,
   className,
@@ -96,6 +102,8 @@ export function FileUploadTrigger({
           disabled={disabled}
           tabIndex={-1}
           aria-hidden="true"
+          aria-invalid={ariaInvalid}
+          aria-describedby={ariaDescribedBy}
           className="sr-only"
           onChange={handleInputChange}
         />
@@ -104,6 +112,7 @@ export function FileUploadTrigger({
           disabled={disabled}
           onClick={handleTriggerClick}
           aria-label={ariaLabel}
+          aria-describedby={ariaDescribedBy}
           className={cn(
             'group w-full rounded-[inherit] p-8 text-center cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f05a28] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0a191e] disabled:cursor-not-allowed',
             triggerClassName
@@ -125,6 +134,8 @@ export function FileUploadTrigger({
         disabled={disabled}
         tabIndex={-1}
         aria-hidden="true"
+        aria-invalid={ariaInvalid}
+        aria-describedby={ariaDescribedBy}
         className="sr-only"
         onChange={handleInputChange}
       />
@@ -133,6 +144,7 @@ export function FileUploadTrigger({
         disabled={disabled}
         onClick={handleTriggerClick}
         aria-label={ariaLabel}
+        aria-describedby={ariaDescribedBy}
         className={cn(
           'px-3 py-1 bg-white/10 hover:bg-white/20 text-white text-[11px] rounded-lg cursor-pointer inline-flex items-center gap-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f05a28] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0a191e] disabled:opacity-50 disabled:cursor-not-allowed',
           className

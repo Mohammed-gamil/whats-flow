@@ -144,6 +144,8 @@ export function CsvUploader({
             onFileSelect={handleFileUpload}
             disabled={isProcessing}
             ariaLabel="Upload CSV or Excel file"
+            ariaInvalid={hasValidationErrors ? 'true' : undefined}
+            ariaDescribedBy={hasValidationErrors ? 'csv-upload-errors' : undefined}
           >
             <div className="flex flex-col items-center justify-center space-y-3">
               <div className="w-12 h-12 rounded-full bg-[#0d2530] flex items-center justify-center text-[#ff8c5a] group-hover:scale-110 transition-transform">

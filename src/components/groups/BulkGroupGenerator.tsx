@@ -410,7 +410,7 @@ export function BulkGroupGenerator({ sessions, selectedSessionId }: BulkGroupGen
         <div className="space-y-4">
           {/* Group Details Input */}
           <div className="space-y-3 p-4 rounded-xl bg-[#081419] border border-white/10">
-            <FormField label="Group Name *:" labelClassName="text-white">
+            <FormField id="bulk-group-name-input" label="Group Name *:" labelClassName="text-white">
               <input
                 id="bulk-group-name-input"
                 type="text"
@@ -446,6 +446,7 @@ export function BulkGroupGenerator({ sessions, selectedSessionId }: BulkGroupGen
 
           {/* Members List Upload */}
           <FormField
+            id="bulk-group-members-input"
             label={
               <>
                 <Users className="w-4 h-4 text-[#ff8c5a]" aria-hidden="true" />

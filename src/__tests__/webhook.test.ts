@@ -26,6 +26,7 @@ import { prisma } from "@/lib/prisma";
 import { getKv, resetKvForTesting } from "@/lib/redis";
 import * as chatStore from "@/lib/chat-store";
 import * as sendQueue from "@/services/send-queue";
+import * as safeMediaUrl from "@/lib/safe-media-url";
 import * as leadQualifier from "@/services/whatsapp-lead-qualifier";
 import { queueDepth as sendQueueDepth } from "@/services/send-queue";
 
@@ -37,13 +38,18 @@ function makeWebhookRequest(
   payload: Record<string, any>,
   headers: Record<string, string> = {}
 ): NextRequest {
+  const rawBody = JSON.stringify(payload);
+  const secret = process.env.WHATSAPP_WEBHOOK_SECRET?.trim();
   return new NextRequest("http://localhost/api/whatsapp/webhook", {
     method: "POST",
     headers: {
       "content-type": "application/json",
+      ...(secret && !headers["x-openwa-signature"] && !headers["X-OpenWA-Signature"]
+        ? { "x-openwa-signature": signPayload(rawBody, secret) }
+        : {}),
       ...headers,
     },
-    body: JSON.stringify(payload),
+    body: rawBody,
   });
 }
 
@@ -319,8 +325,12 @@ describe('POST /api/whatsapp/webhook signature verification', () => {
   let outreachCreateSpy: jest.SpyInstance;
   let messageCreateSpy: jest.SpyInstance;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     process.env.WHATSAPP_WEBHOOK_SECRET = TEST_SECRET;
+    process.env.WHATSAPP_WORKER_DISABLED = "true";
+    resetInboundWorkerForTesting();
+    resetKvForTesting();
+    await getKv();
     executeSpy = jest
       .spyOn(ProcessInboundWebhookUseCase, 'execute')
       .mockResolvedValue({ success: true, status: 'processed', outreachId: 'outreach-1' });
@@ -435,7 +445,7 @@ describe('POST /api/whatsapp/webhook signature verification', () => {
     expect(executeSpy).not.toHaveBeenCalled();
   });
 
-  it('returns 200 and forwards payload and x-openwa-idempotency-key when validly signed', async () => {
+  it('returns 202 and enqueues payload with x-openwa-idempotency-key when validly signed', async () => {
     const rawBody = JSON.stringify(samplePayload);
     const req = new NextRequest('http://127.0.0.1:3000/api/whatsapp/webhook', {
       method: 'POST',
@@ -448,11 +458,15 @@ describe('POST /api/whatsapp/webhook signature verification', () => {
     });
 
     const res = await POST(req);
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(202);
     const json = await res.json();
-    expect(json).toEqual({ success: true, status: 'processed', outreachId: 'outreach-1' });
-    expect(executeSpy).toHaveBeenCalledTimes(1);
-    expect(executeSpy).toHaveBeenCalledWith({
+    expect(json).toEqual({ success: true, status: 'queued' });
+    expect(executeSpy).not.toHaveBeenCalled();
+    expect(await inboundQueueDepth()).toBe(1);
+    const kv = await getKv();
+    const queuedRaw = await kv.lpop(INBOUND_QUEUE_KEY);
+    expect(queuedRaw).toBeTruthy();
+    expect(JSON.parse(queuedRaw!)).toMatchObject({
       payload: samplePayload,
       idempotencyKey: 'idem-key-123',
     });
@@ -546,7 +560,10 @@ describe('WhatsAppService.ensureWebhook secret registration', () => {
 });
 
 describe("POST /api/whatsapp/webhook (Redis inbound queue)", () => {
+  const originalSecret = process.env.WHATSAPP_WEBHOOK_SECRET;
+
   beforeEach(async () => {
+    process.env.WHATSAPP_WEBHOOK_SECRET = "test-queue-webhook-secret-2026";
     process.env.WHATSAPP_WORKER_DISABLED = "true";
     process.env.REDIS_HOST = "127.0.0.1";
     process.env.REDIS_PORT = "1";
@@ -560,6 +577,11 @@ describe("POST /api/whatsapp/webhook (Redis inbound queue)", () => {
   afterEach(() => {
     resetInboundWorkerForTesting();
     jest.restoreAllMocks();
+    if (originalSecret === undefined) {
+      delete process.env.WHATSAPP_WEBHOOK_SECRET;
+    } else {
+      process.env.WHATSAPP_WEBHOOK_SECRET = originalSecret;
+    }
   });
 
   it("returns HTTP 202 in under 100ms without awaiting 2000ms transcription or LLM calls", async () => {
@@ -723,7 +745,10 @@ describe("POST /api/whatsapp/webhook (Redis inbound queue)", () => {
 });
 
 describe("inbound webhook worker integration", () => {
+  const originalSecret = process.env.WHATSAPP_WEBHOOK_SECRET;
+
   beforeEach(async () => {
+    process.env.WHATSAPP_WEBHOOK_SECRET = "test-worker-webhook-secret-2026";
     process.env.WHATSAPP_WORKER_DISABLED = "true";
     process.env.REDIS_HOST = "127.0.0.1";
     process.env.REDIS_PORT = "1";
@@ -736,9 +761,21 @@ describe("inbound webhook worker integration", () => {
   afterEach(() => {
     resetInboundWorkerForTesting();
     jest.restoreAllMocks();
+    if (originalSecret === undefined) {
+      delete process.env.WHATSAPP_WEBHOOK_SECRET;
+    } else {
+      process.env.WHATSAPP_WEBHOOK_SECRET = originalSecret;
+    }
   });
 
   it("drains queued voice webhook end-to-end: transcribes, persists messages, generates AI reply, and enqueues outbound send", async () => {
+    jest.spyOn(safeMediaUrl, "validateSafeMediaUrl").mockResolvedValue({
+      ok: true,
+      url: new URL("https://example.com/pricing-question.ogg"),
+      pinnedAddress: "157.240.22.54",
+      pinnedFamily: 4,
+      isConfiguredGateway: false,
+    } as any);
     const transcribeSpy = jest
       .spyOn(VoiceTranscriptionService, "transcribeUrl")
       .mockResolvedValue("What is your pricing?");
@@ -794,7 +831,11 @@ describe("inbound webhook worker integration", () => {
     );
     expect(aiSpy).toHaveBeenCalledWith(
       "outreach-int-1",
-      "[Voice message transcribed]: What is your pricing?"
+      "[Voice message transcribed]: What is your pricing?",
+      expect.objectContaining({
+        outreach: expect.objectContaining({ id: "outreach-int-1" }),
+        settings: expect.objectContaining({ autoReply: true }),
+      })
     );
 
     // Inbound + outbound messages persisted

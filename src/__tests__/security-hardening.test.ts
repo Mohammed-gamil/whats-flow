@@ -75,6 +75,7 @@ describe("Security Hardening: Fail-Closed Secrets, Networking, SSRF Guard, and N
         });
       });
       process.env.OPENWA_GATEWAY_URL = `http://127.0.0.1:${port}`;
+      process.env.AUTH_API_TOKEN = "test_proxy_auth_token_2026";
     });
 
     afterEach(async () => {
@@ -86,7 +87,10 @@ describe("Security Hardening: Fail-Closed Secrets, Networking, SSRF Guard, and N
 
       const req = new NextRequest("http://127.0.0.1/api/whatsapp/sessions-proxy", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer test_proxy_auth_token_2026",
+        },
         body: JSON.stringify({ action: "list" }),
       });
 
@@ -102,7 +106,10 @@ describe("Security Hardening: Fail-Closed Secrets, Networking, SSRF Guard, and N
 
       const req = new NextRequest("http://127.0.0.1/api/whatsapp/sessions-proxy", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer test_proxy_auth_token_2026",
+        },
         body: JSON.stringify({ action: "list" }),
       });
 

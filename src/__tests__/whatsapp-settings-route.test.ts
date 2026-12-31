@@ -110,7 +110,7 @@ describe("/api/whatsapp/settings route redaction & validation", () => {
     const getBody = await getRes.json();
     expect(getBody.success).toBe(true);
     expect(getBody.settings?.apiKey).toBeUndefined();
-    expect(getBody.settings?.hasApiKey).toBe(false);
+    expect(getBody.settings?.hasApiKey).toBe(true);
     expect(JSON.stringify(getBody)).not.toContain(CANARY_ENV_KEY);
     expect(mockCreate).toHaveBeenCalledWith(
       expect.objectContaining({

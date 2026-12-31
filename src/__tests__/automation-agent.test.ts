@@ -362,6 +362,10 @@ describe('Automation Runner Pagination, Legacy KV Normalization & Split KV Persi
   });
 
   it('should paginate GET /api/whatsapp/automation-runner under 50 KB for 5,000 rows and support filter & export modes', async () => {
+    const prevAuthToken = process.env.AUTH_API_TOKEN;
+    process.env.AUTH_API_TOKEN = 'test-automation-auth-token';
+    const authHeaders = { Authorization: 'Bearer test-automation-auth-token' };
+    try {
     const queue = Array.from({ length: 5000 }, (_, i) => {
       const status = i < 1200 ? 'sent' : i < 1350 ? 'failed' : 'queued';
       return {
@@ -396,7 +400,8 @@ describe('Automation Runner Pagination, Legacy KV Normalization & Split KV Persi
 
     // Default poll: should return at most 50 items and stay under 50 KB
     const defaultReq = new NextRequest(
-      'http://localhost/api/whatsapp/automation-runner?filter=all&page=1&pageSize=50'
+      'http://localhost/api/whatsapp/automation-runner?filter=all&page=1&pageSize=50',
+      { headers: authHeaders }
     );
     const defaultRes = await getAutomationRunner(defaultReq);
     const defaultBody = await defaultRes.json();
@@ -418,7 +423,8 @@ describe('Automation Runner Pagination, Legacy KV Normalization & Split KV Persi
 
     // Filtered page: failed page 2
     const failedReq = new NextRequest(
-      'http://localhost/api/whatsapp/automation-runner?filter=failed&page=2&pageSize=50'
+      'http://localhost/api/whatsapp/automation-runner?filter=failed&page=2&pageSize=50',
+      { headers: authHeaders }
     );
     const failedRes = await getAutomationRunner(failedReq);
     const failedBody = await failedRes.json();
@@ -433,7 +439,8 @@ describe('Automation Runner Pagination, Legacy KV Normalization & Split KV Persi
 
     // Export all
     const exportAllReq = new NextRequest(
-      'http://localhost/api/whatsapp/automation-runner?export=all'
+      'http://localhost/api/whatsapp/automation-runner?export=all',
+      { headers: authHeaders }
     );
     const exportAllRes = await getAutomationRunner(exportAllReq);
     const exportAllBody = await exportAllRes.json();
@@ -441,7 +448,8 @@ describe('Automation Runner Pagination, Legacy KV Normalization & Split KV Persi
 
     // Export failed
     const exportFailedReq = new NextRequest(
-      'http://localhost/api/whatsapp/automation-runner?export=failed'
+      'http://localhost/api/whatsapp/automation-runner?export=failed',
+      { headers: authHeaders }
     );
     const exportFailedRes = await getAutomationRunner(exportFailedReq);
     const exportFailedBody = await exportFailedRes.json();
@@ -451,7 +459,7 @@ describe('Automation Runner Pagination, Legacy KV Normalization & Split KV Persi
     // POST pause returns paginated first page, not all 5,000 items
     const pauseReq = new NextRequest('http://localhost/api/whatsapp/automation-runner', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
       body: JSON.stringify({ action: 'pause' }),
     });
     const pauseRes = await postAutomationRunner(pauseReq);
@@ -459,6 +467,13 @@ describe('Automation Runner Pagination, Legacy KV Normalization & Split KV Persi
     expect(pauseBody.success).toBe(true);
     expect(pauseBody.state.queue.length).toBe(50);
     expect(pauseBody.state.totalRecipients).toBe(5000);
+    } finally {
+      if (prevAuthToken === undefined) {
+        delete process.env.AUTH_API_TOKEN;
+      } else {
+        process.env.AUTH_API_TOKEN = prevAuthToken;
+      }
+    }
   });
 
   it('should write only wa:csv_automation:meta during pacing countdown ticks without rewriting wa:csv_automation:queue', async () => {

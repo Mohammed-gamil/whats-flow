@@ -76,10 +76,12 @@ describe("Settings API Authentication, Validation, and Secret Redaction", () => 
     jest.clearAllMocks();
     process.env = {
       ...originalEnv,
-      ADMIN_API_TOKEN: "super-secret-admin-token-2026",
+      AUTH_API_TOKEN: "super-secret-admin-token-2026",
       OPENWA_URL: "http://localhost:2785",
       OPENWA_API_KEY: "openwa-secret-key-xyz",
     };
+    delete process.env.AUTH_SESSION_SECRET;
+    delete process.env.ADMIN_API_TOKEN;
     delete process.env.ALLOWED_GATEWAY_HOSTS;
     delete process.env.OPENWA_GATEWAY_URL;
     delete process.env.SETTINGS_ADMIN_TOKEN;
@@ -137,7 +139,9 @@ describe("Settings API Authentication, Validation, and Secret Redaction", () => 
       expect(mockedPrisma.whatsAppSetting.upsert).not.toHaveBeenCalled();
     });
 
-    it("fails closed with 401 when no server admin token is configured", async () => {
+    it("fails closed with 401 when no server auth token is configured", async () => {
+      delete process.env.AUTH_API_TOKEN;
+      delete process.env.AUTH_SESSION_SECRET;
       delete process.env.ADMIN_API_TOKEN;
       delete process.env.SETTINGS_ADMIN_TOKEN;
       delete process.env.API_MASTER_KEY;
@@ -169,10 +173,18 @@ describe("Settings API Authentication, Validation, and Secret Redaction", () => 
       expect(json.settings.gatewayUrl).toBe("http://localhost:2785");
     });
 
-    it("accepts X-Admin-Token header and redacts apiKey on POST", async () => {
-      const res = await POST(
+    it("rejects legacy X-Admin-Token header and redacts apiKey on authenticated Bearer POST", async () => {
+      const legacyRes = await POST(
         createRequest("POST", {
           headers: { "X-Admin-Token": "super-secret-admin-token-2026" },
+          body: { delaySeconds: 12 },
+        })
+      );
+      expect(legacyRes.status).toBe(401);
+
+      const res = await POST(
+        createRequest("POST", {
+          headers: { Authorization: "Bearer super-secret-admin-token-2026" },
           body: {
             systemPrompt: "Updated B2B consultant prompt",
             delaySeconds: 12,

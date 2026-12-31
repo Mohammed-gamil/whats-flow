@@ -95,6 +95,7 @@ export function CreateSessionModal({
         {/* Form */}
         <form onSubmit={handleSubmit} className="space-y-4">
           <FormField
+            id="session-name-input"
             label="Session Name * (Alphanumeric & Hyphens only)"
             helperText="3 to 50 characters. Used as unique identifier on the gateway."
           >

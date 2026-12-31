@@ -47,8 +47,21 @@ function makeOutreachRow(idx: number, status = "sent", messageCount = 1) {
 }
 
 describe("WhatsAppService outreach pagination & on-demand thread loading", () => {
+  const TEST_AUTH_TOKEN = "test_outreach_page_auth_token_2026";
+  const authHeaders = { Authorization: `Bearer ${TEST_AUTH_TOKEN}` };
+  const prevAuthToken = process.env.AUTH_API_TOKEN;
+
   beforeEach(() => {
     jest.clearAllMocks();
+    process.env.AUTH_API_TOKEN = TEST_AUTH_TOKEN;
+  });
+
+  afterAll(() => {
+    if (prevAuthToken === undefined) {
+      delete process.env.AUTH_API_TOKEN;
+    } else {
+      process.env.AUTH_API_TOKEN = prevAuthToken;
+    }
   });
 
   describe("WhatsAppService.getOutreaches", () => {
@@ -156,7 +169,9 @@ describe("WhatsAppService outreach pagination & on-demand thread loading", () =>
       mockFindMany.mockResolvedValue([makeOutreachRow(1, "queued", 1)]);
       mockCount.mockResolvedValue(1);
 
-      const req = new NextRequest("http://localhost:3000/api/whatsapp/outreach");
+      const req = new NextRequest("http://localhost:3000/api/whatsapp/outreach", {
+        headers: authHeaders,
+      });
       const res = await getOutreachList(req);
       const body = await res.json();
 
@@ -181,7 +196,8 @@ describe("WhatsAppService outreach pagination & on-demand thread loading", () =>
       mockCount.mockResolvedValue(4);
 
       const req = new NextRequest(
-        "http://localhost:3000/api/whatsapp/outreach?limit=2&cursor=outreach_2"
+        "http://localhost:3000/api/whatsapp/outreach?limit=2&cursor=outreach_2",
+        { headers: authHeaders }
       );
       const res = await getOutreachList(req);
       const body = await res.json();
@@ -197,7 +213,8 @@ describe("WhatsAppService outreach pagination & on-demand thread loading", () =>
     it("rejects invalid limit query parameters with 400", async () => {
       for (const bad of ["abc", "0", "-5", "12.5"]) {
         const req = new NextRequest(
-          `http://localhost:3000/api/whatsapp/outreach?limit=${encodeURIComponent(bad)}`
+          `http://localhost:3000/api/whatsapp/outreach?limit=${encodeURIComponent(bad)}`,
+          { headers: authHeaders }
         );
         const res = await getOutreachList(req);
         const body = await res.json();
@@ -211,7 +228,9 @@ describe("WhatsAppService outreach pagination & on-demand thread loading", () =>
     it("returns 200 with ordered messages and no session for valid ID", async () => {
       mockFindUnique.mockResolvedValue(makeOutreachRow(9, "replied", 4));
 
-      const req = new NextRequest("http://localhost:3000/api/whatsapp/outreach/outreach_9");
+      const req = new NextRequest("http://localhost:3000/api/whatsapp/outreach/outreach_9", {
+        headers: authHeaders,
+      });
       const res = await getOutreachDetail(req, {
         params: Promise.resolve({ id: "outreach_9" }),
       });
@@ -229,7 +248,9 @@ describe("WhatsAppService outreach pagination & on-demand thread loading", () =>
     it("returns 404 for unknown outreach ID", async () => {
       mockFindUnique.mockResolvedValue(null);
 
-      const req = new NextRequest("http://localhost:3000/api/whatsapp/outreach/missing_id");
+      const req = new NextRequest("http://localhost:3000/api/whatsapp/outreach/missing_id", {
+        headers: authHeaders,
+      });
       const res = await getOutreachDetail(req, {
         params: Promise.resolve({ id: "missing_id" }),
       });

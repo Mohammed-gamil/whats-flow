@@ -49,9 +49,13 @@ describe("Bulk outreach HTTP routes (async enqueue-and-wake)", () => {
   let kv: MemoryKv;
   const outreachDb = new Map<string, any>();
 
+  const TEST_AUTH_TOKEN = "test_outreach_auth_token_2026";
+  const authHeaders = { Authorization: `Bearer ${TEST_AUTH_TOKEN}` };
+
   beforeEach(() => {
     jest.clearAllMocks();
     process.env.WHATSAPP_WORKER_DISABLED = "true";
+    process.env.AUTH_API_TOKEN = TEST_AUTH_TOKEN;
     stopSendWorkerForTesting();
     kv = new MemoryKv();
     setKvForTesting(kv);
@@ -113,6 +117,7 @@ describe("Bulk outreach HTTP routes (async enqueue-and-wake)", () => {
 
   afterEach(() => {
     delete process.env.WHATSAPP_WORKER_DISABLED;
+    delete process.env.AUTH_API_TOKEN;
     stopSendWorkerForTesting();
     resetKvForTesting();
     jest.restoreAllMocks();
@@ -122,7 +127,7 @@ describe("Bulk outreach HTTP routes (async enqueue-and-wake)", () => {
     const leadIds = Array.from({ length: 20 }, (_, i) => `2015000000${String(i).padStart(2, "0")}`);
     const req = new NextRequest("http://localhost:3000/api/whatsapp/connect-leads", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...authHeaders },
       body: JSON.stringify({
         leadIds,
         leadType: "maps_lead",
@@ -165,7 +170,7 @@ describe("Bulk outreach HTTP routes (async enqueue-and-wake)", () => {
 
     const req1 = new NextRequest("http://localhost:3000/api/whatsapp/outreach/send-queued", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...authHeaders },
       body: JSON.stringify({}),
     });
 
@@ -192,7 +197,7 @@ describe("Bulk outreach HTTP routes (async enqueue-and-wake)", () => {
     // Immediate duplicate request does not double-enqueue in-flight items
     const req2 = new NextRequest("http://localhost:3000/api/whatsapp/outreach/send-queued", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...authHeaders },
       body: JSON.stringify({}),
     });
     const res2 = await sendQueuedPost(req2);

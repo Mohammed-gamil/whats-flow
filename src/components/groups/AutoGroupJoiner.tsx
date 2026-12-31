@@ -255,6 +255,7 @@ export function AutoGroupJoiner({ sessions, selectedSessionId }: AutoGroupJoiner
         {/* Input Column */}
         <div className="space-y-4">
           <FormField
+            id="group-invite-links-input"
             label={
               <>
                 <Link className="w-4 h-4 text-[#ff8c5a]" aria-hidden="true" />

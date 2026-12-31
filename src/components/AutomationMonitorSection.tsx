@@ -475,7 +475,7 @@ export function AutomationMonitorSection({
         const res = await fetch('/api/whatsapp/automation-runner?export=all');
         const data = await res.json().catch(() => ({}));
         if (!data.success || !data.state || !Array.isArray(data.state.queue)) {
-          alert(data.error || 'Failed to export campaign report.');
+          showError(data.error || 'Failed to export campaign report.');
           return;
         }
         items = data.state.queue;
@@ -526,14 +526,14 @@ export function AutomationMonitorSection({
         const res = await fetch('/api/whatsapp/automation-runner?export=failed');
         const data = await res.json().catch(() => ({}));
         if (!data.success || !data.state || !Array.isArray(data.state.queue)) {
-          alert(data.error || 'Failed to export failed recipients.');
+          showError(data.error || 'Failed to export failed recipients.');
           return;
         }
         failedItems = data.state.queue;
       }
 
       if (failedItems.length === 0) {
-        alert('No failed recipients to export.');
+        showStatus('No failed recipients to export.');
         return;
       }
 

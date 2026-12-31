@@ -919,13 +919,49 @@ CRITICAL LANGUAGE & EGYPTIAN/ARABIC RULE:
     );
   }
 
-  static async getOutreaches() {
-    return prisma.whatsAppOutreach.findMany({
+  static async getOutreaches(options: { limit?: number; cursor?: string } = {}) {
+    const rawLimit = options.limit;
+    const limit =
+      typeof rawLimit === "number" && Number.isFinite(rawLimit) && rawLimit >= 1
+        ? Math.min(Math.floor(rawLimit), 100)
+        : 50;
+    const cursor = options.cursor?.trim() || undefined;
+
+    const [rows, queuedCount] = await Promise.all([
+      prisma.whatsAppOutreach.findMany({
+        take: limit + 1,
+        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+        include: {
+          messages: {
+            orderBy: { createdAt: "desc" },
+            take: 1,
+          },
+        },
+        orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+      }),
+      prisma.whatsAppOutreach.count({
+        where: { status: "queued" },
+      }),
+    ]);
+
+    const hasMore = rows.length > limit;
+    const outreaches = hasMore ? rows.slice(0, limit) : rows;
+    const nextCursor = hasMore ? outreaches[outreaches.length - 1].id : null;
+
+    return {
+      outreaches,
+      nextCursor,
+      hasMore,
+      queuedCount,
+    };
+  }
+
+  static async getOutreachById(id: string) {
+    return prisma.whatsAppOutreach.findUnique({
+      where: { id },
       include: {
         messages: { orderBy: { createdAt: "asc" } },
-        session: true,
       },
-      orderBy: { updatedAt: "desc" },
     });
   }
 

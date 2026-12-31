@@ -1,7 +1,7 @@
 'use client';
 
 import { apiFetch } from '@/lib/api-client';
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import {
   MessageSquare,
   QrCode,
@@ -56,7 +56,6 @@ interface WhatsAppOutreach {
     senderJid: string;
     createdAt: string;
   }[];
-  session: WhatsAppSession;
 }
 
 function timeAgo(dateStr: string) {
@@ -73,8 +72,13 @@ function timeAgo(dateStr: string) {
 export function WhatsAppAgentTab() {
   const [sessions, setSessions] = useState<WhatsAppSession[]>([]);
   const [outreaches, setOutreaches] = useState<WhatsAppOutreach[]>([]);
+  const [totalQueuedCount, setTotalQueuedCount] = useState<number | null>(null);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [selectedOutreach, setSelectedOutreach] = useState<WhatsAppOutreach | null>(null);
+  const selectedOutreachIdRef = useRef<string | null>(null);
   const [replyText, setReplyText] = useState('');
   const [sending, setSending] = useState(false);
   const [dispatchingBatch, setDispatchingBatch] = useState(false);
@@ -168,30 +172,111 @@ export function WhatsAppAgentTab() {
     slangEnabled: true,
   });
 
-  const buildSettingsAuthHeaders = () => {
+  const buildSettingsAuthHeaders = useCallback(() => {
     const headers: Record<string, string> = {};
     if (adminToken.trim()) {
       headers['Authorization'] = `Bearer ${adminToken.trim()}`;
     }
     return headers;
-  };
+  }, [adminToken]);
 
-  const loadData = async () => {
-    setLoading(true);
+  const loadOutreachThread = useCallback(async (outreachId: string) => {
     try {
-      const [sessRes, outRes, setRes] = await Promise.all([
-        apiFetch('/api/whatsapp/sessions').then((r) => r.json()),
-        apiFetch('/api/whatsapp/outreach').then((r) => r.json()),
-        apiFetch('/api/whatsapp/settings', {
-          headers: buildSettingsAuthHeaders(),
-          credentials: 'same-origin',
-        })
-          .then((r) => r.json())
-          .catch(() => ({ success: false })),
-      ]);
+      const res = await apiFetch(`/api/whatsapp/outreach/${outreachId}`).then((r) => r.json());
+      if (res.success && res.outreach && selectedOutreachIdRef.current === outreachId) {
+        setSelectedOutreach(res.outreach);
+      }
+    } catch (e) {
+      console.error(e);
+    }
+  }, []);
 
+  const loadOutreaches = useCallback(async (options?: { silent?: boolean }) => {
+    if (!options?.silent) setLoading(true);
+    try {
+      const outRes = await fetch('/api/whatsapp/outreach').then((r) => r.json());
+      if (outRes.success) {
+        const incoming: WhatsAppOutreach[] = outRes.outreaches || [];
+        setOutreaches((prev) => {
+          if (prev.length <= incoming.length) {
+            return incoming;
+          }
+          const incomingIds = new Set(incoming.map((item) => item.id));
+          const olderLoaded = prev.filter((item) => !incomingIds.has(item.id));
+          return [...incoming, ...olderLoaded];
+        });
+        if (typeof outRes.queuedCount === 'number') {
+          setTotalQueuedCount(outRes.queuedCount);
+        }
+        setNextCursor((prevCursor) => (prevCursor === null ? outRes.nextCursor ?? null : prevCursor));
+        setHasMore((prevHasMore) => (prevHasMore ? prevHasMore : Boolean(outRes.hasMore)));
+      }
+    } catch (e) {
+      console.error(e);
+    } finally {
+      if (!options?.silent) setLoading(false);
+    }
+  }, []);
+
+  const loadMoreOutreaches = useCallback(async () => {
+    if (!nextCursor || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const outRes = await fetch(
+        `/api/whatsapp/outreach?cursor=${encodeURIComponent(nextCursor)}`
+      ).then((r) => r.json());
+      if (outRes.success) {
+        const incoming: WhatsAppOutreach[] = outRes.outreaches || [];
+        setOutreaches((prev) => {
+          const existingIds = new Set(prev.map((item) => item.id));
+          const uniqueIncoming = incoming.filter((item) => !existingIds.has(item.id));
+          return [...prev, ...uniqueIncoming];
+        });
+        if (typeof outRes.queuedCount === 'number') {
+          setTotalQueuedCount(outRes.queuedCount);
+        }
+        setNextCursor(outRes.nextCursor ?? null);
+        setHasMore(Boolean(outRes.hasMore));
+      }
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [nextCursor, loadingMore]);
+
+  const loadPipeline = useCallback(
+    async (options?: { silent?: boolean }) => {
+      const activeId = selectedOutreachIdRef.current;
+      await Promise.all([
+        loadOutreaches(options),
+        activeId ? loadOutreachThread(activeId) : Promise.resolve(),
+      ]);
+    },
+    [loadOutreaches, loadOutreachThread]
+  );
+
+  const loadSessions = useCallback(async (options?: { silent?: boolean }) => {
+    if (!options?.silent) setLoading(true);
+    try {
+      const sessRes = await apiFetch('/api/whatsapp/sessions').then((r) => r.json());
       if (sessRes.success) setSessions(sessRes.sessions);
-      if (outRes.success) setOutreaches(outRes.outreaches);
+    } catch (e) {
+      console.error(e);
+    } finally {
+      if (!options?.silent) setLoading(false);
+    }
+  }, []);
+
+  const loadSettings = useCallback(async (options?: { silent?: boolean }) => {
+    if (!options?.silent) setLoading(true);
+    try {
+      const setRes = await apiFetch('/api/whatsapp/settings', {
+        headers: buildSettingsAuthHeaders(),
+        credentials: 'same-origin',
+      })
+        .then((r) => r.json())
+        .catch(() => ({ success: false }));
       if (setRes.success && setRes.settings) {
         setSettings((prev) => ({
           ...prev,
@@ -205,15 +290,86 @@ export function WhatsAppAgentTab() {
     } catch (e) {
       console.error(e);
     } finally {
-      setLoading(false);
+      if (!options?.silent) setLoading(false);
     }
-  };
+  }, [buildSettingsAuthHeaders]);
 
+  const handleSelectOutreach = useCallback(
+    (outreach: WhatsAppOutreach) => {
+      selectedOutreachIdRef.current = outreach.id;
+      setSelectedOutreach(outreach);
+      void loadOutreachThread(outreach.id);
+    },
+    [loadOutreachThread]
+  );
+
+  const handleRefresh = useCallback(() => {
+    if (activeTab === 'pipeline') {
+      void loadPipeline();
+    } else if (activeTab === 'sessions') {
+      void loadSessions();
+    } else {
+      void loadSettings();
+    }
+  }, [activeTab, loadPipeline, loadSessions, loadSettings]);
+
+  // Load settings and initial session status once on mount
   useEffect(() => {
-    loadData();
-    const interval = setInterval(loadData, 8000);
-    return () => clearInterval(interval);
-  }, []);
+    void loadSettings({ silent: true });
+    void loadSessions({ silent: true });
+  }, [loadSettings, loadSessions]);
+
+  // Split 8-second polling by activeTab and pause when tab is hidden
+  useEffect(() => {
+    if (activeTab === 'settings') {
+      return;
+    }
+
+    const fetchForTab = (silent: boolean) => {
+      if (activeTab === 'pipeline') {
+        void loadPipeline({ silent });
+      } else if (activeTab === 'sessions') {
+        void loadSessions({ silent });
+      }
+    };
+
+    let intervalId: ReturnType<typeof setInterval> | null = null;
+
+    const startPolling = () => {
+      if (intervalId !== null) return;
+      intervalId = setInterval(() => {
+        if (document.visibilityState === 'hidden') return;
+        fetchForTab(true);
+      }, 8000);
+    };
+
+    const stopPolling = () => {
+      if (intervalId !== null) {
+        clearInterval(intervalId);
+        intervalId = null;
+      }
+    };
+
+    if (document.visibilityState !== 'hidden') {
+      fetchForTab(false);
+      startPolling();
+    }
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        stopPolling();
+      } else {
+        fetchForTab(true);
+        startPolling();
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      stopPolling();
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [activeTab, loadPipeline, loadSessions]);
 
   // Prevent window page auto-scrolling on state changes
   useEffect(() => {
@@ -226,10 +382,19 @@ export function WhatsAppAgentTab() {
   const isConnected = activeSession?.status === 'WORKING';
 
   const queuedCount = useMemo(() => {
+    if (typeof totalQueuedCount === 'number') return totalQueuedCount;
     return outreaches.filter((o) => o.status === 'queued').length;
-  }, [outreaches]);
+  }, [totalQueuedCount, outreaches]);
 
   const handleStatusChange = async (id: string, newStatus: string) => {
+    const existing = outreaches.find((o) => o.id === id);
+    if (existing && typeof totalQueuedCount === 'number') {
+      if (existing.status === 'queued' && newStatus !== 'queued') {
+        setTotalQueuedCount((c) => (typeof c === 'number' ? Math.max(0, c - 1) : c));
+      } else if (existing.status !== 'queued' && newStatus === 'queued') {
+        setTotalQueuedCount((c) => (typeof c === 'number' ? c + 1 : c));
+      }
+    }
     setOutreaches((prev) =>
       prev.map((o) => (o.id === id ? { ...o, status: newStatus } : o))
     );
@@ -267,9 +432,9 @@ export function WhatsAppAgentTab() {
         setCustomSector('');
         setCustomHook('');
         setActiveTab('pipeline');
-        await loadData();
+        await loadOutreaches();
         if (res.outreaches && res.outreaches.length > 0) {
-          setSelectedOutreach(res.outreaches[0]);
+          handleSelectOutreach(res.outreaches[0]);
         }
       } else {
         alert(res.error || 'Failed to start custom chat');
@@ -292,7 +457,7 @@ export function WhatsAppAgentTab() {
       }).then((r) => r.json());
 
       if (res.success) {
-        await loadData();
+        await loadSessions();
       }
     } catch (e) {
       console.error(e);
@@ -314,7 +479,7 @@ export function WhatsAppAgentTab() {
 
       if (res.success) {
         setStatusMsg('Session reset successfully! Scan the new QR code below.');
-        await loadData();
+        await loadSessions();
       } else {
         setStatusMsg(`Reset failed: ${res.error || 'Unknown error'}`);
       }
@@ -344,7 +509,7 @@ export function WhatsAppAgentTab() {
       if (res.success && res.pairingCode) {
         setPairingCodeResult(res.pairingCode);
         setStatusMsg('8-Digit Pairing Code generated! Open WhatsApp on phone -> Linked Devices -> Link with Phone Number.');
-        await loadData();
+        await loadSessions();
       } else {
         alert(res.error || 'Failed to generate pairing code');
         setStatusMsg(`Pairing error: ${res.error || 'Failed to generate code'}`);
@@ -390,7 +555,7 @@ export function WhatsAppAgentTab() {
               }
             : null
         );
-        await loadData();
+        await loadPipeline({ silent: true });
       } else {
         alert(`Failed to send WhatsApp message: ${res.error}`);
       }
@@ -417,7 +582,7 @@ export function WhatsAppAgentTab() {
           : `Dispatched ${res.dispatchedCount} queued message(s)!`;
         setStatusMsg(msg);
         setTimeout(() => setStatusMsg(null), 3000);
-        await loadData();
+        await loadPipeline({ silent: true });
 
         if (selectedOutreach && targetOutreachId === selectedOutreach.id) {
           setSelectedOutreach((prev) => (prev ? { ...prev, status: 'sent' } : null));
@@ -470,13 +635,16 @@ export function WhatsAppAgentTab() {
     }
   };
 
-  const filteredOutreaches = outreaches.filter((o) => {
-    const matchSearch =
-      (o.recipientName || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
-      o.contactPhone.includes(searchQuery);
-    const matchStatus = filterStatus === 'all' || o.status === filterStatus;
-    return matchSearch && matchStatus;
-  });
+  const filteredOutreaches = useMemo(() => {
+    const normalizedQuery = searchQuery.toLowerCase();
+    return outreaches.filter((o) => {
+      const matchSearch =
+        (o.recipientName || '').toLowerCase().includes(normalizedQuery) ||
+        o.contactPhone.includes(searchQuery);
+      const matchStatus = filterStatus === 'all' || o.status === filterStatus;
+      return matchSearch && matchStatus;
+    });
+  }, [outreaches, searchQuery, filterStatus]);
 
   return (
     <div className="space-y-4 font-sans text-zinc-100 antialiased outline-none">
@@ -558,7 +726,7 @@ export function WhatsAppAgentTab() {
           </button>
 
           <button
-            onClick={loadData}
+            onClick={handleRefresh}
             className="p-1.5 rounded-lg border border-zinc-800/40 bg-[#0a0b0e] text-zinc-400 hover:text-white transition-colors outline-none"
             title="Refresh Conversations"
           >
@@ -622,7 +790,7 @@ export function WhatsAppAgentTab() {
                   return (
                     <div
                       key={o.id}
-                      onClick={() => setSelectedOutreach(o)}
+                      onClick={() => handleSelectOutreach(o)}
                       className={cn(
                         'p-3 cursor-pointer transition-colors space-y-1.5',
                         isActive
@@ -681,6 +849,18 @@ export function WhatsAppAgentTab() {
                     </div>
                   );
                 })
+              )}
+              {hasMore && (
+                <div className="p-2.5 text-center">
+                  <button
+                    type="button"
+                    onClick={loadMoreOutreaches}
+                    disabled={loadingMore}
+                    className="w-full py-1.5 px-3 rounded-lg bg-[#11131c] hover:bg-zinc-800/70 border border-zinc-800/60 text-zinc-300 text-xs font-medium transition-colors disabled:opacity-50"
+                  >
+                    {loadingMore ? 'Loading more...' : 'Load more conversations'}
+                  </button>
+                </div>
               )}
             </div>
           </div>

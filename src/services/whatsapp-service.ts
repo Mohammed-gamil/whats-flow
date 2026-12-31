@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { recordChatMessage, setLastSentAt } from "@/lib/chat-store";
-import { enqueueSend, drainQueueOnce } from "./send-queue";
+import { enqueueSend, wakeSendWorker } from "./send-queue";
 import { validateGatewayUrl } from "@/lib/gateway-url";
 import { assertSafeGatewayUrl } from "@/lib/gateway-url-server";
 import { UpdateWhatsAppSettingsSchema, type UpdateWhatsAppSettingsInput } from "@/domain/whatsapp/validation";
@@ -830,8 +830,6 @@ CRITICAL LANGUAGE & EGYPTIAN/ARABIC RULE:
             text: initialHook,
             kind: "hook",
           });
-          await drainQueueOnce();
-          outreach.status = "sent";
         } catch (err: any) {
           console.warn(`[WhatsAppService] Could not auto-send hook for ${jid}:`, err?.message);
         }
@@ -850,6 +848,11 @@ CRITICAL LANGUAGE & EGYPTIAN/ARABIC RULE:
 
       createdOutreaches.push(outreach);
     }
+
+    if (createdOutreaches.length > 0 && input.autoSend !== false) {
+      wakeSendWorker();
+    }
+
     return {
       success: true,
       connectedCount: createdOutreaches.length,

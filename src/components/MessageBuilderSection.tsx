@@ -140,7 +140,7 @@ export function MessageBuilderSection({
                 {variations.length} Variation(s) Configured
               </span>
             </h2>
-            <p className="text-xs text-white/50">
+            <p className="text-xs text-ink-dim">
               Compose multiple message variations. Dynamic variables like &#123;&#123;name&#125;&#125; will be auto-interpolated per recipient.
             </p>
           </div>
@@ -148,7 +148,7 @@ export function MessageBuilderSection({
 
         <button
           onClick={handleAddVariation}
-          className="px-3.5 py-2 text-xs font-semibold rounded-xl bg-brand-gradient hover:opacity-90 text-white transition-all flex items-center gap-1.5 shadow-md font-bold"
+          className="px-3.5 py-2 text-xs font-bold rounded-xl bg-brand-gradient hover:opacity-90 text-ink-on-brand transition-all flex items-center gap-1.5 shadow-md"
         >
           <Plus className="w-4 h-4" />
           <span>Add Variation</span>
@@ -183,8 +183,8 @@ export function MessageBuilderSection({
               </div>
             </div>
           ) : (
-            <div className="w-full p-3 rounded-xl bg-[#081419] border border-white/10 text-white/50 flex items-center gap-2 text-xs">
-              <Info className="w-4 h-4 text-white/40 shrink-0" />
+            <div className="w-full p-3 rounded-xl bg-[#081419] border border-white/10 text-ink-dim flex items-center gap-2 text-xs">
+              <Info className="w-4 h-4 text-ink-dim shrink-0" />
               <span>Use double curly braces like &#123;&#123;name&#125;&#125; to insert dynamic recipient variables.</span>
             </div>
           )}
@@ -201,8 +201,8 @@ export function MessageBuilderSection({
               onClick={() => setActiveVariationIndex(idx)}
               className={`px-3.5 py-2 rounded-xl text-xs font-semibold cursor-pointer border transition-all flex items-center gap-2 whitespace-nowrap ${
                 isActive
-                  ? 'bg-brand-gradient text-white border-[#ff8c5a]/50 shadow-md scale-[1.02]'
-                  : 'bg-[#081419] text-white/60 border-white/10 hover:text-white hover:border-white/20'
+                  ? 'bg-brand-gradient text-ink-on-brand border-[#ff8c5a]/50 shadow-md scale-[1.02] font-bold'
+                  : 'bg-[#081419] text-ink-dim border-control-rim hover:text-white hover:border-white/50'
               }`}
             >
               <Layers className="w-3.5 h-3.5" />
@@ -210,7 +210,11 @@ export function MessageBuilderSection({
               {variations.length > 1 && (
                 <button
                   onClick={(e) => handleDeleteVariation(idx, e)}
-                  className="p-0.5 rounded hover:bg-rose-500/30 text-white/50 hover:text-white transition-colors"
+                  className={`p-0.5 rounded transition-colors ${
+                    isActive
+                      ? 'text-ink-on-brand/80 hover:text-ink-on-brand hover:bg-black/15'
+                      : 'text-ink-dim hover:text-white hover:bg-rose-500/30'
+                  }`}
                   title="Remove variation"
                 >
                   <Trash2 className="w-3 h-3" />
@@ -229,7 +233,7 @@ export function MessageBuilderSection({
             <label className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
               <span>Compose Message Content ({currentVariation?.title}):</span>
             </label>
-            <span className="text-[11px] text-white/50 font-mono">
+            <span className="text-[11px] text-ink-dim font-mono">
               {currentVariation?.content.length || 0} characters
             </span>
           </div>
@@ -240,7 +244,7 @@ export function MessageBuilderSection({
             onChange={(e) => handleTextareaChange(e.target.value)}
             rows={7}
             placeholder="Type your message here... Use {{name}}, {{result}}, {{phone}} to insert dynamic variables."
-            className="w-full bg-[#081419] border border-white/10 rounded-xl p-4 text-xs font-sans text-white placeholder-white/30 focus:outline-none focus:border-[#f05a28] leading-relaxed shadow-inner resize-none"
+            className="w-full bg-[#081419] border border-control-rim rounded-xl p-4 text-xs font-sans text-white placeholder:text-ink-dim focus:outline-none focus:border-[#f05a28] leading-relaxed shadow-inner resize-none"
           />
 
           {/* Quick Insert Variable Pills */}
@@ -264,8 +268,8 @@ export function MessageBuilderSection({
               </div>
             </div>
           ) : (
-            <div className="p-3 rounded-xl bg-[#081419] border border-white/10 text-[11px] text-white/50 flex items-center gap-2">
-              <Info className="w-4 h-4 text-white/40 shrink-0" />
+            <div className="p-3 rounded-xl bg-[#081419] border border-white/10 text-[11px] text-ink-dim flex items-center gap-2">
+              <Info className="w-4 h-4 text-ink-dim shrink-0" />
               <span>Upload a CSV file in Step 1 to auto-detect variable tags like &#123;&#123;name&#125;&#125;.</span>
             </div>
           )}
@@ -282,7 +286,7 @@ export function MessageBuilderSection({
                 value={currentVariation?.imageUrl || ''}
                 onChange={(e) => handleImageUrlChange(e.target.value)}
                 placeholder="Paste image URL (https://...) — supports {{variables}} too"
-                className="flex-1 bg-[#081419] border border-white/10 rounded-lg px-3 py-2 text-xs text-white placeholder-white/30 focus:outline-none focus:border-[#06b6d4] transition-colors"
+                className="flex-1 bg-[#081419] border border-control-rim rounded-lg px-3 py-2 text-xs text-white placeholder:text-ink-dim focus:outline-none focus:border-[#06b6d4] transition-colors"
               />
               {currentVariation?.imageUrl && (
                 <button
@@ -309,10 +313,10 @@ export function MessageBuilderSection({
                 </div>
                 <div className="text-[11px] text-[#06b6d4] space-y-0.5">
                   <p className="font-semibold">Image will be sent with this variation</p>
-                  <p className="text-white/40 font-mono text-[10px] break-all max-w-[200px] truncate">
+                  <p className="text-ink-dim font-mono text-[10px] break-all max-w-[200px] truncate">
                     {currentVariation.imageUrl}
                   </p>
-                  <p className="text-white/30 text-[10px]">
+                  <p className="text-ink-dim text-[10px]">
                     Each variation can have a different image. The message text is sent as the image caption.
                   </p>
                 </div>
@@ -332,14 +336,14 @@ export function MessageBuilderSection({
 
               {rows.length > 0 && (
                 <div className="flex items-center gap-2">
-                  <span className="text-[11px] font-mono text-white/50">
+                  <span className="text-[11px] font-mono text-ink-dim">
                     Row {previewRowIndex + 1} of {rows.length}
                   </span>
                   <div className="flex items-center gap-1">
                     <button
                       onClick={() => setPreviewRowIndex((prev) => Math.max(0, prev - 1))}
                       disabled={previewRowIndex === 0}
-                      className="p-1 rounded bg-[#0d2530] hover:bg-white/10 disabled:opacity-30 text-white"
+                      className="p-1 rounded bg-[#0d2530] hover:bg-white/10 border border-control-rim disabled:opacity-30 text-white"
                     >
                       <ChevronLeft className="w-3.5 h-3.5" />
                     </button>
@@ -348,7 +352,7 @@ export function MessageBuilderSection({
                         setPreviewRowIndex((prev) => Math.min(rows.length - 1, prev + 1))
                       }
                       disabled={previewRowIndex >= rows.length - 1}
-                      className="p-1 rounded bg-[#0d2530] hover:bg-white/10 disabled:opacity-30 text-white"
+                      className="p-1 rounded bg-[#0d2530] hover:bg-white/10 border border-control-rim disabled:opacity-30 text-white"
                     >
                       <ChevronRight className="w-3.5 h-3.5" />
                     </button>
@@ -360,7 +364,7 @@ export function MessageBuilderSection({
             {/* Recipient Details Badge */}
             {currentPreviewRow && (
               <div className="mb-3 p-2.5 rounded-lg bg-[#0d2530] border border-white/10 text-xs font-mono flex items-center justify-between text-slate-200">
-                <span className="text-white/50">Target Recipient:</span>
+                <span className="text-ink-dim">Target Recipient:</span>
                 <span className="text-[#10b981] font-bold">
                   {currentPreviewRow[parseResult?.recipientColumn || 'phone'] ||
                     currentPreviewRow.name ||
@@ -385,7 +389,7 @@ export function MessageBuilderSection({
             </div>
           </div>
 
-          <p className="text-[11px] text-white/40 italic mt-3">
+          <p className="text-[11px] text-ink-dim italic mt-3">
             Note: During execution, each recipient receives exactly 1 randomly selected variation from your configured list.
           </p>
         </div>

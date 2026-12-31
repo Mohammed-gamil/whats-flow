@@ -92,7 +92,7 @@ export function DelaySettingsSection({
                 {formatDurationDisplay(currentSeconds)} Delay Active
               </span>
             </h2>
-            <p className="text-xs text-white/50">
+            <p className="text-xs text-ink-dim">
               Set consistent timing between each recipient message (e.g. 10s, 20s, 30s, or custom seconds).
             </p>
           </div>
@@ -130,8 +130,8 @@ export function DelaySettingsSection({
                     onClick={() => handlePresetClick(preset.seconds)}
                     className={`p-2.5 rounded-xl text-xs font-mono transition-all border flex flex-col items-center justify-center gap-1 cursor-pointer ${
                       isSelected
-                        ? 'bg-brand-gradient text-white border-[#ff8c5a] shadow-lg shadow-[#f05a28]/20 font-bold scale-[1.02]'
-                        : 'bg-[#081419] hover:bg-[#0d2530] text-slate-200 border-white/10 hover:border-white/20'
+                        ? 'bg-brand-gradient text-ink-on-brand border-[#ff8c5a] shadow-lg shadow-[#f05a28]/20 font-bold scale-[1.02]'
+                        : 'bg-[#081419] hover:bg-[#0d2530] text-slate-200 border-control-rim hover:border-white/50'
                     }`}
                   >
                     <div className="flex items-center gap-1">
@@ -140,7 +140,7 @@ export function DelaySettingsSection({
                     </div>
                     <span
                       className={`text-[9px] uppercase tracking-wider ${
-                        isSelected ? 'text-white/80' : 'text-white/40'
+                        isSelected ? 'text-ink-on-brand font-semibold' : 'text-ink-dim'
                       }`}
                     >
                       {preset.category}
@@ -155,7 +155,7 @@ export function DelaySettingsSection({
           <div className="pt-2 border-t border-white/5 space-y-2">
             <label className="text-xs font-semibold text-slate-200 flex items-center justify-between">
               <span>Custom Delay Duration:</span>
-              <span className="text-[11px] text-white/50">Minimum 5 seconds</span>
+              <span className="text-[11px] text-ink-dim">Minimum 5 seconds</span>
             </label>
 
             <div className="flex items-center gap-3">
@@ -167,13 +167,13 @@ export function DelaySettingsSection({
                   step={5}
                   value={currentSeconds}
                   onChange={(e) => handleSecondsChange(parseInt(e.target.value) || 5)}
-                  className="w-36 bg-[#081419] border border-white/10 rounded-xl p-3 text-sm font-bold font-mono text-white text-center focus:outline-none focus:border-[#f05a28] shadow-inner"
+                  className="w-36 bg-[#081419] border border-control-rim rounded-xl p-3 text-sm font-bold font-mono text-white text-center focus:outline-none focus:border-[#f05a28] shadow-inner"
                 />
-                <span className="absolute right-3 top-3 text-xs text-white/40 font-mono pointer-events-none">
+                <span className="absolute right-3 top-3 text-xs text-ink-dim font-mono pointer-events-none">
                   sec
                 </span>
               </div>
-              <span className="text-xs text-white/50">
+              <span className="text-xs text-ink-dim">
                 = {formatDurationDisplay(currentSeconds)} inter-message delay
               </span>
             </div>
@@ -196,26 +196,26 @@ export function DelaySettingsSection({
                 <Layers className="w-4 h-4 text-[#06b6d4]" />
                 <span>Execution Distribution Summary</span>
               </span>
-              <span className="text-[11px] text-white/50 font-mono">
+              <span className="text-[11px] text-ink-dim font-mono">
                 {totalRecipients} Recipient(s)
               </span>
             </div>
 
             <div className="space-y-1.5 text-xs text-slate-300">
               <div className="flex items-center justify-between py-1 border-b border-white/5">
-                <span className="text-white/50">Total Variations:</span>
+                <span className="text-ink-dim">Total Variations:</span>
                 <span className="font-mono text-[#06b6d4] font-bold">{variations.length}</span>
               </div>
 
               <div className="flex items-center justify-between py-1 border-b border-white/5">
-                <span className="text-white/50">Inter-Message Pacing Delay:</span>
+                <span className="text-ink-dim">Inter-Message Pacing Delay:</span>
                 <span className="font-mono text-[#ff8c5a] font-bold">
                   {currentSeconds}s ({formatDurationDisplay(currentSeconds)})
                 </span>
               </div>
 
               <div className="flex items-center justify-between py-1">
-                <span className="text-white/50">Estimated Total Batch Duration:</span>
+                <span className="text-ink-dim">Estimated Total Batch Duration:</span>
                 <span className="font-mono text-[#10b981] font-bold">
                   ~{estimatedDisplay}
                 </span>

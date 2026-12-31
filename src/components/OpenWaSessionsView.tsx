@@ -119,7 +119,7 @@ export function OpenWaSessionsView() {
       {/* Seamless UX Top Header Bar */}
       <div className="glass-panel rounded-2xl p-5 shadow-xl flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="flex items-center gap-3.5">
-          <div className="w-11 h-11 rounded-xl bg-brand-gradient flex items-center justify-center text-white font-bold shadow-brand-glow">
+          <div className="w-11 h-11 rounded-xl bg-brand-gradient flex items-center justify-center text-ink-on-brand font-bold shadow-brand-glow">
             <Smartphone className="w-6 h-6" />
           </div>
           <div>
@@ -129,7 +129,7 @@ export function OpenWaSessionsView() {
                 Live Status Active
               </span>
             </h2>
-            <p className="text-xs text-white/50">
+            <p className="text-xs text-ink-dim">
               Manage WhatsApp sessions, scan QR codes, and monitor device authentication
             </p>
           </div>
@@ -139,7 +139,7 @@ export function OpenWaSessionsView() {
         <div className="flex items-center gap-3 flex-wrap">
           <button
             onClick={() => setShowCreateModal(true)}
-            className="px-5 py-2.5 text-xs font-bold rounded-xl bg-brand-gradient hover:opacity-90 text-white shadow-brand-glow transition-all flex items-center gap-2"
+            className="px-5 py-2.5 text-xs font-bold rounded-xl bg-brand-gradient hover:opacity-90 text-ink-on-brand shadow-brand-glow transition-all flex items-center gap-2"
           >
             <Plus className="w-4 h-4" />
             <span>Create New Session</span>
@@ -150,7 +150,7 @@ export function OpenWaSessionsView() {
             className={`px-3 py-2 text-xs font-mono rounded-xl border transition-all flex items-center gap-1.5 ${
               isLivePolling
                 ? 'bg-[#10b981]/15 text-[#10b981] border-[#10b981]/30 font-semibold'
-                : 'bg-[#081419] text-white/50 border-white/10'
+                : 'bg-[#081419] text-ink-dim border-control-rim'
             }`}
             title="Toggle automatic status polling every 3 seconds"
           >
@@ -161,7 +161,7 @@ export function OpenWaSessionsView() {
           <button
             onClick={() => fetchSessionsList(true)}
             disabled={loading}
-            className="px-3.5 py-2 text-xs font-semibold rounded-xl bg-[#081419] hover:bg-white/10 text-white/70 hover:text-white border border-white/10 transition-colors flex items-center gap-1.5"
+            className="px-3.5 py-2 text-xs font-semibold rounded-xl bg-[#081419] hover:bg-white/10 text-ink-dim hover:text-white border border-control-rim transition-colors flex items-center gap-1.5"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             <span>Refresh</span>
@@ -198,15 +198,15 @@ export function OpenWaSessionsView() {
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
         <div className="p-4 rounded-xl glass-panel flex items-center justify-between">
           <div>
-            <span className="text-[10px] text-white/50 font-mono uppercase">Total Sessions</span>
+            <span className="text-[10px] text-ink-dim font-mono uppercase">Total Sessions</span>
             <span className="text-lg font-bold font-mono text-white block mt-0.5">{totalSessions}</span>
           </div>
-          <Layers className="w-5 h-5 text-white/40" />
+          <Layers className="w-5 h-5 text-ink-dim" />
         </div>
 
         <div className="p-4 rounded-xl glass-panel flex items-center justify-between">
           <div>
-            <span className="text-[10px] text-white/50 font-mono uppercase">Ready / Connected</span>
+            <span className="text-[10px] text-ink-dim font-mono uppercase">Ready / Connected</span>
             <span className="text-lg font-bold font-mono text-[#10b981] block mt-0.5">{readyCount}</span>
           </div>
           <CheckCircle2 className="w-5 h-5 text-[#10b981]" />
@@ -214,7 +214,7 @@ export function OpenWaSessionsView() {
 
         <div className="p-4 rounded-xl glass-panel flex items-center justify-between">
           <div>
-            <span className="text-[10px] text-white/50 font-mono uppercase">QR Ready</span>
+            <span className="text-[10px] text-ink-dim font-mono uppercase">QR Ready</span>
             <span className="text-lg font-bold font-mono text-amber-400 block mt-0.5">{qrReadyCount}</span>
           </div>
           <QrCode className="w-5 h-5 text-amber-400" />
@@ -222,7 +222,7 @@ export function OpenWaSessionsView() {
 
         <div className="p-4 rounded-xl glass-panel flex items-center justify-between">
           <div>
-            <span className="text-[10px] text-white/50 font-mono uppercase">Action / Issues</span>
+            <span className="text-[10px] text-ink-dim font-mono uppercase">Action / Issues</span>
             <span className="text-lg font-bold font-mono text-rose-400 block mt-0.5">{issueCount}</span>
           </div>
           <AlertCircle className="w-5 h-5 text-rose-400" />
@@ -233,22 +233,22 @@ export function OpenWaSessionsView() {
       {sessions.length > 0 && (
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#0d2530] p-3.5 rounded-xl border border-white/10">
           <div className="relative flex-1">
-            <Search className="w-4 h-4 text-white/40 absolute left-3 top-2.5" />
+            <Search className="w-4 h-4 text-ink-dim absolute left-3 top-2.5" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search sessions by name, UUID, or phone number..."
-              className="w-full bg-[#081419] border border-white/10 rounded-lg pl-9 pr-3 py-1.5 text-xs text-white focus:outline-none focus:border-[#f05a28]"
+              className="w-full bg-[#081419] border border-control-rim rounded-lg pl-9 pr-3 py-1.5 text-xs text-white placeholder:text-ink-dim focus:outline-none focus:border-[#f05a28]"
             />
           </div>
 
           <div className="flex items-center gap-2">
-            <span className="text-xs text-white/50 font-mono">Filter Status:</span>
+            <span className="text-xs text-ink-dim font-mono">Filter Status:</span>
             <select
               value={filterStatus}
               onChange={(e) => setFilterStatus(e.target.value)}
-              className="bg-[#081419] border border-white/10 text-white text-xs rounded-lg px-3 py-1.5 font-mono focus:outline-none focus:border-[#f05a28]"
+              className="bg-[#081419] border border-control-rim text-white text-xs rounded-lg px-3 py-1.5 font-mono focus:outline-none focus:border-[#f05a28]"
             >
               <option value="all">All Statuses ({totalSessions})</option>
               <option value="ready">Ready ({readyCount})</option>
@@ -272,7 +272,7 @@ export function OpenWaSessionsView() {
           </div>
           <div className="max-w-md mx-auto space-y-1">
             <h3 className="text-base font-bold text-white">No WhatsApp Sessions Found</h3>
-            <p className="text-xs text-white/50 leading-relaxed">
+            <p className="text-xs text-ink-dim leading-relaxed">
               {searchQuery || filterStatus !== 'all'
                 ? 'No sessions match your search filters.'
                 : 'No active WhatsApp sessions exist yet.'}
@@ -281,7 +281,7 @@ export function OpenWaSessionsView() {
 
           <button
             onClick={() => setShowCreateModal(true)}
-            className="px-5 py-2.5 text-xs font-bold rounded-xl bg-brand-gradient hover:opacity-90 text-white shadow-brand-glow transition-all inline-flex items-center gap-2"
+            className="px-5 py-2.5 text-xs font-bold rounded-xl bg-brand-gradient hover:opacity-90 text-ink-on-brand shadow-brand-glow transition-all inline-flex items-center gap-2"
           >
             <Plus className="w-4 h-4" />
             <span>Create Your First Session</span>

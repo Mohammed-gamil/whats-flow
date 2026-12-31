@@ -141,7 +141,7 @@ export function CsvAutomationAgent() {
         {/* Card 1: Recipients (Emerald Status Accent #10b981) */}
         <div className="p-4 rounded-2xl glass-panel flex items-center justify-between">
           <div>
-            <span className="text-[11px] text-white/50 font-mono uppercase tracking-wider block">
+            <span className="text-[11px] text-ink-dim font-mono uppercase tracking-wider block">
               Recipients Detected
             </span>
             <span className="text-xl font-bold font-mono text-white mt-0.5 block">
@@ -156,7 +156,7 @@ export function CsvAutomationAgent() {
         {/* Card 2: Mapped Variables (Brand Orange #f05a28) */}
         <div className="p-4 rounded-2xl glass-panel flex items-center justify-between">
           <div>
-            <span className="text-[11px] text-white/50 font-mono uppercase tracking-wider block">
+            <span className="text-[11px] text-ink-dim font-mono uppercase tracking-wider block">
               Dynamic Variables
             </span>
             <span className="text-xl font-bold font-mono text-[#ff8c5a] mt-0.5 block">
@@ -171,7 +171,7 @@ export function CsvAutomationAgent() {
         {/* Card 3: Variations (Cyan Accent #06b6d4) */}
         <div className="p-4 rounded-2xl glass-panel flex items-center justify-between">
           <div>
-            <span className="text-[11px] text-white/50 font-mono uppercase tracking-wider block">
+            <span className="text-[11px] text-ink-dim font-mono uppercase tracking-wider block">
               Message Variations
             </span>
             <span className="text-xl font-bold font-mono text-[#06b6d4] mt-0.5 block">
@@ -186,7 +186,7 @@ export function CsvAutomationAgent() {
         {/* Card 4: Delay Setting (Brand Accent) */}
         <div className="p-4 rounded-2xl glass-panel flex items-center justify-between">
           <div>
-            <span className="text-[11px] text-white/50 font-mono uppercase tracking-wider block">
+            <span className="text-[11px] text-ink-dim font-mono uppercase tracking-wider block">
               Pacing Delay
             </span>
             <span className="text-xl font-bold font-mono text-white mt-0.5 block">

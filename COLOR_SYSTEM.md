@@ -10,9 +10,10 @@ The primary brand accent is an energetic, high-contrast **Orange** palette (`#f0
 
 | Token | CSS Variable | Hex Code | RGB Equivalent | Purpose & Usage |
 | :--- | :--- | :--- | :--- | :--- |
-| `brand` | `--color-brand` | `#f05a28` | `rgb(240, 90, 40)` | Primary brand color, CTA buttons, active state highlights, focus rings, scrollbars |
-| `brand-light` | `--color-brand-light` | `#ff8c5a` | `rgb(255, 140, 90)` | Hover states for brand elements, gradient endpoints, vibrant accent glow |
-| `brand-dark` | `--color-brand-dark` | `#e04d1e` | `rgb(224, 77, 30)` | Pressed/Active button states, dark gradient stops |
+| `brand` | `--color-brand` | `#f05a28` | `rgb(240, 90, 40)` | Primary brand color, CTA buttons, active state highlights, focus rings, scrollbars (pair with `text-ink-on-brand` `#081419` — `5.51:1`) |
+| `brand-light` | `--color-brand-light` | `#ff8c5a` | `rgb(255, 140, 90)` | Hover states for brand elements, gradient endpoints, vibrant accent glow (pair with `text-ink-on-brand` `#081419` — `8.14:1`) |
+| `brand-dark` | `--color-brand-dark` | `#e04d1e` | `rgb(224, 77, 30)` | Pressed/Active button states, dark gradient stops (pair with `text-ink-on-brand` `#081419` — `4.67:1`) |
+| `ink-on-brand` | `--color-ink-on-brand` | `#081419` | `rgb(8, 20, 25)` | Dark ink foreground for `.bg-brand-gradient`, `brand-dark`, and bright semantic status fills (`emerald-500`, `cyan-500`, `rose-500`, `red-500`, `amber-500`) |
 
 ### Brand Gradient Patterns
 ```css
@@ -41,8 +42,10 @@ The application uses dynamic tokens configured in CSS (`:root` and `.dark`), exp
 | `bg-card` | `--color-card` | `#ffffff` | `#0d2530` | Container cards, modals, dropdown menus |
 | `bg-deep` | `--color-deep` | `#f3f4f6` | `#081419` | Sunken containers, code blocks, sidebar tracks |
 | `text-ink` | `--color-ink` | `#0a191e` | `#ffffff` | Primary text headings, body text, high contrast labels |
-| `text-ink-dim` | `--color-ink-dim` | `rgba(10, 25, 30, 0.55)` | `rgba(255, 255, 255, 0.50)` | Secondary text, subtitles, meta descriptors, timestamps |
-| `border-rim` | `--color-rim` | `rgba(0, 0, 0, 0.08)` | `rgba(255, 255, 255, 0.08)` | Card borders, dividers, subtle separators |
+| `text-ink-dim` | `--color-ink-dim` | `rgba(10, 25, 30, 0.55)` | `rgba(255, 255, 255, 0.70)` | Secondary text, subtitles, meta descriptors, timestamps (WCAG AA `>= 6.67:1` on dark surfaces) |
+| `text-ink-on-brand` | `--color-ink-on-brand` | `#081419` | `#081419` | High-contrast dark ink on bright brand & semantic status fills (`4.67:1` to `8.70:1`) |
+| `border-rim` | `--color-rim` | `rgba(0, 0, 0, 0.08)` | `rgba(255, 255, 255, 0.08)` | Decorative card borders, dividers, subtle separators |
+| `border-control-rim` | `--color-control-rim` | `rgba(0, 0, 0, 0.35)` | `rgba(255, 255, 255, 0.35)` | Interactive control boundaries (inputs, selects, tab groups, buttons; `>= 3.14:1` on dark surfaces; use `border-white/40` on `bg-white/10` fills) |
 
 ---
 
@@ -175,8 +178,9 @@ Below is the `@theme` and `@theme inline` snippet from `src/index.css`:
   --dyn-card: #0d2530;
   --dyn-deep: #081419;
   --dyn-ink: #ffffff;
-  --dyn-muted: rgba(255, 255, 255, 0.50);
+  --dyn-muted: rgba(255, 255, 255, 0.70);
   --dyn-rim: rgba(255, 255, 255, 0.08);
+  --dyn-control-rim: rgba(255, 255, 255, 0.35);
 }
 
 @theme inline {
@@ -185,7 +189,9 @@ Below is the `@theme` and `@theme inline` snippet from `src/index.css`:
   --color-deep: var(--dyn-deep);
   --color-ink: var(--dyn-ink);
   --color-ink-dim: var(--dyn-muted);
+  --color-ink-on-brand: #081419;
   --color-rim: var(--dyn-rim);
+  --color-control-rim: var(--dyn-control-rim);
 }
 ```
 

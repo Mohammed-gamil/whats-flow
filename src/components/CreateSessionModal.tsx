@@ -72,13 +72,13 @@ export function CreateSessionModal({
             </div>
             <div>
               <h3 className="text-base font-bold text-white">Create WhatsApp Session</h3>
-              <p className="text-xs text-white/50">Register a new WhatsApp Gateway session instance</p>
+              <p className="text-xs text-ink-dim">Register a new WhatsApp Gateway session instance</p>
             </div>
           </div>
 
           <button
             onClick={onClose}
-            className="p-1.5 rounded-lg bg-[#081419] hover:bg-white/10 text-white/60 hover:text-white transition-colors"
+            className="p-1.5 rounded-lg bg-[#081419] hover:bg-white/10 border border-control-rim text-ink-dim hover:text-white transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
@@ -108,9 +108,9 @@ export function CreateSessionModal({
               onChange={(e) => setSessionNameInput(e.target.value)}
               placeholder="e.g., sales-agent-1"
               maxLength={50}
-              className="w-full bg-[#081419] border border-white/10 rounded-xl p-3 text-xs text-white font-mono focus:outline-none focus:border-[#f05a28]"
+              className="w-full bg-[#081419] border border-control-rim rounded-xl p-3 text-xs text-white placeholder:text-ink-dim font-mono focus:outline-none focus:border-[#f05a28]"
             />
-            <span className="text-[10px] text-white/40 mt-1 block">
+            <span className="text-[10px] text-ink-dim mt-1 block">
               3 to 50 characters. Used as unique identifier on the gateway.
             </span>
           </div>
@@ -128,14 +128,14 @@ export function CreateSessionModal({
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 text-xs font-medium text-white/50 hover:text-white"
+              className="px-4 py-2 text-xs font-medium text-ink-dim hover:text-white"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={loading || !sessionNameInput.trim()}
-              className="px-5 py-2.5 text-xs font-bold rounded-xl bg-brand-gradient hover:opacity-90 text-white disabled:opacity-40 transition-all shadow-md flex items-center gap-2"
+              className="px-5 py-2.5 text-xs font-bold rounded-xl bg-brand-gradient hover:opacity-90 text-ink-on-brand disabled:opacity-40 transition-all shadow-md flex items-center gap-2"
             >
               {loading ? (
                 <>

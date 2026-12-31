@@ -134,27 +134,27 @@ export function OpenWaQrPairingModal({
               <QrIcon className="w-5 h-5 text-[#ff8c5a]" />
               <span>Authenticate WhatsApp Session</span>
             </h3>
-            <p className="text-xs text-white/50 mt-0.5 font-mono">
+            <p className="text-xs text-ink-dim mt-0.5 font-mono">
               Session Name: <span className="text-[#ff8c5a] font-bold">{session.name}</span> ({session.id})
             </p>
           </div>
 
           <button
             onClick={onClose}
-            className="p-1.5 rounded-lg bg-[#081419] hover:bg-white/10 text-white/60 hover:text-white transition-colors"
+            className="p-1.5 rounded-lg bg-[#081419] hover:bg-white/10 border border-control-rim text-ink-dim hover:text-white transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Tab Toggle: QR Code vs Pairing Code */}
-        <div className="flex items-center gap-2 p-1 rounded-xl bg-[#081419] border border-white/10">
+        <div className="flex items-center gap-2 p-1 rounded-xl bg-[#081419] border border-control-rim">
           <button
             onClick={() => setActiveTab('qr')}
             className={`flex-1 py-2 text-xs font-semibold rounded-lg transition-all flex items-center justify-center gap-2 ${
               activeTab === 'qr'
-                ? 'bg-brand-gradient text-white shadow-md'
-                : 'text-white/60 hover:text-white'
+                ? 'bg-brand-gradient text-ink-on-brand font-bold shadow-md'
+                : 'text-ink-dim hover:text-white'
             }`}
           >
             <QrIcon className="w-4 h-4" />
@@ -165,8 +165,8 @@ export function OpenWaQrPairingModal({
             onClick={() => setActiveTab('pairing')}
             className={`flex-1 py-2 text-xs font-semibold rounded-lg transition-all flex items-center justify-center gap-2 ${
               activeTab === 'pairing'
-                ? 'bg-brand-gradient text-white shadow-md'
-                : 'text-white/60 hover:text-white'
+                ? 'bg-brand-gradient text-ink-on-brand font-bold shadow-md'
+                : 'text-ink-dim hover:text-white'
             }`}
           >
             <Smartphone className="w-4 h-4" />
@@ -263,19 +263,19 @@ export function OpenWaQrPairingModal({
                 </label>
                 <div className="flex items-center gap-2">
                   <div className="relative flex-1">
-                    <Phone className="w-4 h-4 text-white/40 absolute left-3 top-3" />
+                    <Phone className="w-4 h-4 text-ink-dim absolute left-3 top-3" />
                     <input
                       type="text"
                       value={phoneNumberInput}
                       onChange={(e) => setPhoneNumberInput(e.target.value)}
                       placeholder="e.g. 628123456789 or 14155550123"
-                      className="w-full bg-[#081419] border border-white/10 rounded-xl pl-9 pr-3 py-2.5 text-xs text-white font-mono focus:outline-none focus:border-[#f05a28]"
+                      className="w-full bg-[#081419] border border-control-rim rounded-xl pl-9 pr-3 py-2.5 text-xs text-white placeholder:text-ink-dim font-mono focus:outline-none focus:border-[#f05a28]"
                     />
                   </div>
                   <button
                     type="submit"
                     disabled={pairingLoading || !phoneNumberInput.trim()}
-                    className="px-4 py-2.5 text-xs font-bold rounded-xl bg-brand-gradient hover:opacity-90 text-white disabled:opacity-40 transition-all flex items-center gap-1.5 shrink-0"
+                    className="px-4 py-2.5 text-xs font-bold rounded-xl bg-brand-gradient hover:opacity-90 text-ink-on-brand disabled:opacity-40 transition-all flex items-center gap-1.5 shrink-0"
                   >
                     {pairingLoading ? (
                       <RefreshCw className="w-4 h-4 animate-spin" />
@@ -307,7 +307,7 @@ export function OpenWaQrPairingModal({
                   </span>
                   <button
                     onClick={handleCopyPairingCode}
-                    className="p-2 rounded-lg bg-white/10 hover:bg-white/20 text-white transition-colors"
+                    className="p-2 rounded-lg bg-white/10 hover:bg-white/20 border border-white/40 text-white transition-colors"
                     title="Copy code"
                   >
                     {copiedCode ? <Check className="w-5 h-5 text-emerald-400" /> : <Copy className="w-5 h-5" />}
@@ -322,7 +322,7 @@ export function OpenWaQrPairingModal({
         )}
 
         {/* Footer info note */}
-        <div className="p-3 rounded-xl bg-[#081419] border border-white/5 text-[11px] text-white/50 flex items-start gap-2">
+        <div className="p-3 rounded-xl bg-[#081419] border border-white/5 text-[11px] text-ink-dim flex items-start gap-2">
           <Info className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
           <span>
             Once linked, WhatsApp session status will automatically transition from <code className="text-amber-300">qr_ready</code> to <code className="text-emerald-400 font-bold">ready</code>.

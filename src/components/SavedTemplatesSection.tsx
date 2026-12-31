@@ -89,14 +89,14 @@ export function SavedTemplatesSection({
                   className={`px-2 py-0.5 rounded-full text-xs font-mono border ${
                     compatibleCount > 0
                       ? 'bg-[#10b981]/15 text-[#10b981] border-[#10b981]/30 font-semibold'
-                      : 'bg-[#0d2530] text-white/50 border-white/10'
+                      : 'bg-[#0d2530] text-ink-dim border-white/10'
                   }`}
                 >
                   {compatibleCount} Compatible Found
                 </span>
               )}
             </h2>
-            <p className="text-xs text-white/50">
+            <p className="text-xs text-ink-dim">
               Save template presets and auto-match templates compatible with your CSV schema headers.
             </p>
           </div>
@@ -133,7 +133,7 @@ export function SavedTemplatesSection({
                 className={`group relative p-4 rounded-xl border transition-all cursor-pointer flex flex-col justify-between space-y-3 ${
                   isCompatible
                     ? 'bg-[#0d2530] hover:bg-[#0d2530]/90 border-[#10b981]/40 hover:border-[#10b981]/70 shadow-lg'
-                    : 'bg-[#081419]/60 border-white/10 opacity-75 hover:opacity-100'
+                    : 'bg-[#081419]/60 border-control-rim opacity-75 hover:opacity-100'
                 }`}
               >
                 <div>
@@ -147,13 +147,13 @@ export function SavedTemplatesSection({
                           100% Match
                         </span>
                       ) : (
-                        <span className="px-2 py-0.5 rounded-md bg-[#081419] text-white/50 text-[10px] font-mono border border-white/10">
+                        <span className="px-2 py-0.5 rounded-md bg-[#081419] text-ink-dim text-[10px] font-mono border border-white/10">
                           {compatibilityPercentage}% Match
                         </span>
                       )}
                       <button
                         onClick={(e) => handleDeleteTemplate(template.id, e)}
-                        className="p-1 rounded text-white/40 hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
+                        className="p-1 rounded text-ink-dim hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
                         title="Delete template"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -162,7 +162,7 @@ export function SavedTemplatesSection({
                   </div>
 
                   {template.description && (
-                    <p className="text-xs text-white/50 mt-1 line-clamp-2">{template.description}</p>
+                    <p className="text-xs text-ink-dim mt-1 line-clamp-2">{template.description}</p>
                   )}
 
                   {/* Required variables tags */}
@@ -186,7 +186,7 @@ export function SavedTemplatesSection({
                 </div>
 
                 <div className="pt-2 border-t border-white/10 flex items-center justify-between">
-                  <span className="text-[11px] text-white/50 font-mono">
+                  <span className="text-[11px] text-ink-dim font-mono">
                     {template.variations.length} Variation(s)
                   </span>
 
@@ -197,10 +197,10 @@ export function SavedTemplatesSection({
                     }}
                     className={`px-3 py-1 text-xs font-semibold rounded-lg transition-all flex items-center gap-1.5 ${
                       isJustApplied
-                        ? 'bg-[#10b981] text-[#081419] font-bold'
+                        ? 'bg-[#10b981] text-ink-on-brand font-bold'
                         : isCompatible
-                        ? 'bg-brand-gradient hover:opacity-90 text-white shadow-md'
-                        : 'bg-[#081419] hover:bg-slate-800 text-slate-300'
+                        ? 'bg-brand-gradient hover:opacity-90 text-ink-on-brand font-bold shadow-md'
+                        : 'bg-[#081419] hover:bg-slate-800 border border-control-rim text-slate-300'
                     }`}
                   >
                     {isJustApplied ? (
@@ -231,7 +231,7 @@ export function SavedTemplatesSection({
               <span>Save Message Template</span>
             </h3>
 
-            <p className="text-xs text-white/60">
+            <p className="text-xs text-ink-dim">
               Save your current {currentVariations.length} message variation(s) for quick reuse on compatible CSV files.
             </p>
 
@@ -245,7 +245,7 @@ export function SavedTemplatesSection({
                   value={newTemplateName}
                   onChange={(e) => setNewTemplateName(e.target.value)}
                   placeholder="e.g., Monthly Exam Results Broadcast"
-                  className="w-full bg-[#081419] border border-white/10 rounded-xl p-2.5 text-xs text-white focus:outline-none focus:border-[#f05a28]"
+                  className="w-full bg-[#081419] border border-control-rim rounded-xl p-2.5 text-xs text-white placeholder:text-ink-dim focus:outline-none focus:border-[#f05a28]"
                 />
               </div>
 
@@ -258,7 +258,7 @@ export function SavedTemplatesSection({
                   onChange={(e) => setNewTemplateDesc(e.target.value)}
                   placeholder="e.g., Requires name, result, and course columns"
                   rows={3}
-                  className="w-full bg-[#081419] border border-white/10 rounded-xl p-2.5 text-xs text-white focus:outline-none focus:border-[#f05a28]"
+                  className="w-full bg-[#081419] border border-control-rim rounded-xl p-2.5 text-xs text-white placeholder:text-ink-dim focus:outline-none focus:border-[#f05a28]"
                 />
               </div>
             </div>
@@ -266,14 +266,14 @@ export function SavedTemplatesSection({
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-white/10">
               <button
                 onClick={() => setIsSaveModalOpen(false)}
-                className="px-4 py-2 text-xs font-medium text-white/50 hover:text-white"
+                className="px-4 py-2 text-xs font-medium text-ink-dim hover:text-white"
               >
                 Cancel
               </button>
               <button
                 onClick={handleSaveCurrentBuilder}
                 disabled={!newTemplateName.trim()}
-                className="px-4 py-2 text-xs font-semibold rounded-xl bg-brand-gradient hover:opacity-90 text-white font-bold disabled:opacity-50 transition-all shadow-md"
+                className="px-4 py-2 text-xs font-bold rounded-xl bg-brand-gradient hover:opacity-90 text-ink-on-brand disabled:opacity-50 transition-all shadow-md"
               >
                 Save Template
               </button>

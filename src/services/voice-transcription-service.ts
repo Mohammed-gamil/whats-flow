@@ -2,18 +2,44 @@ import http from "http";
 import https from "https";
 import axios from "axios";
 import FormData from "form-data";
+import { prisma } from "@/lib/prisma";
 import {
   createPinnedLookup,
   MAX_VOICE_MEDIA_BYTES,
   validateSafeMediaUrl,
+  type ValidateSafeMediaUrlOptions,
 } from "@/lib/safe-media-url";
+
+async function resolveConfiguredOpenWaUrl(explicitUrl?: string): Promise<string | undefined> {
+  if (explicitUrl !== undefined) {
+    return explicitUrl;
+  }
+  const envUrl = process.env.OPENWA_GATEWAY_URL?.trim() || process.env.OPENWA_URL?.trim();
+  if (envUrl) {
+    return envUrl;
+  }
+  try {
+    const setting = await prisma.whatsAppSetting.findUnique({
+      where: { id: "default" },
+      select: { gatewayUrl: true },
+    });
+    return setting?.gatewayUrl?.trim() || undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 export class VoiceTranscriptionService {
   static async transcribeUrl(
     mediaUrl: string,
-    mimeType: string = "audio/ogg; codecs=opus"
+    mimeType: string = "audio/ogg; codecs=opus",
+    options: ValidateSafeMediaUrlOptions = {}
   ): Promise<string> {
-    const validation = await validateSafeMediaUrl(mediaUrl);
+    const openWaUrl = await resolveConfiguredOpenWaUrl(options.openWaUrl);
+    const validation = await validateSafeMediaUrl(mediaUrl, {
+      ...options,
+      openWaUrl,
+    });
     if (!validation.ok) {
       console.warn(
         `[VoiceTranscription] Blocked unsafe media URL (${validation.reason})`

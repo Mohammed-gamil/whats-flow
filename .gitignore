@@ -49,6 +49,7 @@ license-server/data/
 license-server/.env
 license-server/.env.keys
 .vault-key
+.webhook-secret
 
 # Vite + staged backend
 /dist-ui

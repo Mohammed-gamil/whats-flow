@@ -163,8 +163,19 @@ export class ProcessInboundWebhookUseCase {
         data.url ||
         "";
 
-      if (mediaUrl && mediaUrl.startsWith("http")) {
-        const mediaCheck = await validateSafeMediaUrl(mediaUrl);
+      if (typeof mediaUrl === "string" && mediaUrl.trim()) {
+        const envGatewayUrl =
+          process.env.OPENWA_GATEWAY_URL?.trim() || process.env.OPENWA_URL?.trim();
+        let configuredGatewayUrl = envGatewayUrl;
+        if (!configuredGatewayUrl) {
+          const waSetting = await prisma.whatsAppSetting
+            .findUnique({ where: { id: "default" }, select: { gatewayUrl: true } })
+            .catch(() => null);
+          configuredGatewayUrl = waSetting?.gatewayUrl?.trim() || undefined;
+        }
+        const mediaCheck = await validateSafeMediaUrl(mediaUrl, {
+          openWaUrl: configuredGatewayUrl,
+        });
         if (!mediaCheck.ok) {
           console.warn(
             `[webhook] Rejected unsafe voice mediaUrl from ${fromJid} (${mediaCheck.reason})`
@@ -177,7 +188,8 @@ export class ProcessInboundWebhookUseCase {
           "audio/ogg; codecs=opus";
         const transcription = await VoiceTranscriptionService.transcribeUrl(
           mediaUrl,
-          mimeType
+          mimeType,
+          { openWaUrl: configuredGatewayUrl }
         );
         if (transcription) {
           body = `[Voice message transcribed]: ${transcription}`;

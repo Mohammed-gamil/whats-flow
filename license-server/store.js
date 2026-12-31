@@ -433,6 +433,7 @@ class LicenseStore {
     return { ...DEFAULT_RELEASES, ...rel };
   }
 
+<<<<<<< HEAD
   async saveReleases(cfg) {
     return this._withLock(async () => {
       const current = await this.getReleases();
@@ -448,6 +449,43 @@ class LicenseStore {
       await this._writeJson(RELEASES_KEY, next);
       return next;
     });
+=======
+  async saveReleases(cfg = {}) {
+    const current = await this.getReleases();
+    const downloadUrl = String(cfg?.downloadUrl ?? current.downloadUrl).trim();
+    const sha256 = String(cfg?.sha256 ?? current.sha256).trim().toLowerCase();
+
+    let parsedUrl;
+    try {
+      parsedUrl = new URL(downloadUrl);
+    } catch {
+      const err = new Error('Release downloadUrl must be a valid HTTPS URL.');
+      err.code = 'INVALID_DOWNLOAD_URL';
+      throw err;
+    }
+    if (parsedUrl.protocol !== 'https:') {
+      const err = new Error('Release downloadUrl must use HTTPS.');
+      err.code = 'INVALID_DOWNLOAD_URL';
+      throw err;
+    }
+    if (!/^[0-9a-f]{64}$/.test(sha256)) {
+      const err = new Error('Release sha256 must be a valid 64-character hexadecimal SHA-256 digest.');
+      err.code = 'INVALID_SHA256';
+      throw err;
+    }
+
+    const next = {
+      ...current,
+      latestVersion: String(cfg?.latestVersion || current.latestVersion).trim(),
+      minRequiredVersion: String(cfg?.minRequiredVersion || current.minRequiredVersion).trim(),
+      downloadUrl: parsedUrl.toString(),
+      sha256,
+      releaseNotes: String(cfg?.releaseNotes ?? current.releaseNotes).trim(),
+      updatedAt: new Date().toISOString(),
+    };
+    await this._writeJson(RELEASES_KEY, next);
+    return next;
+>>>>>>> bb8c416
   }
 
   // ---- Zero-PII Behavioral Telemetry ----

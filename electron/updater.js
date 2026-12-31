@@ -10,8 +10,6 @@
 const { app, ipcMain, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
-const os = require('os');
-const http = require('http');
 const https = require('https');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
@@ -20,6 +18,14 @@ const { DEFAULT_LICENSE_SERVER_URL } = require('./license/public-key');
 const MIN_EXTRA_FREE_BYTES = 64 * 1024 * 1024; // 64 MB safety headroom
 const MAX_DOWNLOAD_RETRIES = 2;
 const PROGRESS_THROTTLE_MS = 250;
+const SHA256_HEX_RE = /^[0-9a-f]{64}$/;
+const TRUSTED_GITHUB_HOSTS = new Set([
+  'api.github.com',
+  'github.com',
+  'objects.githubusercontent.com',
+  'release-assets.githubusercontent.com',
+  'github-releases.githubusercontent.com',
+]);
 
 let activeWindow = null;
 let latestManifest = null;
@@ -60,14 +66,93 @@ function sendStatus(status, extra = {}) {
   } catch { /* ignore */ }
 }
 
-function getUpdatesDir() {
-  try {
-    const dir = path.join(app.getPath('userData'), 'updates');
-    fs.mkdirSync(dir, { recursive: true });
-    return dir;
-  } catch {
-    return os.tmpdir();
+function normalizeSha256(value) {
+  return String(value || '').trim().toLowerCase();
+}
+
+function isValidSha256(value) {
+  return SHA256_HEX_RE.test(normalizeSha256(value));
+}
+
+function timingSafeSha256Equal(actual, expected) {
+  const normActual = normalizeSha256(actual);
+  const normExpected = normalizeSha256(expected);
+  if (!SHA256_HEX_RE.test(normActual) || !SHA256_HEX_RE.test(normExpected)) {
+    return false;
   }
+  const bufA = Buffer.from(normActual, 'hex');
+  const bufB = Buffer.from(normExpected, 'hex');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+function computeFileSha256(filePath) {
+  return new Promise((resolve, reject) => {
+    const hash = crypto.createHash('sha256');
+    const stream = fs.createReadStream(filePath);
+    stream.on('data', (chunk) => hash.update(chunk));
+    stream.on('end', () => resolve(hash.digest('hex').toLowerCase()));
+    stream.on('error', reject);
+  });
+}
+
+function getTrustedLicenseServerOrigin() {
+  const raw = (process.env.LICENSE_SERVER_URL || DEFAULT_LICENSE_SERVER_URL || '').trim();
+  if (!raw) return null;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== 'https:') return null;
+    return parsed.origin;
+  } catch {
+    return null;
+  }
+}
+
+function validateUpdateUrl(rawUrl) {
+  let parsed;
+  try {
+    parsed = new URL(String(rawUrl || '').trim());
+  } catch {
+    const err = new Error('Invalid update URL.');
+    err.code = 'UNTRUSTED_UPDATE_URL';
+    throw err;
+  }
+
+  if (parsed.protocol !== 'https:') {
+    const err = new Error(`Blocked non-HTTPS update URL protocol: ${parsed.protocol}`);
+    err.code = 'UNTRUSTED_UPDATE_URL';
+    throw err;
+  }
+
+  if (parsed.username || parsed.password) {
+    const err = new Error('Blocked update URL containing embedded credentials.');
+    err.code = 'UNTRUSTED_UPDATE_URL';
+    throw err;
+  }
+
+  const hostname = parsed.hostname.toLowerCase();
+  const isTrustedGithub =
+    TRUSTED_GITHUB_HOSTS.has(hostname) && (parsed.port === '' || parsed.port === '443');
+  const trustedLicenseOrigin = getTrustedLicenseServerOrigin();
+  const isTrustedLicenseServer = Boolean(trustedLicenseOrigin && parsed.origin === trustedLicenseOrigin);
+
+  if (!isTrustedGithub && !isTrustedLicenseServer) {
+    const err = new Error(`Blocked untrusted update host: ${parsed.host}`);
+    err.code = 'UNTRUSTED_UPDATE_URL';
+    throw err;
+  }
+
+  return parsed;
+}
+
+function getUpdatesDir() {
+  const userDataDir = app.getPath('userData');
+  if (!userDataDir) {
+    throw new Error('Unable to resolve userData directory for updates.');
+  }
+  const dir = path.join(userDataDir, 'updates');
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  return dir;
 }
 
 function cleanupOldInstallers(keepFilePath) {
@@ -109,10 +194,14 @@ function isValidWindowsExecutable(filePath) {
 
 function fetchJson(targetUrl, timeoutMs = 8000, redirectsLeft = 3) {
   return new Promise((resolve, reject) => {
-    const parsed = new URL(targetUrl);
-    const lib = parsed.protocol === 'https:' ? https : http;
-    const req = lib.get(
-      targetUrl,
+    let parsed;
+    try {
+      parsed = validateUpdateUrl(targetUrl);
+    } catch (err) {
+      return reject(err);
+    }
+    const req = https.get(
+      parsed.toString(),
       {
         timeout: timeoutMs,
         headers: {
@@ -124,7 +213,13 @@ function fetchJson(targetUrl, timeoutMs = 8000, redirectsLeft = 3) {
         if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
           res.resume();
           if (redirectsLeft <= 0) return reject(new Error('Too many redirects'));
-          return fetchJson(new URL(res.headers.location, targetUrl).toString(), timeoutMs, redirectsLeft - 1).then(resolve, reject);
+          let nextUrl;
+          try {
+            nextUrl = validateUpdateUrl(new URL(res.headers.location, parsed.toString()).toString()).toString();
+          } catch (err) {
+            return reject(err);
+          }
+          return fetchJson(nextUrl, timeoutMs, redirectsLeft - 1).then(resolve, reject);
         }
         if (res.statusCode < 200 || res.statusCode >= 300) {
           res.resume();
@@ -217,10 +312,14 @@ async function resolveLatestManifest(currentVersion) {
 function downloadFileWithRedirects(targetUrl, destPath, onProgress, redirectsLeft = 6) {
   return new Promise((resolve, reject) => {
     if (downloadCancelled) return reject(new Error('CANCELLED'));
-    const parsed = new URL(targetUrl);
-    const lib = parsed.protocol === 'https:' ? https : http;
-    const req = lib.get(
-      targetUrl,
+    let parsed;
+    try {
+      parsed = validateUpdateUrl(targetUrl);
+    } catch (err) {
+      return reject(err);
+    }
+    const req = https.get(
+      parsed.toString(),
       {
         timeout: 60000,
         headers: { 'User-Agent': `Whats-Flow/${app.getVersion()}` },
@@ -229,7 +328,12 @@ function downloadFileWithRedirects(targetUrl, destPath, onProgress, redirectsLef
         if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
           res.resume();
           if (redirectsLeft <= 0) return reject(new Error('Too many redirects while downloading update'));
-          const nextUrl = new URL(res.headers.location, targetUrl).toString();
+          let nextUrl;
+          try {
+            nextUrl = validateUpdateUrl(new URL(res.headers.location, parsed.toString()).toString()).toString();
+          } catch (err) {
+            return reject(err);
+          }
           return downloadFileWithRedirects(nextUrl, destPath, onProgress, redirectsLeft - 1).then(resolve, reject);
         }
         if (res.statusCode !== 200) {
@@ -308,9 +412,26 @@ async function checkForUpdates() {
       // Check if we already downloaded & verified this exact installer
       const versionSafe = String(latestVersion).replace(/[^a-zA-Z0-9._-]/g, '');
       const cachedPath = path.join(getUpdatesDir(), `Whats-Flow-Update-${versionSafe}.exe`);
-      const alreadyReady =
-        fs.existsSync(cachedPath) &&
-        (process.platform !== 'win32' || isValidWindowsExecutable(cachedPath));
+      let alreadyReady = false;
+      if (fs.existsSync(cachedPath)) {
+        const expectedSha = normalizeSha256(manifest.sha256);
+        const validPe = process.platform !== 'win32' || isValidWindowsExecutable(cachedPath);
+        let hashMatches = false;
+        if (validPe && isValidSha256(expectedSha)) {
+          try {
+            const actualSha = await computeFileSha256(cachedPath);
+            hashMatches = timingSafeSha256Equal(actualSha, expectedSha);
+          } catch {
+            hashMatches = false;
+          }
+        }
+        if (validPe && hashMatches) {
+          alreadyReady = true;
+        } else {
+          try { fs.rmSync(cachedPath, { force: true }); } catch { /* ignore */ }
+          downloadedInstallerPath = null;
+        }
+      }
 
       if (alreadyReady) {
         downloadedInstallerPath = cachedPath;
@@ -353,7 +474,37 @@ async function downloadUpdate() {
     return sendStatus('error', { error: 'No installer download URL published for this release yet.' });
   }
 
-  const updatesDir = getUpdatesDir();
+  const version = String(latestManifest.latestVersion || 'latest').replace(/[^a-zA-Z0-9._-]/g, '');
+
+  try {
+    validateUpdateUrl(latestManifest.downloadUrl);
+  } catch (err) {
+    downloadedInstallerPath = null;
+    return sendStatus('error', {
+      version,
+      error: err?.message || 'Untrusted update download URL. HTTPS required.',
+    });
+  }
+
+  const preflightSha = normalizeSha256(latestManifest.sha256);
+  if (!isValidSha256(preflightSha)) {
+    downloadedInstallerPath = null;
+    return sendStatus('error', {
+      version,
+      error: 'Update manifest is missing a valid 64-character SHA-256 digest. Aborted for safety.',
+    });
+  }
+
+  let updatesDir;
+  try {
+    updatesDir = getUpdatesDir();
+  } catch (err) {
+    downloadedInstallerPath = null;
+    return sendStatus('error', {
+      version,
+      error: err?.message || 'Unable to prepare updates directory.',
+    });
+  }
   const requiredBytes = (latestManifest.expectedSize || 170 * 1024 * 1024) + MIN_EXTRA_FREE_BYTES;
   const freeBytes = getAvailableDiskBytes(updatesDir);
   if (freeBytes !== null && freeBytes < requiredBytes) {
@@ -367,7 +518,6 @@ async function downloadUpdate() {
 
   isDownloading = true;
   downloadCancelled = false;
-  const version = String(latestManifest.latestVersion || 'latest').replace(/[^a-zA-Z0-9._-]/g, '');
   const destPath = path.join(updatesDir, `Whats-Flow-Update-${version}.exe`);
   const partPath = `${destPath}.part`;
 
@@ -395,6 +545,7 @@ async function downloadUpdate() {
         break;
       } catch (err) {
         if (err?.message === 'CANCELLED' || downloadCancelled) throw new Error('CANCELLED');
+        if (err?.code === 'UNTRUSTED_UPDATE_URL') throw err;
         lastErr = err;
         if (attempt < MAX_DOWNLOAD_RETRIES) {
           await new Promise((r) => setTimeout(r, 1200 * (attempt + 1)));
@@ -415,8 +566,8 @@ async function downloadUpdate() {
       });
     }
 
-    const expectedSha = String(latestManifest.sha256 || '').trim().toLowerCase();
-    if (expectedSha && expectedSha.length === 64 && result.sha256.toLowerCase() !== expectedSha) {
+    const expectedSha = normalizeSha256(latestManifest.sha256);
+    if (!isValidSha256(expectedSha) || !timingSafeSha256Equal(result.sha256, expectedSha)) {
       try { fs.rmSync(partPath, { force: true }); } catch {}
       downloadedInstallerPath = null;
       return sendStatus('error', {
@@ -478,6 +629,32 @@ function cancelUpdateDownload() {
 async function launchInstallerAndQuit(installerPath) {
   if (!installerPath || !fs.existsSync(installerPath)) {
     sendStatus('error', { error: 'Installer not downloaded yet.' });
+    return;
+  }
+
+  const expectedSha = normalizeSha256(latestManifest?.sha256);
+  if (!isValidSha256(expectedSha)) {
+    try { fs.rmSync(installerPath, { force: true }); } catch {}
+    downloadedInstallerPath = null;
+    sendStatus('error', {
+      error: 'Missing or invalid update SHA-256 digest. Installer launch aborted for safety.',
+    });
+    return;
+  }
+
+  let actualSha = '';
+  try {
+    actualSha = await computeFileSha256(installerPath);
+  } catch {
+    actualSha = '';
+  }
+
+  if (!timingSafeSha256Equal(actualSha, expectedSha)) {
+    try { fs.rmSync(installerPath, { force: true }); } catch {}
+    downloadedInstallerPath = null;
+    sendStatus('error', {
+      error: 'Installer integrity check (SHA-256) failed before launch. File removed for safety.',
+    });
     return;
   }
 
@@ -552,4 +729,14 @@ function initAutoUpdater(mainWindow) {
   }
 }
 
-module.exports = { initAutoUpdater, compareSemver };
+module.exports = {
+  initAutoUpdater,
+  compareSemver,
+  validateUpdateUrl,
+  isValidSha256,
+  timingSafeSha256Equal,
+  computeFileSha256,
+  getUpdatesDir,
+  fetchJson,
+  downloadFileWithRedirects,
+};

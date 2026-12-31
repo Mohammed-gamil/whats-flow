@@ -15,6 +15,7 @@ import {
   FileText,
 } from 'lucide-react';
 import { OpenWaSessionDto } from '@/types/openwa-session';
+import { AlertBanner } from '@/components/ui/AlertBanner';
 
 interface JoinResultItem {
   inviteCode: string;
@@ -189,23 +190,31 @@ export function AutoGroupJoiner({ sessions, selectedSessionId }: AutoGroupJoiner
       </div>
 
       {error && (
-        <div className="p-3.5 rounded-xl bg-rose-500/15 border border-rose-500/35 text-rose-200 text-xs flex items-center gap-2">
-          <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
-          <span>{error}</span>
-        </div>
+        <AlertBanner id="auto-group-joiner-error" variant="error">
+          {error}
+        </AlertBanner>
       )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         {/* Input Column */}
         <div className="space-y-4">
           <div>
-            <label className="text-xs font-semibold text-slate-200 block mb-1.5 flex items-center gap-1.5">
+            <label
+              htmlFor="group-invite-links-input"
+              className="text-xs font-semibold text-slate-200 block mb-1.5 flex items-center gap-1.5"
+            >
               <Link className="w-4 h-4 text-[#ff8c5a]" />
               <span>Paste Group Invite Links / Codes (One per line or comma-separated):</span>
             </label>
             <textarea
+              id="group-invite-links-input"
               value={linksInput}
-              onChange={(e) => setLinksInput(e.target.value)}
+              onChange={(e) => {
+                setLinksInput(e.target.value);
+                if (error) setError(null);
+              }}
+              aria-invalid={error ? 'true' : undefined}
+              aria-describedby={error ? 'auto-group-joiner-error' : undefined}
               placeholder="https://chat.whatsapp.com/AbCdEfGhIjKlMnOp&#10;https://chat.whatsapp.com/XyZ123456789&#10;AbCdEfGhIjKlMnOp"
               rows={8}
               disabled={isRunning}

@@ -27,6 +27,8 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { AlertBanner } from '@/components/ui/AlertBanner';
+import { useToast } from '@/components/ui/ToastProvider';
 
 interface WhatsAppSession {
   id: string;
@@ -85,6 +87,8 @@ export function WhatsAppAgentTab() {
   const [pairingPhoneInput, setPairingPhoneInput] = useState('');
   const [pairingCodeResult, setPairingCodeResult] = useState<string | null>(null);
   const [pairingLoading, setPairingLoading] = useState(false);
+  const [pairingError, setPairingError] = useState<string | null>(null);
+  const { showError, showStatus } = useToast();
 
   const [showCustomModal, setShowCustomModal] = useState(false);
   const [customPhone, setCustomPhone] = useState('');
@@ -143,11 +147,11 @@ export function WhatsAppAgentTab() {
       if (res.success) {
         setClientDossier(res.dossier);
       } else {
-        alert(res.error || 'Failed to generate AI Dork prompt');
+        showError(res.error || 'Failed to generate AI Dork prompt');
       }
     } catch (e: any) {
       console.error(e);
-      alert(e.message || 'Failed to generate AI Dork prompt');
+      showError(e.message || 'Failed to generate AI Dork prompt');
     } finally {
       setDossierLoading(false);
     }
@@ -247,11 +251,11 @@ export function WhatsAppAgentTab() {
           setSelectedOutreach(res.outreaches[0]);
         }
       } else {
-        alert(res.error || 'Failed to start custom chat');
+        showError(res.error || 'Failed to start custom chat');
       }
     } catch (e: any) {
       console.error(e);
-      alert(e.message || 'Failed to start chat');
+      showError(e.message || 'Failed to start chat');
     } finally {
       setIsConnecting(false);
     }
@@ -303,9 +307,13 @@ export function WhatsAppAgentTab() {
 
   const handleRequestPairingCode = async () => {
     if (!pairingPhoneInput.trim()) {
-      alert('Please enter your full WhatsApp phone number with country code (e.g. 201012345678)');
+      const msg =
+        'Please enter your full WhatsApp phone number with country code (e.g. 201012345678)';
+      setPairingError(msg);
+      showError(msg);
       return;
     }
+    setPairingError(null);
     setPairingLoading(true);
     setStatusMsg('Requesting 8-digit WhatsApp pairing code from OpenWA...');
     try {
@@ -321,12 +329,16 @@ export function WhatsAppAgentTab() {
         setStatusMsg('8-Digit Pairing Code generated! Open WhatsApp on phone -> Linked Devices -> Link with Phone Number.');
         await loadData();
       } else {
-        alert(res.error || 'Failed to generate pairing code');
-        setStatusMsg(`Pairing error: ${res.error || 'Failed to generate code'}`);
+        const errMsg = res.error || 'Failed to generate pairing code';
+        setPairingError(errMsg);
+        showError(errMsg);
+        setStatusMsg(`Pairing error: ${errMsg}`);
       }
     } catch (e: any) {
       console.error(e);
-      alert(e.message || 'Failed to generate pairing code');
+      const errMsg = e.message || 'Failed to generate pairing code';
+      setPairingError(errMsg);
+      showError(errMsg);
       setStatusMsg(`Pairing error: ${e.message}`);
     } finally {
       setPairingLoading(false);
@@ -367,7 +379,7 @@ export function WhatsAppAgentTab() {
         );
         await loadData();
       } else {
-        alert(`Failed to send WhatsApp message: ${res.error}`);
+        showError(`Failed to send WhatsApp message: ${res.error}`);
       }
     } catch (e) {
       console.error(e);
@@ -398,10 +410,10 @@ export function WhatsAppAgentTab() {
           setSelectedOutreach((prev) => (prev ? { ...prev, status: 'sent' } : null));
         }
       } else {
-        alert(`Dispatch Error: ${res.error}`);
+        showError(`Dispatch Error: ${res.error}`);
       }
     } catch (e: any) {
-      alert(`Dispatch Failed: ${e.message}`);
+      showError(`Dispatch Failed: ${e.message}`);
     } finally {
       setDispatchingBatch(false);
     }
@@ -414,7 +426,7 @@ export function WhatsAppAgentTab() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(settings),
       });
-      alert('WhatsApp AI Settings saved.');
+      showStatus('WhatsApp AI Settings saved.');
     } catch (e) {
       console.error(e);
     }
@@ -518,10 +530,9 @@ export function WhatsAppAgentTab() {
       </div>
 
       {statusMsg && (
-        <div className="p-2.5 rounded-lg bg-emerald-950/80 border border-emerald-800/60 text-emerald-300 text-xs font-medium flex items-center gap-2 animate-in fade-in">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-          <span>{statusMsg}</span>
-        </div>
+        <AlertBanner variant="status" className="p-2.5 rounded-lg font-medium animate-in fade-in">
+          {statusMsg}
+        </AlertBanner>
       )}
 
       {activeTab === 'pipeline' && (
@@ -937,10 +948,17 @@ export function WhatsAppAgentTab() {
 
                   <div className="flex items-center gap-2">
                     <input
+                      id="pairing-phone-input"
                       type="text"
+                      aria-label="WhatsApp phone number with country code"
+                      aria-invalid={pairingError ? 'true' : undefined}
+                      aria-describedby={pairingError ? 'pairing-phone-error' : undefined}
                       placeholder="e.g. 201012345678 (Country code + number)"
                       value={pairingPhoneInput}
-                      onChange={(e) => setPairingPhoneInput(e.target.value)}
+                      onChange={(e) => {
+                        setPairingPhoneInput(e.target.value);
+                        if (pairingError) setPairingError(null);
+                      }}
                       className="flex-1 px-3 py-2 bg-zinc-900 border border-zinc-800 rounded-lg text-xs text-white placeholder-zinc-500 outline-none focus:border-emerald-500"
                     />
                     <button
@@ -951,6 +969,12 @@ export function WhatsAppAgentTab() {
                       {pairingLoading ? 'Generating...' : 'Get Code'}
                     </button>
                   </div>
+
+                  {pairingError && (
+                    <AlertBanner id="pairing-phone-error" variant="error">
+                      {pairingError}
+                    </AlertBanner>
+                  )}
 
                   {pairingCodeResult && (
                     <div className="p-4 bg-emerald-950/40 border border-emerald-500/40 rounded-xl text-center space-y-2">

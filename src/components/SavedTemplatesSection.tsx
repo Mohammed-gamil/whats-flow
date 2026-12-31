@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Bookmark,
   Sparkles,
@@ -18,6 +18,7 @@ import {
   findCompatibleTemplates,
   TemplateCompatibility,
 } from '@/lib/template-store';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 
 interface SavedTemplatesSectionProps {
   csvHeaders: string[];
@@ -36,6 +37,15 @@ export function SavedTemplatesSection({
   const [newTemplateName, setNewTemplateName] = useState('');
   const [newTemplateDesc, setNewTemplateDesc] = useState('');
   const [justAppliedId, setJustAppliedId] = useState<string | null>(null);
+  const [appliedAnnouncement, setAppliedAnnouncement] = useState<string>('');
+  const [pendingDeleteTemplate, setPendingDeleteTemplate] = useState<SavedTemplate | null>(null);
+  const applyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (applyTimerRef.current) clearTimeout(applyTimerRef.current);
+    };
+  }, []);
 
   const loadTemplates = async () => {
     const list = await fetchServerTemplates();
@@ -57,24 +67,43 @@ export function SavedTemplatesSection({
     loadTemplates();
   };
 
-  const handleDeleteTemplate = (id: string, e: React.MouseEvent) => {
+  const handleDeleteTemplate = (tpl: SavedTemplate, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (confirm('Are you sure you want to delete this template?')) {
-      deleteTemplate(id);
-      loadTemplates();
-    }
+    setPendingDeleteTemplate(tpl);
+  };
+
+  const handleConfirmDeleteTemplate = () => {
+    if (!pendingDeleteTemplate) return;
+    deleteTemplate(pendingDeleteTemplate.id);
+    setPendingDeleteTemplate(null);
+    loadTemplates();
   };
 
   const handleApply = (tpl: SavedTemplate) => {
     onApplyTemplate(tpl);
     setJustAppliedId(tpl.id);
-    setTimeout(() => setJustAppliedId(null), 2000);
+    setAppliedAnnouncement(`Template "${tpl.name}" applied.`);
+    if (applyTimerRef.current) clearTimeout(applyTimerRef.current);
+    applyTimerRef.current = setTimeout(() => {
+      setJustAppliedId(null);
+      setAppliedAnnouncement('');
+    }, 2000);
   };
 
   const compatibleCount = compatibilities.filter((c) => c.isCompatible).length;
 
   return (
     <div className="glass-panel rounded-2xl p-6 shadow-2xl space-y-6">
+      {/* Persistent pre-mounted live region for template application announcements */}
+      <div
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        className="sr-only"
+      >
+        {appliedAnnouncement}
+      </div>
+
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-white/10 pb-4">
         <div className="flex items-center gap-3">
@@ -152,11 +181,13 @@ export function SavedTemplatesSection({
                         </span>
                       )}
                       <button
-                        onClick={(e) => handleDeleteTemplate(template.id, e)}
+                        type="button"
+                        onClick={(e) => handleDeleteTemplate(template, e)}
                         className="p-1 rounded text-white/40 hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
                         title="Delete template"
+                        aria-label={`Delete template ${template.name}`}
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
+                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                       </button>
                     </div>
                   </div>
@@ -281,6 +312,25 @@ export function SavedTemplatesSection({
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        isOpen={Boolean(pendingDeleteTemplate)}
+        title="Delete Template?"
+        description={
+          pendingDeleteTemplate ? (
+            <>
+              Are you sure you want to delete the template{' '}
+              <strong className="text-white">{pendingDeleteTemplate.name}</strong>? This action
+              cannot be undone.
+            </>
+          ) : null
+        }
+        confirmLabel="Delete Template"
+        cancelLabel="Cancel"
+        variant="danger"
+        onConfirm={handleConfirmDeleteTemplate}
+        onCancel={() => setPendingDeleteTemplate(null)}
+      />
     </div>
   );
 }

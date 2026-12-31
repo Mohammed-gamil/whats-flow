@@ -141,6 +141,30 @@ function resolvePersistentOpenwaKey(openwaRuntime, isPackaged) {
   return resolved;
 }
 
+function resolvePersistentWebhookSecret(userDataPath) {
+  const envSecret = (process.env.WHATSAPP_WEBHOOK_SECRET || '').trim();
+  if (envSecret) return envSecret;
+
+  const secretFile = path.join(userDataPath, '.webhook-secret');
+  try {
+    if (fs.existsSync(secretFile)) {
+      const saved = fs.readFileSync(secretFile, 'utf8').trim();
+      if (isValidOpenwaKey(saved)) return saved;
+    }
+  } catch { /* ignore */ }
+
+  const generated = crypto.randomBytes(32).toString('hex');
+  try {
+    fs.mkdirSync(path.dirname(secretFile), { recursive: true });
+    const tmpFile = `${secretFile}.tmp`;
+    fs.writeFileSync(tmpFile, generated, { encoding: 'utf8', mode: 0o600 });
+    fs.renameSync(tmpFile, secretFile);
+  } catch (err) {
+    console.warn('[Webhook] Could not persist .webhook-secret file:', err.message);
+  }
+  return generated;
+}
+
 function verifyBackendIntegrity(serverPath) {
   const manifestPath = path.join(__dirname, 'backend-integrity.json');
   if (!fs.existsSync(manifestPath)) {
@@ -633,6 +657,7 @@ async function startBackendServices(appPort, openwaPort) {
   verifyBackendIntegrity(paths.backendServer);
   console.log('[Server] Launching bundled production server...');
   const apiKey = apiMasterKey;
+  const webhookSecret = resolvePersistentWebhookSecret(userDataPath);
   const nextOut = openLogFile(path.join(userDataPath, 'logs'), 'server.log');
   const nextErr = openLogFile(path.join(userDataPath, 'logs'), 'server.error.log');
   backendProcess = spawn(process.execPath, ['--max-old-space-size=384', paths.backendServer], {
@@ -647,6 +672,7 @@ async function startBackendServices(appPort, openwaPort) {
       OPENWA_API_KEY: apiKey,
       API_MASTER_KEY: apiKey,
       WHATSAPP_WEBHOOK_URL: `http://127.0.0.1:${appPort}/api/whatsapp/webhook`,
+      WHATSAPP_WEBHOOK_SECRET: webhookSecret,
       LICENSE_DATA_DIR: userDataPath,
       LICENSE_SERVER_URL: process.env.LICENSE_SERVER_URL || DEFAULT_LICENSE_SERVER_URL,
     },

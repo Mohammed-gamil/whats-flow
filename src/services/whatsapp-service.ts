@@ -5,6 +5,7 @@ import axios from "axios";
 import fs from "fs";
 import path from "path";
 import { validateGatewayUrl } from "@/lib/gateway-url";
+import { getOrCreateWebhookSecret } from "@/lib/webhook-secret";
 import {
   UpdateWhatsAppSettingsSchema,
   type UpdateWhatsAppSettingsInput,
@@ -210,7 +211,7 @@ export class WhatsAppService {
     const webhookUrl =
       process.env.WHATSAPP_WEBHOOK_URL?.trim() ||
       `http://localhost:${process.env.PORT || 3000}/api/whatsapp/webhook`;
-    const webhookSecret = process.env.WHATSAPP_WEBHOOK_SECRET?.trim();
+    const webhookSecret = getOrCreateWebhookSecret();
     try {
       const existing = await axios.get(
         `${base}/api/sessions/${sessionUuid}/webhooks`,
@@ -221,7 +222,7 @@ export class WhatsAppService {
           if (w.url === webhookUrl) {
             await axios.patch(
               `${base}/api/sessions/${sessionUuid}/webhooks/${w.id}`,
-              { active: true, events: ["*"], ...(webhookSecret ? { secret: webhookSecret } : {}) },
+              { active: true, events: ["*"], secret: webhookSecret },
               { headers, timeout: 3000, maxRedirects: 0 }
             ).catch(() => {});
             return;
@@ -233,7 +234,7 @@ export class WhatsAppService {
     try {
       await axios.post(
         `${base}/api/sessions/${sessionUuid}/webhooks`,
-        { url: webhookUrl, events: ["*"], ...(webhookSecret ? { secret: webhookSecret } : {}) },
+        { url: webhookUrl, events: ["*"], secret: webhookSecret },
         { headers, timeout: 5000, maxRedirects: 0 }
       );
       console.log(`[WhatsAppService] ✅ Webhook registered for session ${sessionUuid} → ${webhookUrl}`);
@@ -1071,14 +1072,27 @@ Core Guidelines:
       const base = this.normalizeGatewayUrl(settings.gatewayUrl);
       const sessionUuid = await this.resolveSessionUuid(sessionIdOrUuid, base, headers);
 
+      const webhookSecret = getOrCreateWebhookSecret();
       const listRes = await axios.get(`${base}/api/sessions/${encodeURIComponent(sessionUuid)}/webhooks`, {
         headers,
         timeout: 5000,
+        maxRedirects: 0,
         validateStatus: () => true,
       });
       const existing = Array.isArray(listRes.data) ? listRes.data : (listRes.data?.webhooks || []);
-      const alreadyExists = existing.some((w: any) => w?.url === webhookUrl);
-      if (alreadyExists) {
+      const matching = existing.find((w: any) => w?.url === webhookUrl);
+      if (matching) {
+        if (matching.id) {
+          await axios.patch(
+            `${base}/api/sessions/${encodeURIComponent(sessionUuid)}/webhooks/${encodeURIComponent(matching.id)}`,
+            {
+              active: true,
+              events: ["message.received", "message.sent", "session.status"],
+              secret: webhookSecret,
+            },
+            { headers, timeout: 5000, maxRedirects: 0, validateStatus: () => true }
+          ).catch(() => {});
+        }
         return { registered: true, webhookUrl };
       }
 
@@ -1088,8 +1102,9 @@ Core Guidelines:
           url: webhookUrl,
           events: ["message.received", "message.sent", "session.status"],
           retryCount: 3,
+          secret: webhookSecret,
         },
-        { headers, timeout: 5000, validateStatus: () => true }
+        { headers, timeout: 5000, maxRedirects: 0, validateStatus: () => true }
       );
 
       if (createRes.status >= 400) {

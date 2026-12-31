@@ -2242,8 +2242,15 @@ async function handleRequest(req, res) {
 
       if (req.method === 'POST' && pathname === '/api/admin/releases') {
         const body = await readJsonBody(req);
-        const saved = await store.saveReleases(body);
-        return sendJson(res, 200, { success: true, release: saved });
+        try {
+          const saved = await store.saveReleases(body);
+          return sendJson(res, 200, { success: true, release: saved });
+        } catch (err) {
+          if (err && (err.code === 'INVALID_DOWNLOAD_URL' || err.code === 'INVALID_SHA256')) {
+            return sendJson(res, 400, { success: false, code: err.code, error: err.message });
+          }
+          throw err;
+        }
       }
 
       const delMatch = pathname.match(/^\/api\/admin\/licenses\/([^/]+)$/);

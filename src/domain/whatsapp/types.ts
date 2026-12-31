@@ -37,3 +37,36 @@ export interface WhatsAppAgentSettings {
   autoReply: boolean;
   slangEnabled: boolean;
 }
+
+export interface PreloadedOutreach {
+  id: string;
+  leadId: string;
+  leadType: string;
+  contactPhone: string;
+  recipientName?: string | null;
+  initialHook?: string | null;
+  isHumanHandled?: boolean;
+}
+
+export interface PreloadedWhatsAppSetting {
+  systemPrompt?: string | null;
+  autoReply?: boolean;
+  slangEnabled?: boolean;
+  gatewayUrl?: string;
+  apiKey?: string;
+  delaySeconds?: number;
+}
+
+export interface PreloadedSystemSetting {
+  llmProvider?: string | null;
+  llmApiKey?: string | null;
+  llmModel?: string | null;
+  llmBaseUrl?: string | null;
+  llmCustomPrompt?: string | null;
+}
+
+export interface GenerateReplyContext {
+  outreach?: PreloadedOutreach | null;
+  settings?: PreloadedWhatsAppSetting | null;
+  sysSetting?: PreloadedSystemSetting | null;
+}

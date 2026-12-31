@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { PreloadedOutreach } from "./types";
 
 export interface GeneratedLeadDossier {
   recipientName: string;
@@ -19,11 +20,16 @@ export interface GeneratedLeadDossier {
 }
 
 export class LeadDossierGenerator {
-  static async generateDossier(outreachId: string): Promise<GeneratedLeadDossier | null> {
+  static async generateDossier(
+    outreachId: string,
+    preloadedOutreach?: PreloadedOutreach | null
+  ): Promise<GeneratedLeadDossier | null> {
     try {
-      const outreach = await prisma.whatsAppOutreach.findUnique({
-        where: { id: outreachId },
-      });
+      const outreach =
+        preloadedOutreach ??
+        (await prisma.whatsAppOutreach.findUnique({
+          where: { id: outreachId },
+        }));
 
       if (!outreach) return null;
 
@@ -197,7 +203,7 @@ REFERENCE AGENCY DIRECTIVES FOR THIS CLIENT:
       });
       if (!outreach) return null;
 
-      const baseDossier = await this.generateDossier(outreachId);
+      const baseDossier = await this.generateDossier(outreachId, outreach);
       if (!baseDossier) return null;
 
       const companyName = baseDossier.companyName;
@@ -361,8 +367,11 @@ Output ONLY the complete system prompt text without extra markdown wrappers.`;
   }
 }
 
-export async function generateLeadIntelligenceDossier(outreachId: string) {
-  return LeadDossierGenerator.generateDossier(outreachId);
+export async function generateLeadIntelligenceDossier(
+  outreachId: string,
+  preloadedOutreach?: PreloadedOutreach | null
+) {
+  return LeadDossierGenerator.generateDossier(outreachId, preloadedOutreach);
 }
 
 export async function synthesizeLiveDorkPrompt(outreachId: string) {

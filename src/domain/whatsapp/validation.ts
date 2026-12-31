@@ -37,6 +37,24 @@ export const PatchOutreachSchema = z.object({
 
 export type PatchOutreachInput = z.infer<typeof PatchOutreachSchema>;
 
+export const UpdateWhatsAppSettingsSchema = z.object({
+  gatewayUrl: z.string().trim().min(1, "Gateway URL cannot be empty").max(500).optional(),
+  apiKey: z
+    .string()
+    .max(500)
+    .optional()
+    .transform((val) => {
+      const trimmed = val?.trim();
+      return trimmed ? trimmed : undefined;
+    }),
+  systemPrompt: z.string().max(20000).optional(),
+  delaySeconds: z.number().int().min(0).max(3600).optional(),
+  autoReply: z.boolean().optional(),
+  slangEnabled: z.boolean().optional(),
+});
+
+export type UpdateWhatsAppSettingsInput = z.infer<typeof UpdateWhatsAppSettingsSchema>;
+
 export function sanitizeWhatsAppText(text: string): string {
   return text.replace(/[\u0000-\u001F\u007F-\u009F]/g, "").trim();
 }

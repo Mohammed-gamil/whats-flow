@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { enqueueSend, drainQueueOnce } from "@/services/send-queue";
+import { enqueueSend, wakeSendWorker } from "@/services/send-queue";
 
 export async function POST(req: NextRequest) {
   try {
@@ -31,22 +31,26 @@ export async function POST(req: NextRequest) {
       });
     }
 
+    let dispatchedCount = 0;
     for (const o of targetOutreaches) {
       const text = o.initialHook || "Hello! Reaching out regarding your business AI & workflow needs.";
-      await enqueueSend({
+      const enqueued = await enqueueSend({
         outreachId: o.id,
         chatId: o.contactPhone,
         text,
         kind: "hook",
       });
+      if (enqueued) {
+        dispatchedCount += 1;
+      }
     }
 
-    await drainQueueOnce();
+    wakeSendWorker();
 
     return NextResponse.json({
       success: true,
-      message: `Dispatched ${targetOutreaches.length} queued outreach message(s)`,
-      dispatchedCount: targetOutreaches.length,
+      message: `Dispatched ${dispatchedCount} queued outreach message(s)`,
+      dispatchedCount,
     });
   } catch (error: any) {
     return NextResponse.json(

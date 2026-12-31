@@ -6,6 +6,8 @@ export interface Kv {
   set(key: string, value: string): Promise<void>;
   setex(key: string, ttlSeconds: number, value: string): Promise<void>;
   setnx(key: string, value: string, ttlSeconds?: number): Promise<boolean>;
+  extendLock(key: string, token: string, ttlSeconds: number): Promise<boolean>;
+  releaseLock(key: string, token: string): Promise<boolean>;
   del(key: string): Promise<void>;
   exists(key: string): Promise<boolean>;
   hset(key: string, field: string, value: string): Promise<void>;
@@ -21,7 +23,23 @@ export interface Kv {
   zscore(key: string, member: string): Promise<number | null>;
 }
 
-class RedisKv implements Kv {
+const EXTEND_LOCK_LUA = `
+if redis.call("get", KEYS[1]) == ARGV[1] then
+  return redis.call("expire", KEYS[1], ARGV[2])
+else
+  return 0
+end
+`;
+
+const RELEASE_LOCK_LUA = `
+if redis.call("get", KEYS[1]) == ARGV[1] then
+  return redis.call("del", KEYS[1])
+else
+  return 0
+end
+`;
+
+export class RedisKv implements Kv {
   readonly isRedis = true;
   constructor(private readonly client: Redis) {}
 
@@ -45,6 +63,16 @@ class RedisKv implements Kv {
         ? await this.client.set(key, val, "EX", ttlSeconds, "NX")
         : await this.client.set(key, val, "NX");
     return res === "OK";
+  }
+  async extendLock(key: string, token: string, ttlSeconds: number) {
+    if (!key || !token || ttlSeconds <= 0) return false;
+    const res = await this.client.eval(EXTEND_LOCK_LUA, 1, key, token, String(ttlSeconds));
+    return Number(res) === 1;
+  }
+  async releaseLock(key: string, token: string) {
+    if (!key || !token) return false;
+    const res = await this.client.eval(RELEASE_LOCK_LUA, 1, key, token);
+    return Number(res) === 1;
   }
   async del(key: string) {
     if (!key) return;
@@ -106,7 +134,7 @@ interface MemoryEntry {
   expiresAt?: number;
 }
 
-class MemoryKv implements Kv {
+export class MemoryKv implements Kv {
   readonly isRedis = false;
   private readonly store = new Map<string, MemoryEntry>();
   private readonly lists = new Map<string, string[]>();
@@ -115,7 +143,7 @@ class MemoryKv implements Kv {
   private isExpired(key: string): boolean {
     const entry = this.store.get(key);
     if (!entry) return false;
-    if (entry.expiresAt !== undefined && entry.expiresAt < Date.now()) {
+    if (entry.expiresAt !== undefined && entry.expiresAt <= Date.now()) {
       this.store.delete(key);
       return true;
     }
@@ -144,6 +172,22 @@ class MemoryKv implements Kv {
     } else {
       await this.set(key, value);
     }
+    return true;
+  }
+  async extendLock(key: string, token: string, ttlSeconds: number) {
+    if (!key || !token || ttlSeconds <= 0) return false;
+    this.prune(key);
+    const entry = this.store.get(key);
+    if (!entry || entry.value !== token) return false;
+    this.store.set(key, { value: token, expiresAt: Date.now() + ttlSeconds * 1000 });
+    return true;
+  }
+  async releaseLock(key: string, token: string) {
+    if (!key || !token) return false;
+    this.prune(key);
+    const entry = this.store.get(key);
+    if (!entry || entry.value !== token) return false;
+    this.store.delete(key);
     return true;
   }
   async del(key: string) {
@@ -256,6 +300,10 @@ export async function getKv(): Promise<Kv> {
     console.warn(`[redis] unreachable (${host}:${port}), using in-memory chat store fallback`);
   }
   return kvSingleton;
+}
+
+export function setKvForTesting(kv: Kv | null): void {
+  kvSingleton = kv;
 }
 
 export function resetKvForTesting(): void {

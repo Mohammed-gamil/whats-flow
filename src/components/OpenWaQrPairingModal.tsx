@@ -12,10 +12,13 @@ import {
   Check,
   Smartphone,
   Info,
+  Pause,
+  Play,
 } from 'lucide-react';
 import { OpenWaSessionDto, QrCodeResponseDto } from '@/types/openwa-session';
 import { OpenWaClient } from '@/lib/openwa-client';
 import { createGuardedPoller, isAbortError } from '@/lib/polling-controller';
+import { Tabs, TabList, Tab, TabPanel } from '@/components/ui/Tabs';
 
 interface OpenWaQrPairingModalProps {
   session: OpenWaSessionDto;
@@ -33,6 +36,7 @@ export function OpenWaQrPairingModal({
   onSessionUpdated,
 }: OpenWaQrPairingModalProps) {
   const [activeTab, setActiveTab] = useState<'qr' | 'pairing'>('qr');
+  const [isScanPaused, setIsScanPaused] = useState<boolean>(false);
 
   // QR State
   const [qrCodeData, setQrCodeData] = useState<string | null>(null);
@@ -202,35 +206,38 @@ export function OpenWaQrPairingModal({
         </div>
 
         {/* Tab Toggle: QR Code vs Pairing Code */}
-        <div className="flex items-center gap-2 p-1 rounded-xl bg-[#081419] border border-control-rim">
-          <button
-            onClick={() => setActiveTab('qr')}
-            className={`flex-1 py-2 text-xs font-semibold rounded-lg transition-all flex items-center justify-center gap-2 ${
-              activeTab === 'qr'
-                ? 'bg-brand-gradient text-ink-on-brand font-bold shadow-md'
-                : 'text-ink-dim hover:text-white'
-            }`}
+        <Tabs
+          value={activeTab}
+          onValueChange={(val) => setActiveTab(val as 'qr' | 'pairing')}
+          className="space-y-5"
+        >
+          <TabList
+            aria-label="WhatsApp device authentication methods"
+            className="gap-2 p-1 rounded-xl bg-[#081419] border border-control-rim"
           >
-            <QrIcon className="w-4 h-4" />
-            <span>Scan QR Code</span>
-          </button>
+            <Tab
+              value="qr"
+              className="flex-1 py-2 text-xs font-semibold rounded-lg transition-all flex items-center justify-center gap-2"
+              activeClassName="bg-brand-gradient text-white shadow-md"
+              inactiveClassName="text-white/60 hover:text-white"
+            >
+              <QrIcon className="w-4 h-4" aria-hidden="true" />
+              <span>Scan QR Code</span>
+            </Tab>
 
-          <button
-            onClick={() => setActiveTab('pairing')}
-            className={`flex-1 py-2 text-xs font-semibold rounded-lg transition-all flex items-center justify-center gap-2 ${
-              activeTab === 'pairing'
-                ? 'bg-brand-gradient text-ink-on-brand font-bold shadow-md'
-                : 'text-ink-dim hover:text-white'
-            }`}
-          >
-            <Smartphone className="w-4 h-4" />
-            <span>8-Digit Pairing Code</span>
-          </button>
-        </div>
+            <Tab
+              value="pairing"
+              className="flex-1 py-2 text-xs font-semibold rounded-lg transition-all flex items-center justify-center gap-2"
+              activeClassName="bg-brand-gradient text-ink-on-brand font-bold shadow-md"
+              inactiveClassName="text-ink-dim hover:text-white"
+            >
+              <Smartphone className="w-4 h-4" aria-hidden="true" />
+              <span>8-Digit Pairing Code</span>
+            </Tab>
+          </TabList>
 
-        {/* Tab 1: QR Code View */}
-        {activeTab === 'qr' && (
-          <div className="space-y-4 text-center">
+          {/* Tab 1: QR Code View */}
+          <TabPanel value="qr" className="space-y-4 text-center">
             <style>{`
               @keyframes qrScanLine {
                 0% { top: 6%; opacity: 0; }
@@ -240,6 +247,11 @@ export function OpenWaQrPairingModal({
               }
               .animate-qr-scan {
                 animation: qrScanLine 2.5s ease-in-out infinite;
+              }
+              @media (prefers-reduced-motion: reduce) {
+                .animate-qr-scan {
+                  animation: none;
+                }
               }
             `}</style>
 
@@ -257,14 +269,15 @@ export function OpenWaQrPairingModal({
 
               {loadingQr && !qrCodeData ? (
                 <div className="flex flex-col items-center justify-center text-slate-800 space-y-3">
-                  <RefreshCw className="w-10 h-10 animate-spin text-[#f05a28]" />
+                  <RefreshCw className="w-10 h-10 animate-spin motion-reduce:animate-none text-[#f05a28]" aria-hidden="true" />
                   <span className="text-xs font-mono font-semibold text-slate-600">Generating HD QR Code...</span>
                 </div>
               ) : qrError && !qrCodeData ? (
                 <div className="p-4 text-center text-xs text-rose-600 space-y-3">
-                  <AlertCircle className="w-8 h-8 mx-auto text-rose-500" />
+                  <AlertCircle className="w-8 h-8 mx-auto text-rose-500" aria-hidden="true" />
                   <span className="block font-medium">{qrError}</span>
                   <button
+                    type="button"
                     onClick={() => fetchQr()}
                     className="px-4 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-lg font-bold text-xs shadow-sm transition-all"
                   >
@@ -279,33 +292,61 @@ export function OpenWaQrPairingModal({
                     className="w-full h-full object-contain block mx-auto rounded-xl"
                   />
                   {/* Subtle Laser Scanner Animation Line */}
-                  <div className="absolute left-1 right-1 h-1 bg-gradient-to-r from-transparent via-[#f05a28] to-transparent shadow-[0_0_12px_#f05a28] animate-qr-scan pointer-events-none z-20" />
+                  {!isScanPaused && (
+                    <div
+                      data-testid="qr-scan-laser"
+                      aria-hidden="true"
+                      className="absolute left-1 right-1 h-1 bg-gradient-to-r from-transparent via-[#f05a28] to-transparent shadow-[0_0_12px_#f05a28] animate-qr-scan motion-reduce:animate-none pointer-events-none z-20"
+                    />
+                  )}
                 </div>
               ) : (
                 <span className="text-xs text-slate-500">QR Code Unavailable</span>
               )}
             </div>
 
-            {/* QR Refetch Counter */}
-            <div className="flex items-center justify-between px-4 py-2.5 rounded-xl bg-[#081419] border border-white/10 text-xs font-mono">
+            {/* QR Refetch Counter & Motion Control */}
+            <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-xl bg-[#081419] border border-white/10 text-xs font-mono">
               <span className="text-white/60 flex items-center gap-2">
-                <RefreshCw className={`w-4 h-4 ${loadingQr ? 'animate-spin text-[#ff8c5a]' : 'text-slate-400'}`} />
+                <RefreshCw
+                  className={`w-4 h-4 ${loadingQr ? 'animate-spin motion-reduce:animate-none text-[#ff8c5a]' : 'text-slate-400'}`}
+                  aria-hidden="true"
+                />
                 Auto-refreshes in <span className="text-[#ff8c5a] font-bold">{qrRefreshSeconds}s</span>
               </span>
-              <button
-                onClick={() => fetchQr()}
-                disabled={loadingQr}
-                className="text-[#ff8c5a] hover:text-[#ffa77f] font-bold underline transition-colors"
-              >
-                Refresh Now
-              </button>
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  aria-pressed={isScanPaused}
+                  onClick={() => setIsScanPaused((prev) => !prev)}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/15 text-white/80 hover:text-white text-[11px] font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-[#ff8c5a]"
+                >
+                  {isScanPaused ? (
+                    <>
+                      <Play className="w-3 h-3" aria-hidden="true" />
+                      <span>Resume Scan Animation</span>
+                    </>
+                  ) : (
+                    <>
+                      <Pause className="w-3 h-3" aria-hidden="true" />
+                      <span>Pause Scan Animation</span>
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => fetchQr()}
+                  disabled={loadingQr}
+                  className="text-[#ff8c5a] hover:text-[#ffa77f] font-bold underline transition-colors"
+                >
+                  Refresh Now
+                </button>
+              </div>
             </div>
-          </div>
-        )}
+          </TabPanel>
 
-        {/* Tab 2: 8-Digit Pairing Code Fallback */}
-        {activeTab === 'pairing' && (
-          <div className="space-y-4">
+          {/* Tab 2: 8-Digit Pairing Code Fallback */}
+          <TabPanel value="pairing" className="space-y-4">
             <p className="text-xs text-slate-300">
               Link via Phone Number: Enter your WhatsApp phone number to request an 8-character pairing code:
             </p>
@@ -317,7 +358,7 @@ export function OpenWaQrPairingModal({
                 </label>
                 <div className="flex items-center gap-2">
                   <div className="relative flex-1">
-                    <Phone className="w-4 h-4 text-ink-dim absolute left-3 top-3" />
+                    <Phone className="w-4 h-4 text-ink-dim absolute left-3 top-3" aria-hidden="true" />
                     <input
                       type="text"
                       value={phoneNumberInput}
@@ -332,7 +373,7 @@ export function OpenWaQrPairingModal({
                     className="px-4 py-2.5 text-xs font-bold rounded-xl bg-brand-gradient hover:opacity-90 text-ink-on-brand disabled:opacity-40 transition-all flex items-center gap-1.5 shrink-0"
                   >
                     {pairingLoading ? (
-                      <RefreshCw className="w-4 h-4 animate-spin" />
+                      <RefreshCw className="w-4 h-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
                     ) : (
                       <span>Get Code</span>
                     )}
@@ -344,7 +385,7 @@ export function OpenWaQrPairingModal({
             {/* Error Message */}
             {pairingError && (
               <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
+                <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" aria-hidden="true" />
                 <span>{pairingError}</span>
               </div>
             )}
@@ -360,6 +401,7 @@ export function OpenWaQrPairingModal({
                     {pairingCodeResult.slice(0, 4)} - {pairingCodeResult.slice(4)}
                   </span>
                   <button
+                    type="button"
                     onClick={handleCopyPairingCode}
                     className="p-2 rounded-lg bg-white/10 hover:bg-white/20 border border-white/40 text-white transition-colors"
                     title="Copy code"
@@ -372,8 +414,8 @@ export function OpenWaQrPairingModal({
                 </p>
               </div>
             )}
-          </div>
-        )}
+          </TabPanel>
+        </Tabs>
 
         {/* Footer info note */}
         <div className="p-3 rounded-xl bg-[#081419] border border-white/5 text-[11px] text-ink-dim flex items-start gap-2">

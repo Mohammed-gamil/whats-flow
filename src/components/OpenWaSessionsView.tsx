@@ -197,7 +197,7 @@ export function OpenWaSessionsView() {
             }`}
             title="Toggle automatic status polling every 3 seconds"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${isLivePolling ? 'animate-spin text-[#10b981]' : ''}`} />
+            <RefreshCw className={`w-3.5 h-3.5 ${isLivePolling ? 'animate-spin motion-reduce:animate-none text-[#10b981]' : ''}`} aria-hidden="true" />
             <span>Polling: {isLivePolling ? 'ON (3s)' : 'PAUSED'}</span>
           </button>
 
@@ -206,7 +206,7 @@ export function OpenWaSessionsView() {
             disabled={loading}
             className="px-3.5 py-2 text-xs font-semibold rounded-xl bg-[#081419] hover:bg-white/10 text-ink-dim hover:text-white border border-control-rim transition-colors flex items-center gap-1.5"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin motion-reduce:animate-none' : ''}`} aria-hidden="true" />
             <span>Refresh</span>
           </button>
         </div>
@@ -305,7 +305,7 @@ export function OpenWaSessionsView() {
       {/* Sessions Grid */}
       {loading && sessions.length === 0 ? (
         <div className="p-12 text-center glass-panel rounded-2xl space-y-3">
-          <RefreshCw className="w-8 h-8 animate-spin text-[#ff8c5a] mx-auto" />
+          <RefreshCw className="w-8 h-8 animate-spin motion-reduce:animate-none text-[#ff8c5a] mx-auto" aria-hidden="true" />
           <p className="text-xs text-slate-300 font-mono">Connecting & loading WhatsApp sessions...</p>
         </div>
       ) : filteredSessions.length === 0 ? (

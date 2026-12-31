@@ -12,8 +12,9 @@ import {
   Code,
   Layers,
 } from 'lucide-react';
-import { CsvParseResult } from '@/types/automation';
+import { CsvParseResult, CsvRow } from '@/types/automation';
 import { parseCsv, parseFileBuffer, parseExcelBuffer, SAMPLE_CSV_DATASETS } from '@/lib/csv-parser';
+import { DataTable, DataTableColumn } from '@/components/ui/DataTable';
 
 interface CsvUploaderProps {
   parseResult: CsvParseResult | null;
@@ -358,44 +359,40 @@ export function CsvUploader({
                 </span>
               </div>
               <div className="overflow-x-auto rounded-xl border border-white/10 bg-[#081419]">
-                <table className="w-full text-left text-xs font-mono">
-                  <thead className="bg-[#0d2530] text-slate-200 border-b border-white/10">
-                    <tr>
-                      <th className="p-2.5 font-semibold text-ink-dim"># Row</th>
-                      {parseResult.headers.map((h) => (
-                        <th
-                          key={h}
-                          className={`p-2.5 font-semibold ${
-                            h === parseResult.recipientColumn
-                              ? 'text-[#10b981] bg-[#10b981]/5'
-                              : 'text-slate-200'
-                          }`}
-                        >
-                          {h}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-white/5 text-slate-300">
-                    {parseResult.rows.slice(0, 3).map((row, idx) => (
-                      <tr key={row.__id} className="hover:bg-white/5">
-                        <td className="p-2.5 text-ink-dim font-semibold">{idx + 1}</td>
-                        {parseResult.headers.map((h) => (
-                          <td
-                            key={h}
-                            className={`p-2.5 max-w-[180px] truncate ${
-                              h === parseResult.recipientColumn
-                                ? 'text-[#10b981] font-medium bg-[#10b981]/5'
-                                : 'text-slate-200'
-                            }`}
-                          >
-                            {row[h] || <span className="text-ink-dim font-sans italic">N/A</span>}
-                          </td>
-                        ))}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                <DataTable<CsvRow>
+                  caption={`Uploaded file data sample preview showing first ${Math.min(3, parseResult.rows.length)} of ${parseResult.rows.length} rows`}
+                  data={parseResult.rows.slice(0, 3)}
+                  getRowKey={(row) => row.__id}
+                  getRowClassName={() => 'hover:bg-white/5'}
+                  theadClassName="bg-[#0d2530] text-slate-200 border-b border-white/10"
+                  tbodyClassName="divide-y divide-white/5 text-slate-300"
+                  columns={[
+                    {
+                      key: '__row',
+                      header: '# Row',
+                      headerClassName: 'p-2.5 font-semibold text-ink-dim',
+                      cellClassName: 'p-2.5 text-ink-dim font-semibold',
+                      isRowHeader: true,
+                      render: (_row, idx) => idx + 1,
+                    },
+                    ...parseResult.headers.map<DataTableColumn<CsvRow>>((h) => ({
+                      key: h,
+                      header: h,
+                      headerClassName: `p-2.5 font-semibold ${
+                        h === parseResult.recipientColumn
+                          ? 'text-[#10b981] bg-[#10b981]/5'
+                          : 'text-slate-200'
+                      }`,
+                      cellClassName: `p-2.5 max-w-[180px] truncate ${
+                        h === parseResult.recipientColumn
+                          ? 'text-[#10b981] font-medium bg-[#10b981]/5'
+                          : 'text-slate-200'
+                      }`,
+                      render: (row) =>
+                        row[h] || <span className="text-ink-dim font-sans italic">N/A</span>,
+                    })),
+                  ]}
+                />
               </div>
             </div>
           )}

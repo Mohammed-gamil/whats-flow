@@ -58,20 +58,20 @@ export function OpenWaSessionCard({
       case 'qr_ready':
         return {
           label: 'QR READY (AUTHENTICATE NOW)',
-          className: 'bg-amber-500/20 text-amber-300 border-amber-500/40 animate-pulse font-bold',
-          icon: <QrCode className="w-3.5 h-3.5 text-amber-400" />,
+          className: 'bg-amber-500/20 text-amber-300 border-amber-500/40 font-bold',
+          icon: <QrCode className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />,
         };
       case 'authenticating':
         return {
           label: 'AUTHENTICATING...',
-          className: 'bg-indigo-500/20 text-indigo-300 border-indigo-500/40 animate-pulse font-semibold',
-          icon: <RefreshCw className="w-3.5 h-3.5 text-indigo-400 animate-spin" />,
+          className: 'bg-indigo-500/20 text-indigo-300 border-indigo-500/40 font-semibold',
+          icon: <RefreshCw className="w-3.5 h-3.5 text-indigo-400 animate-spin motion-reduce:animate-none" aria-hidden="true" />,
         };
       case 'initializing':
         return {
           label: 'INITIALIZING ENGINE...',
-          className: 'bg-indigo-500/20 text-indigo-300 border-indigo-500/40 animate-pulse font-semibold',
-          icon: <RefreshCw className="w-3.5 h-3.5 text-indigo-400 animate-spin" />,
+          className: 'bg-indigo-500/20 text-indigo-300 border-indigo-500/40 font-semibold',
+          icon: <RefreshCw className="w-3.5 h-3.5 text-indigo-400 animate-spin motion-reduce:animate-none" aria-hidden="true" />,
         };
       case 'created':
         return {
@@ -258,7 +258,7 @@ export function OpenWaSessionCard({
           <div className="p-4 rounded-2xl bg-[#081419] border border-amber-500/40 space-y-3 text-center shadow-lg">
             <div className="flex items-center justify-between text-xs font-mono">
               <span className="text-amber-400 font-bold flex items-center gap-1.5">
-                <QrCode className="w-4 h-4 animate-pulse" />
+                <QrCode className="w-4 h-4" aria-hidden="true" />
                 Scan to Authenticate:
               </span>
               <button
@@ -279,7 +279,7 @@ export function OpenWaSessionCard({
 
               {inlineQrLoading && !inlineQrCode ? (
                 <div className="flex flex-col items-center justify-center space-y-2 text-slate-800">
-                  <RefreshCw className="w-8 h-8 animate-spin text-amber-500" />
+                  <RefreshCw className="w-8 h-8 animate-spin motion-reduce:animate-none text-amber-500" aria-hidden="true" />
                   <span className="text-xs font-mono font-semibold">Loading QR Code...</span>
                 </div>
               ) : inlineQrCode ? (
@@ -319,9 +319,9 @@ export function OpenWaSessionCard({
               className="px-3 py-1.5 text-xs font-bold rounded-lg bg-brand-gradient hover:opacity-90 text-ink-on-brand disabled:opacity-40 transition-all flex items-center gap-1.5 shadow-md"
             >
               {loadingAction === 'start' ? (
-                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                <RefreshCw className="w-3.5 h-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
               ) : (
-                <Play className="w-3.5 h-3.5 fill-current" />
+                <Play className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
               )}
               <span>Start Engine</span>
             </button>
@@ -331,9 +331,9 @@ export function OpenWaSessionCard({
           {statusLower === 'qr_ready' || statusLower === 'initializing' ? (
             <button
               onClick={() => setShowQrModal(true)}
-              className="px-3 py-1.5 text-xs font-bold rounded-lg bg-amber-500 hover:bg-amber-400 text-ink-on-brand transition-all flex items-center gap-1.5 shadow-md animate-bounce"
+              className="px-3 py-1.5 text-xs font-bold rounded-lg bg-amber-500 hover:bg-amber-400 text-ink-on-brand transition-all flex items-center gap-1.5 shadow-md"
             >
-              <QrCode className="w-3.5 h-3.5" />
+              <QrCode className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Scan QR / Pairing Code</span>
             </button>
           ) : null}
@@ -347,9 +347,9 @@ export function OpenWaSessionCard({
               title="Stop engine process (keeps session record)"
             >
               {loadingAction === 'stop' ? (
-                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                <RefreshCw className="w-3.5 h-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
               ) : (
-                <LogOut className="w-3.5 h-3.5" />
+                <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
               )}
               <span>Disconnect / Stop</span>
             </button>
@@ -406,9 +406,9 @@ export function OpenWaSessionCard({
                 className="px-4 py-2 text-xs font-bold rounded-xl bg-rose-500 hover:bg-rose-400 text-ink-on-brand disabled:opacity-50 transition-colors flex items-center gap-1.5"
               >
                 {loadingAction === 'delete' ? (
-                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
                 ) : (
-                  <Trash2 className="w-3.5 h-3.5" />
+                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                 )}
                 <span>Confirm Delete</span>
               </button>

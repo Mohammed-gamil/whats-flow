@@ -390,7 +390,7 @@ export function BulkMemberAdder({ sessions, selectedSessionId }: BulkMemberAdder
             disabled={isRunning || !rawText.trim() || !targetGroupId}
             className="w-full py-3 text-xs font-bold rounded-xl bg-brand-gradient hover:opacity-90 text-ink-on-brand shadow-brand-glow disabled:opacity-40 transition-all flex items-center justify-center gap-2"
           >
-            {isRunning ? <RefreshCw className="w-4 h-4 animate-spin" /> : <UserPlus className="w-4 h-4" />}
+            {isRunning ? <RefreshCw className="w-4 h-4 animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <UserPlus className="w-4 h-4" aria-hidden="true" />}
             <span>{isRunning ? `Adding Members in Chunks (Waiting ${countdown}s)...` : 'Start Bulk Member Adder'}</span>
           </button>
         </div>
@@ -425,7 +425,7 @@ export function BulkMemberAdder({ sessions, selectedSessionId }: BulkMemberAdder
                         : item.status === 'privacy_blocked'
                         ? 'bg-amber-500/10 border-amber-500/30 text-amber-300'
                         : item.status === 'adding'
-                        ? 'bg-indigo-500/10 border-indigo-500/30 text-indigo-300 animate-pulse'
+                        ? 'bg-indigo-500/10 border-indigo-500/30 text-indigo-300 animate-pulse motion-reduce:animate-none'
                         : item.status === 'failed'
                         ? 'bg-rose-500/10 border-rose-500/30 text-rose-300'
                         : 'bg-white/5 border-white/5 text-ink-dim'

@@ -5,6 +5,7 @@ import axios from "axios";
 import fs from "fs";
 import path from "path";
 import { validateGatewayUrl } from "@/lib/gateway-url";
+import { decryptSecret, encryptSecret, maskSecret } from "@/lib/crypto-vault";
 import {
   UpdateWhatsAppSettingsSchema,
   type UpdateWhatsAppSettingsInput,
@@ -19,6 +20,7 @@ export interface PublicWhatsAppSettings {
   slangEnabled: boolean;
   updatedAt: Date;
   hasApiKey: boolean;
+  apiKeyMasked: string;
 }
 
 export interface ConnectLeadsInput {
@@ -93,7 +95,8 @@ export class WhatsAppService {
     }
 
     if (settingsApiKey && settingsApiKey.trim()) {
-      return settingsApiKey.trim();
+      const decrypted = decryptSecret(settingsApiKey);
+      if (decrypted) return decrypted;
     }
 
     return "whats-flow-default-master-key";
@@ -399,6 +402,7 @@ Core Guidelines:
     });
 
     const fileApiKey = this.getOpenWaApiKey("");
+    const encryptedFileApiKey = fileApiKey ? encryptSecret(fileApiKey) : "";
     const envGatewayUrl =
       process.env.OPENWA_GATEWAY_URL?.trim() ||
       process.env.OPENWA_URL?.trim();
@@ -408,17 +412,17 @@ Core Guidelines:
         data: {
           id: "default",
           gatewayUrl: envGatewayUrl || "http://localhost:2785",
-          apiKey: fileApiKey,
+          apiKey: encryptedFileApiKey,
           systemPrompt: this.MASTER_SYSTEM_PROMPT,
           delaySeconds: 5,
           autoReply: true,
           slangEnabled: true,
         },
       });
-    } else if (!settings.apiKey && fileApiKey) {
+    } else if (!settings.apiKey && encryptedFileApiKey) {
       settings = await prisma.whatsAppSetting.update({
         where: { id: "default" },
-        data: { apiKey: fileApiKey },
+        data: { apiKey: encryptedFileApiKey },
       });
     }
 
@@ -439,6 +443,7 @@ Core Guidelines:
     slangEnabled: boolean;
     updatedAt: Date;
   }): PublicWhatsAppSettings {
+    const decryptedApiKey = decryptSecret(settings.apiKey);
     return {
       id: settings.id,
       gatewayUrl: settings.gatewayUrl,
@@ -447,20 +452,35 @@ Core Guidelines:
       autoReply: settings.autoReply,
       slangEnabled: settings.slangEnabled,
       updatedAt: settings.updatedAt,
-      hasApiKey: Boolean(settings.apiKey && settings.apiKey.trim()),
+      hasApiKey: Boolean(decryptedApiKey),
+      apiKeyMasked: maskSecret(settings.apiKey),
     };
   }
 
   static async updateSettings(data: UpdateWhatsAppSettingsInput) {
     const validated = UpdateWhatsAppSettingsSchema.parse(data);
     const gatewayUrl = this.getEffectiveGatewayUrl();
+    const fileApiKey = this.getOpenWaApiKey("");
+    const encryptedFileApiKey = fileApiKey ? encryptSecret(fileApiKey) : "";
+    const existing = await prisma.whatsAppSetting.findUnique({
+      where: { id: "default" },
+    });
+    const existingApiKey = existing?.apiKey?.trim() || "";
+    const migratedApiKey =
+      existingApiKey && !existingApiKey.startsWith("enc:v1:")
+        ? encryptSecret(existingApiKey)
+        : undefined;
+
     return prisma.whatsAppSetting.upsert({
       where: { id: "default" },
-      update: validated,
+      update: {
+        ...validated,
+        ...(migratedApiKey ? { apiKey: migratedApiKey } : {}),
+      },
       create: {
         id: "default",
         gatewayUrl,
-        apiKey: "",
+        apiKey: encryptedFileApiKey,
         systemPrompt: validated.systemPrompt || this.MASTER_SYSTEM_PROMPT,
         delaySeconds: validated.delaySeconds ?? 5,
         autoReply: validated.autoReply ?? true,

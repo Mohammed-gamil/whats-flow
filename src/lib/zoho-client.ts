@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { prisma } from '@/lib/prisma';
+import { decryptSecret, encryptSecret } from '@/lib/crypto-vault';
 
 export interface ZohoConfig {
   zohoEnabled: boolean;
@@ -68,7 +69,7 @@ export async function getZohoAccessToken(config: ZohoConfig): Promise<string> {
       try {
         await prisma.systemSetting.update({
           where: { id: 'default' },
-          data: { zohoAccessToken: newAccessToken },
+          data: { zohoAccessToken: encryptSecret(newAccessToken) },
         });
       } catch {}
       return newAccessToken;
@@ -92,9 +93,9 @@ export async function getZohoConfig(): Promise<ZohoConfig | null> {
   return {
     zohoEnabled: settings?.zohoEnabled ?? false,
     zohoClientId: settings?.zohoClientId || process.env.ZOHO_CLIENT_ID || '',
-    zohoClientSecret: settings?.zohoClientSecret || process.env.ZOHO_CLIENT_SECRET || '',
-    zohoRefreshToken: settings?.zohoRefreshToken || process.env.ZOHO_REFRESH_TOKEN || '',
-    zohoAccessToken: settings?.zohoAccessToken || process.env.ZOHO_ACCESS_TOKEN || '',
+    zohoClientSecret: decryptSecret(settings?.zohoClientSecret) || process.env.ZOHO_CLIENT_SECRET || '',
+    zohoRefreshToken: decryptSecret(settings?.zohoRefreshToken) || process.env.ZOHO_REFRESH_TOKEN || '',
+    zohoAccessToken: decryptSecret(settings?.zohoAccessToken) || process.env.ZOHO_ACCESS_TOKEN || '',
     zohoDomain: settings?.zohoDomain || 'com',
     zohoModule: settings?.zohoModule || 'Leads',
     zohoWebhookUrl: settings?.zohoWebhookUrl || process.env.ZOHO_WEBHOOK_URL || '',

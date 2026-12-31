@@ -123,6 +123,13 @@ export class WhatsAppService {
     const webhookUrl =
       process.env.WHATSAPP_WEBHOOK_URL?.trim() ||
       `http://localhost:${process.env.PORT || 3000}/api/whatsapp/webhook`;
+    const webhookSecret = process.env.WHATSAPP_WEBHOOK_SECRET?.trim();
+    if (!webhookSecret) {
+      console.warn(
+        "[WhatsAppService] ⚠️ WHATSAPP_WEBHOOK_SECRET is not set — inbound webhooks will be rejected until configured"
+      );
+    }
+    const secretField = webhookSecret ? { secret: webhookSecret } : {};
     try {
       const existing = await axios.get(
         `${base}/api/sessions/${sessionUuid}/webhooks`,
@@ -133,7 +140,7 @@ export class WhatsAppService {
           if (w.url === webhookUrl) {
             await axios.patch(
               `${base}/api/sessions/${sessionUuid}/webhooks/${w.id}`,
-              { active: true, events: ["*"] },
+              { active: true, events: ["*"], ...secretField },
               { headers, timeout: 3000 }
             ).catch(() => {});
             return;
@@ -145,7 +152,7 @@ export class WhatsAppService {
     try {
       await axios.post(
         `${base}/api/sessions/${sessionUuid}/webhooks`,
-        { url: webhookUrl, events: ["*"] },
+        { url: webhookUrl, events: ["*"], ...secretField },
         { headers, timeout: 5000 }
       );
       console.log(`[WhatsAppService] ✅ Webhook registered for session ${sessionUuid} → ${webhookUrl}`);

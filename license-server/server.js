@@ -547,6 +547,7 @@ const ADMIN_HTML = `<!doctype html>
             <option value="pro-monthly">pro-monthly</option>
             <option value="starter-monthly">starter-monthly</option>
             <option value="agency-monthly">agency-monthly</option>
+            <option value="trial-3d">trial-3d</option>
             <option value="trial-7d">trial-7d</option>
             <option value="annual">annual</option>
           </select>
@@ -714,6 +715,7 @@ const ADMIN_HTML = `<!doctype html>
               <option value="pro-monthly">Pro Monthly (3 Sessions, 500/day)</option>
               <option value="starter-monthly">Starter Monthly (1 Session, 150/day)</option>
               <option value="agency-monthly">Agency Monthly (10 Sessions, 2500/day)</option>
+              <option value="trial-3d">3-Day Trial (1 Session, 30/day)</option>
               <option value="trial-7d">7-Day Trial (1 Session, 50/day)</option>
               <option value="annual">Annual VIP (5 Sessions, 1500/day)</option>
             </select>
@@ -762,6 +764,7 @@ const ADMIN_HTML = `<!doctype html>
                 <option value="pro-monthly">pro-monthly</option>
                 <option value="starter-monthly">starter-monthly</option>
                 <option value="agency-monthly">agency-monthly</option>
+                <option value="trial-3d">trial-3d</option>
                 <option value="trial-7d">trial-7d</option>
                 <option value="annual">annual</option>
               </select>
@@ -1127,7 +1130,7 @@ const ADMIN_HTML = `<!doctype html>
         if (statusFilter === 'revoked' && !isRevoked) return false;
         if (planVal !== 'all' && (l.plan || 'pro-monthly') !== planVal) return false;
         if (!q) return true;
-        return [l.key, l.customerName, l.customerEmail, l.notes, l.plan].some((f) => (f || '').toLowerCase().includes(q));
+        return [l.key, l.customerName, l.customerEmail, l.billingPhone, l.notes, l.plan, l.provider].some((f) => (f || '').toLowerCase().includes(q));
       });
       lastFiltered = filtered;
 
@@ -1148,7 +1151,7 @@ const ADMIN_HTML = `<!doctype html>
         const isActive = l.status === 'active';
         return '<tr>' +
           '<td><div class="mono" style="font-weight:700;">' + safeKey + '</div><div class="sub">' + escHtml(l.plan || 'pro-monthly') + '</div></td>' +
-          '<td><div style="font-weight:600;">' + escHtml(l.customerName || '-') + '</div><div class="sub">' + escHtml(l.customerEmail || '—') + '</div>' + (l.notes ? '<div class="sub" style="margin-top:2px;font-style:italic;">' + escHtml(l.notes) + '</div>' : '') + '</td>' +
+          '<td><div style="font-weight:600;">' + escHtml(l.customerName || '-') + '</div><div class="sub">' + escHtml(l.customerEmail || '—') + '</div>' + (l.billingPhone ? '<div class="sub mono">' + escHtml(l.billingPhone) + '</div>' : '') + (l.notes ? '<div class="sub" style="margin-top:2px;font-style:italic;">' + escHtml(l.notes) + '</div>' : '') + '</td>' +
           '<td><div class="mono num">' + (ent.maxSessions || 1) + ' sess · ' + maxDay + '/day</div><div class="usage-mini"><div style="width:' + pct + '%"></div></div><div class="sub num">Today: ' + dailyUsed + ' · Total: ' + totalUsed.toLocaleString() + '</div></td>' +
           '<td><span class="badge ' + badgeClass + '">' + badgeText + '</span><div class="sub mono num" style="margin-top:3px;">' + escHtml(String(l.expiresAt || '').slice(0, 10)) + '</div></td>' +
           '<td class="num">' + seats + '</td>' +

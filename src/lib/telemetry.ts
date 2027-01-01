@@ -3,6 +3,7 @@ import axios from 'axios';
 import { prisma } from './prisma';
 import { WORLD_COUNTRY_CODES } from './country-codes';
 import { getRawActiveCredentials } from './license/license-verifier';
+import { assertSafeOutboundUrl } from './outbound-url';
 
 const FLUSH_INTERVAL_MS = 10 * 60 * 1000;
 
@@ -407,11 +408,16 @@ export async function flushTelemetry(force = false): Promise<{ flushed: boolean;
       snapshot = pending;
       await prisma.telemetryState.update({
         where: { id: 'default' },
-        data: { pendingJson: '{}', lastFlushedAt: new Date() },
+        data: { pendingJson: '{}' },
       });
     });
 
     if (!snapshot) return { flushed: false, reason: 'nothing_pending_or_throttled' };
+
+    const safe = await assertSafeOutboundUrl(creds.serverUrl, {
+      allowLoopbackHttp: false,
+      label: 'Telemetry Server URL',
+    });
 
     const res = await axios.post(
       `${creds.serverUrl}/api/telemetry/ingest`,
@@ -420,15 +426,32 @@ export async function flushTelemetry(force = false): Promise<{ flushed: boolean;
         hwid: creds.hwid,
         counters: snapshot,
       },
-      { timeout: 6000, validateStatus: () => true }
+      {
+        timeout: 6000,
+        validateStatus: () => true,
+        maxRedirects: 0,
+        httpAgent: safe.httpAgent,
+        httpsAgent: safe.httpsAgent,
+      }
     );
 
-    if (res.status >= 500 || res.status === 429) {
+    if (res.status >= 500 || res.status === 429 || res.status === 408) {
       await applyTelemetryDelta(snapshot);
       return { flushed: false, reason: `server_${res.status}` };
     }
 
-    return { flushed: res.status === 200 };
+    if (res.status === 200) {
+      await enqueueWrite(async () => {
+        await prisma.telemetryState.update({
+          where: { id: 'default' },
+          data: { lastFlushedAt: new Date() },
+        });
+      });
+      return { flushed: true };
+    }
+
+    console.warn(`[telemetry] ingest rejected with HTTP ${res.status}`);
+    return { flushed: false, reason: `server_${res.status}` };
   } catch {
     if (snapshot) {
       await applyTelemetryDelta(snapshot).catch(() => undefined);

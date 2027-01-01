@@ -34,8 +34,22 @@ export interface DailyUsageSnapshot {
 }
 
 const SYNC_COOLDOWN_MS = 30_000;
+const DEBOUNCED_USAGE_SYNC_MS = 15_000;
 let lastSyncAttemptAt = 0;
 let inFlightSync: Promise<{ synced: boolean; offline: boolean; status: LicenseStatus }> | null = null;
+let debouncedUsageSyncTimer: ReturnType<typeof setTimeout> | null = null;
+
+function scheduleDebouncedUsageSync(): void {
+  if (process.env.NODE_ENV === 'test') return;
+  if (debouncedUsageSyncTimer) return;
+  debouncedUsageSyncTimer = setTimeout(() => {
+    debouncedUsageSyncTimer = null;
+    void syncLicenseAndUsageWithServer({ force: true }).catch(() => {});
+  }, DEBOUNCED_USAGE_SYNC_MS);
+  if (typeof debouncedUsageSyncTimer.unref === 'function') {
+    debouncedUsageSyncTimer.unref();
+  }
+}
 
 export const LOCKED_ENTITLEMENTS: LicenseEntitlements = {
   maxSessions: 0,
@@ -133,6 +147,22 @@ export async function syncLicenseAndUsageWithServer(options?: {
         const serverExpiresAt =
           res.expiresAt && !isNaN(Date.parse(res.expiresAt)) ? new Date(res.expiresAt) : null;
 
+        // Subtract only the exact delta acknowledged by the server so sends recorded
+        // while the HTTP request was in flight are never silently overwritten to 0.
+        const latestRow = hasServerUsage
+          ? await Promise.resolve()
+              .then(() => prisma.usageSyncState?.findUnique({ where: { id: 'default' } }))
+              .catch(() => null)
+          : null;
+        const latestPending = Math.max(0, latestRow?.pendingUsageDelta ?? deltaToSend);
+        const remainingPending = hasServerUsage ? Math.max(0, latestPending - deltaToSend) : deltaToSend;
+        const nextPendingBatchId = hasServerUsage
+          ? remainingPending > 0
+            ? crypto.randomUUID()
+            : ''
+          : batchId;
+        const effectiveDailyUsed = serverDailyUsed + remainingPending;
+
         await prisma.usageSyncState
           .upsert({
             where: { id: 'default' },
@@ -141,7 +171,8 @@ export async function syncLicenseAndUsageWithServer(options?: {
               serverDailyUsed,
               serverDailyLimit,
               serverTotalUsed,
-              ...(hasServerUsage ? { pendingUsageDelta: 0, pendingBatchId: '' } : {}),
+              pendingUsageDelta: remainingPending,
+              pendingBatchId: nextPendingBatchId,
               serverExpiresAt,
               serverDaysRemaining: res.daysRemaining,
               serverTimeMs: BigInt(Math.max(0, Math.floor(res.serverTimeMs))),
@@ -154,8 +185,8 @@ export async function syncLicenseAndUsageWithServer(options?: {
               serverDailyUsed,
               serverDailyLimit,
               serverTotalUsed,
-              pendingUsageDelta: hasServerUsage ? 0 : deltaToSend,
-              pendingBatchId: hasServerUsage ? '' : batchId,
+              pendingUsageDelta: remainingPending,
+              pendingBatchId: nextPendingBatchId,
               serverExpiresAt,
               serverDaysRemaining: res.daysRemaining,
               serverTimeMs: BigInt(Math.max(0, Math.floor(res.serverTimeMs))),
@@ -169,8 +200,8 @@ export async function syncLicenseAndUsageWithServer(options?: {
           await prisma.systemSetting
             .upsert({
               where: { id: 'default' },
-              update: { dailySentCount: serverDailyUsed, dailySentDate: quotaDate },
-              create: { id: 'default', dailySentCount: serverDailyUsed, dailySentDate: quotaDate },
+              update: { dailySentCount: effectiveDailyUsed, dailySentDate: quotaDate },
+              create: { id: 'default', dailySentCount: effectiveDailyUsed, dailySentDate: quotaDate },
             })
             .catch(() => {});
         }
@@ -259,19 +290,32 @@ export async function incrementDailySentCount(by: number = 1): Promise<number> {
   let nextPending = delta;
 
   try {
-    const existingSync = await prisma.usageSyncState.findUnique({ where: { id: 'default' } });
+    let existingSync = await prisma.usageSyncState.findUnique({ where: { id: 'default' } });
     effectiveNowMs = Math.max(Date.now(), Number(existingSync?.serverTimeMs || 0));
     const today = new Date(effectiveNowMs).toISOString().slice(0, 10);
 
+    // Avoid mixing yesterday's unflushed sends into today's UTC quota bucket
+    if (
+      existingSync &&
+      existingSync.quotaDate &&
+      existingSync.quotaDate !== today &&
+      Math.max(0, existingSync.pendingUsageDelta || 0) > 0 &&
+      process.env.NODE_ENV !== 'test'
+    ) {
+      await syncLicenseAndUsageWithServer({ force: true }).catch(() => {});
+      existingSync = await prisma.usageSyncState.findUnique({ where: { id: 'default' } });
+    }
+
     const prevPending = Math.max(0, existingSync?.pendingUsageDelta || 0);
     nextPending = prevPending + delta;
+    const nextQuotaDate = prevPending === 0 ? today : existingSync?.quotaDate || today;
 
     await prisma.usageSyncState.upsert({
       where: { id: 'default' },
       update: {
         pendingUsageDelta: nextPending,
         pendingBatchId: existingSync?.pendingBatchId || crypto.randomUUID(),
-        quotaDate: existingSync?.quotaDate || today,
+        quotaDate: nextQuotaDate,
       },
       create: {
         id: 'default',
@@ -305,9 +349,15 @@ export async function incrementDailySentCount(by: number = 1): Promise<number> {
     // ignore
   }
 
-  // Batched server flush every 10 sends
+  // Batched server flush immediately at 10 sends; debounce smaller AI/inbox batches so they still appear
   if (nextPending >= 10) {
+    if (debouncedUsageSyncTimer) {
+      clearTimeout(debouncedUsageSyncTimer);
+      debouncedUsageSyncTimer = null;
+    }
     void syncLicenseAndUsageWithServer({ force: true }).catch(() => {});
+  } else {
+    scheduleDebouncedUsageSync();
   }
 
   return nextLocalCount;

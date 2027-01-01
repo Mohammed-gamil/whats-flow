@@ -168,20 +168,32 @@ class LicenseStore {
 
   async _readJson(blobKey, fallback) {
     if (!this._useBlob()) {
-      return this._readLocalFile(blobKey, fallback);
+      const fp = path.join(this.dataDir, blobKey);
+      if (!fs.existsSync(fp)) return fallback;
+      const parsed = JSON.parse(fs.readFileSync(fp, 'utf8'));
+      return parsed && typeof parsed === 'object' ? parsed : fallback;
     }
+    const { get } = require('@vercel/blob');
+    let result;
     try {
-      const { get } = require('@vercel/blob');
-      const result = await get(blobKey, { access: 'private', useCache: false });
-      if (!result || result.statusCode !== 200 || !result.stream) {
+      result = await get(blobKey, { access: 'private', useCache: false });
+    } catch (err) {
+      const code = String(err?.code || err?.name || '');
+      const status = Number(err?.status || err?.statusCode || 0);
+      if (status === 404 || code === 'BlobNotFoundError' || code === 'not_found' || code === 'ENOENT') {
         return fallback;
       }
-      const raw = await new Response(result.stream).text();
-      const parsed = JSON.parse(raw);
-      return parsed && typeof parsed === 'object' ? parsed : fallback;
-    } catch {
+      throw err;
+    }
+    if (!result || result.statusCode === 404) {
       return fallback;
     }
+    if (result.statusCode !== 200 || !result.stream) {
+      throw new Error(`Unexpected Blob read status ${result.statusCode} for ${blobKey}`);
+    }
+    const raw = await new Response(result.stream).text();
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : fallback;
   }
 
   async _writeJson(blobKey, data) {
@@ -267,7 +279,16 @@ class LicenseStore {
   async validateAndBindSeat(
     key,
     hwid,
-    { bindIfAvailable = false, deviceName = '', appVersion = '', termsVersionAccepted = '', nowMs } = {}
+    {
+      bindIfAvailable = false,
+      deviceName = '',
+      appVersion = '',
+      termsVersionAccepted = '',
+      nowMs,
+      usageDelta = 0,
+      batchId = '',
+      resolveEntitlementsFn = null,
+    } = {}
   ) {
     return this._withLock(async () => {
       const normalized = String(key || '').trim().toUpperCase();
@@ -342,7 +363,7 @@ class LicenseStore {
         }
       }
 
-      const next = {
+      let next = {
         ...record,
         hwids: nextHwids,
         ...(termsVersionAccepted
@@ -351,9 +372,45 @@ class LicenseStore {
         lastVerifiedAt: nowIso,
         updatedAt: nowIso,
       };
+
+      const cleanDelta = Math.max(0, Math.min(100_000, Math.floor(Number(usageDelta) || 0)));
+      const cleanBatchId = String(batchId || '').trim().slice(0, 128);
+      if (cleanDelta > 0) {
+        const today = new Date(effectiveNowMs).toISOString().slice(0, 10);
+        const curUsage = next.usage && typeof next.usage === 'object' ? next.usage : {};
+        const seenBatches = Array.isArray(curUsage.processedBatchIds) ? [...curUsage.processedBatchIds] : [];
+        const baseDaily =
+          curUsage.quotaDate === today ? Math.max(0, Math.floor(Number(curUsage.dailyUsed) || 0)) : 0;
+        const baseTotal = Math.max(0, Math.floor(Number(curUsage.totalUsed) || 0));
+        if (!cleanBatchId || !seenBatches.includes(cleanBatchId)) {
+          if (cleanBatchId) seenBatches.push(cleanBatchId);
+          next = {
+            ...next,
+            usage: {
+              quotaDate: today,
+              dailyUsed: baseDaily + cleanDelta,
+              totalUsed: baseTotal + cleanDelta,
+              processedBatchIds: seenBatches.slice(-50),
+            },
+          };
+        } else {
+          next = {
+            ...next,
+            usage: {
+              quotaDate: today,
+              dailyUsed: baseDaily,
+              totalUsed: baseTotal,
+              processedBatchIds: seenBatches.slice(-50),
+            },
+          };
+        }
+      }
+
       db.licenses[normalized] = next;
       await this._writeAll(db);
-      return { ok: true, record: next };
+      const entitlements = typeof resolveEntitlementsFn === 'function' ? resolveEntitlementsFn(next) : next.entitlements;
+      const usage = this.computeUsageSnapshot(next, entitlements, effectiveNowMs);
+      return { ok: true, record: next, usage };
     });
   }
 

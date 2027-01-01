@@ -22,6 +22,13 @@ export async function register() {
     } catch (err) {
       console.warn("[Instrumentation] Could not start passive radar loop:", err);
     }
+
+    try {
+      const { ensureBackgroundTelemetryFlush } = await import("@/lib/telemetry");
+      ensureBackgroundTelemetryFlush();
+    } catch (err) {
+      console.warn("[Instrumentation] Could not start background telemetry flush:", err);
+    }
   }
 }
 

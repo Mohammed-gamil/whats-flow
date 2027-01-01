@@ -1191,7 +1191,29 @@ app.whenReady().then(async () => {
   }
 });
 
-app.on('before-quit', () => { isQuitting = true; cleanupChildProcesses(); });
+function bestEffortFlushTelemetryOnQuit() {
+  try {
+    if (!resolvedAppPort) return;
+    const payload = JSON.stringify({ event: 'flush', force: true });
+    const req = http.request({
+      hostname: '127.0.0.1',
+      port: resolvedAppPort,
+      path: '/api/telemetry',
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Content-Length': Buffer.byteLength(payload),
+      },
+      timeout: 1200,
+    });
+    req.on('error', () => {});
+    req.on('timeout', () => { req.destroy(); });
+    req.write(payload);
+    req.end();
+  } catch {}
+}
+
+app.on('before-quit', () => { isQuitting = true; bestEffortFlushTelemetryOnQuit(); cleanupChildProcesses(); });
 app.on('will-quit', () => { isQuitting = true; cleanupChildProcesses(); });
 process.on('SIGINT', () => { isQuitting = true; cleanupChildProcesses(); process.exit(0); });
 process.on('SIGTERM', () => { isQuitting = true; cleanupChildProcesses(); process.exit(0); });

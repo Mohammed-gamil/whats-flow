@@ -274,9 +274,18 @@ function readJsonBody(req, maxBytes = 64 * 1024) {
   });
 }
 
+const MAX_EXPIRY_DAYS = 3650;
+
 function computeDaysRemaining(expiresAt) {
   const diff = new Date(expiresAt).getTime() - Date.now();
+  if (!Number.isFinite(diff)) return 0;
   return Math.max(0, Math.ceil(diff / 86_400_000));
+}
+
+function clampExpiresAtMs(rawMs, nowMs = Date.now()) {
+  const maxMs = nowMs + MAX_EXPIRY_DAYS * 86_400_000;
+  if (!Number.isFinite(rawMs)) return null;
+  return Math.min(maxMs, rawMs);
 }
 
 function computeTelemetrySummary(bucket) {
@@ -1145,6 +1154,13 @@ const ADMIN_HTML = `<!doctype html>
         const ent = l.entitlements || {};
         const dailyUsed = Number(l.usage?.dailyUsed || 0);
         const totalUsed = Number(l.usage?.totalUsed || 0);
+        const rawDailyUsed = Number(l.rawUsage?.dailyUsed || 0);
+        const rawQuotaDate = l.rawUsage?.quotaDate || '';
+        const lastSeenRaw = l.lastVerifiedAt || (Array.isArray(l.hwids) && l.hwids.length ? l.hwids.map((h) => h.lastSeenAt || '').sort().pop() : '');
+        const lastSeenShort = lastSeenRaw ? String(lastSeenRaw).slice(0, 16).replace('T', ' ') : 'never';
+        const staleTodayNote = (rawDailyUsed > 0 && rawQuotaDate && rawQuotaDate !== (l.usage?.quotaDate || ''))
+          ? ' · prev ' + escHtml(rawQuotaDate) + ': ' + rawDailyUsed
+          : '';
         const maxDay = Number(ent.maxMessagesPerDay || 500);
         const pct = Math.min(100, Math.round((dailyUsed / Math.max(1, maxDay)) * 100));
         const safeKey = escHtml(l.key);
@@ -1152,7 +1168,7 @@ const ADMIN_HTML = `<!doctype html>
         return '<tr>' +
           '<td><div class="mono" style="font-weight:700;">' + safeKey + '</div><div class="sub">' + escHtml(l.plan || 'pro-monthly') + '</div></td>' +
           '<td><div style="font-weight:600;">' + escHtml(l.customerName || '-') + '</div><div class="sub">' + escHtml(l.customerEmail || '—') + '</div>' + (l.billingPhone ? '<div class="sub mono">' + escHtml(l.billingPhone) + '</div>' : '') + (l.notes ? '<div class="sub" style="margin-top:2px;font-style:italic;">' + escHtml(l.notes) + '</div>' : '') + '</td>' +
-          '<td><div class="mono num">' + (ent.maxSessions || 1) + ' sess · ' + maxDay + '/day</div><div class="usage-mini"><div style="width:' + pct + '%"></div></div><div class="sub num">Today: ' + dailyUsed + ' · Total: ' + totalUsed.toLocaleString() + '</div></td>' +
+          '<td><div class="mono num">' + (ent.maxSessions || 1) + ' sess · ' + maxDay + '/day</div><div class="usage-mini"><div style="width:' + pct + '%"></div></div><div class="sub num">Today: ' + dailyUsed + ' · Total: ' + totalUsed.toLocaleString() + staleTodayNote + '</div><div class="sub">Seen: ' + escHtml(lastSeenShort) + ' UTC</div></td>' +
           '<td><span class="badge ' + badgeClass + '">' + badgeText + '</span><div class="sub mono num" style="margin-top:3px;">' + escHtml(String(l.expiresAt || '').slice(0, 10)) + '</div></td>' +
           '<td class="num">' + seats + '</td>' +
           '<td><div class="actions">' +
@@ -1999,11 +2015,17 @@ async function handleRequest(req, res) {
       }
 
       if (req.method === 'POST' && pathname === '/api/license/sync') {
+        const serverNow = Date.now();
+        const usageDelta = Math.max(0, Math.min(100_000, Math.floor(Number(body.usageDelta) || 0)));
+        const batchId = String(body.batchId || '').trim().slice(0, 128);
         const check = await store.validateAndBindSeat(licenseKey, hwid, {
           bindIfAvailable: false,
           appVersion: String(body.appVersion || '').slice(0, 32),
+          nowMs: serverNow,
+          usageDelta,
+          batchId,
+          resolveEntitlementsFn: resolveEntitlements,
         });
-        const serverNow = Date.now();
         if (!check.ok) {
           return sendJson(
             res,
@@ -2020,19 +2042,9 @@ async function handleRequest(req, res) {
           );
         }
 
-        const entitlements = resolveEntitlements(check.record);
-        const usageDelta = Math.max(0, Math.min(100_000, Math.floor(Number(body.usageDelta) || 0)));
-        const batchId = String(body.batchId || '').trim().slice(0, 128);
-
-        let activeRecord = check.record;
-        let usage = store.computeUsageSnapshot(activeRecord, entitlements, serverNow);
-        if (usageDelta > 0) {
-          const recorded = await store.recordUsage(licenseKey, usageDelta, batchId, entitlements, serverNow);
-          if (recorded) {
-            activeRecord = recorded.record;
-            usage = recorded.usage;
-          }
-        }
+        const activeRecord = check.record;
+        const entitlements = resolveEntitlements(activeRecord);
+        const usage = check.usage || store.computeUsageSnapshot(activeRecord, entitlements, serverNow);
 
         const daysRemaining = computeDaysRemaining(activeRecord.expiresAt);
         const hardStopReason =
@@ -2176,10 +2188,17 @@ async function handleRequest(req, res) {
       }
 
       if (req.method === 'GET' && pathname === '/api/admin/licenses') {
-        const list = (await store.list()).map((l) => ({
-          ...l,
-          entitlements: resolveEntitlements(l),
-        }));
+        const nowMs = Date.now();
+        const list = (await store.list()).map((l) => {
+          const entitlements = resolveEntitlements(l);
+          const rawUsage = l.usage && typeof l.usage === 'object' ? l.usage : null;
+          return {
+            ...l,
+            entitlements,
+            rawUsage,
+            usage: store.computeUsageSnapshot(l, entitlements, nowMs),
+          };
+        });
         return sendJson(res, 200, { success: true, licenses: list }, req);
       }
 
@@ -2197,6 +2216,7 @@ async function handleRequest(req, res) {
         const expiresAt = new Date(now.getTime() + durationDays * 86_400_000).toISOString();
 
         const entitlements = {
+          ...planDef,
           maxSessions: Math.max(1, Number(body.maxSessions || planDef.maxSessions)),
           maxMessagesPerDay: Math.max(1, Number(body.maxMessagesPerDay || planDef.maxMessagesPerDay)),
           allowAiAutoReply: body.allowAiAutoReply !== undefined ? Boolean(body.allowAiAutoReply) : planDef.allowAiAutoReply,
@@ -2277,6 +2297,7 @@ async function handleRequest(req, res) {
         const now = new Date();
         const expiresAt = new Date(now.getTime() + durationDays * 86_400_000).toISOString();
         const entitlements = {
+          ...planDef,
           maxSessions: Math.max(1, Number(body.maxSessions || planDef.maxSessions)),
           maxMessagesPerDay: Math.max(1, Number(body.maxMessagesPerDay || planDef.maxMessagesPerDay)),
           allowAiAutoReply: body.allowAiAutoReply !== undefined ? Boolean(body.allowAiAutoReply) : planDef.allowAiAutoReply,
@@ -2306,11 +2327,16 @@ async function handleRequest(req, res) {
 
       if (req.method === 'GET' && pathname === '/api/admin/export/licenses') {
         const format = (reqUrl.searchParams.get('format') || 'csv').toLowerCase();
-        const list = (await store.list()).map((l) => ({
-          ...l,
-          entitlements: resolveEntitlements(l),
-          daysRemaining: computeDaysRemaining(l.expiresAt),
-        }));
+        const nowMs = Date.now();
+        const list = (await store.list()).map((l) => {
+          const entitlements = resolveEntitlements(l);
+          return {
+            ...l,
+            entitlements,
+            usage: store.computeUsageSnapshot(l, entitlements, nowMs),
+            daysRemaining: computeDaysRemaining(l.expiresAt),
+          };
+        });
         if (format === 'json') {
           res.writeHead(200, {
             'Content-Type': 'application/json; charset=utf-8',
@@ -2411,73 +2437,89 @@ async function handleRequest(req, res) {
       if (req.method === 'POST' && match) {
         const key = decodeURIComponent(match[1]).toUpperCase();
         const action = match[2];
-        const existing = await store.get(key);
-        if (!existing) {
-          return sendJson(res, 404, { success: false, error: 'License key not found.' }, req);
-        }
         const body = await readJsonBody(req);
 
         let updated;
         if (action === 'extend') {
-          const days = Math.min(3650, Math.max(1, Math.floor(Number(body.days || 30) || 30)));
-          const baseMs = Math.max(Date.now(), new Date(existing.expiresAt).getTime());
-          updated = await store.update(key, {
-            expiresAt: new Date(baseMs + days * 86_400_000).toISOString(),
-            status: 'active',
+          const days = Math.min(MAX_EXPIRY_DAYS, Math.max(1, Math.floor(Number(body.days || 30) || 30)));
+          updated = await store.update(key, (cur) => {
+            const nowMs = Date.now();
+            const curExpMs = new Date(cur.expiresAt).getTime();
+            const safeCurMs = Number.isFinite(curExpMs) ? Math.min(curExpMs, nowMs + MAX_EXPIRY_DAYS * 86_400_000) : nowMs;
+            const baseMs = Math.max(nowMs, safeCurMs);
+            const nextMs = clampExpiresAtMs(baseMs + days * 86_400_000, nowMs);
+            return {
+              ...cur,
+              expiresAt: new Date(nextMs).toISOString(),
+              status: 'active',
+            };
           });
         } else if (action === 'revoke') {
-          updated = await store.update(key, { status: 'revoked' });
+          updated = await store.update(key, (cur) => ({ ...cur, status: 'revoked' }));
         } else if (action === 'reactivate') {
-          updated = await store.update(key, { status: 'active' });
+          updated = await store.update(key, (cur) => ({ ...cur, status: 'active' }));
         } else if (action === 'reset-hwid') {
-          updated = await store.update(key, { hwids: [] });
+          updated = await store.update(key, (cur) => ({ ...cur, hwids: [] }));
         } else if (action === 'limits') {
-          const curEnt = resolveEntitlements(existing);
-          updated = await store.update(key, {
-            maxSeats: body.maxSeats !== undefined ? Math.max(1, Number(body.maxSeats)) : existing.maxSeats,
-            entitlements: {
-              maxSessions: body.maxSessions !== undefined ? Math.max(1, Number(body.maxSessions)) : curEnt.maxSessions,
-              maxMessagesPerDay: body.maxMessagesPerDay !== undefined ? Math.max(1, Number(body.maxMessagesPerDay)) : curEnt.maxMessagesPerDay,
-              allowAiAutoReply: body.allowAiAutoReply !== undefined ? Boolean(body.allowAiAutoReply) : curEnt.allowAiAutoReply,
-              allowGroupSuite: body.allowGroupSuite !== undefined ? Boolean(body.allowGroupSuite) : curEnt.allowGroupSuite,
-            },
+          updated = await store.update(key, (cur) => {
+            const curEnt = resolveEntitlements(cur);
+            return {
+              ...cur,
+              maxSeats: body.maxSeats !== undefined ? Math.max(1, Number(body.maxSeats)) : cur.maxSeats,
+              entitlements: {
+                ...curEnt,
+                maxSessions: body.maxSessions !== undefined ? Math.max(1, Number(body.maxSessions)) : curEnt.maxSessions,
+                maxMessagesPerDay: body.maxMessagesPerDay !== undefined ? Math.max(1, Number(body.maxMessagesPerDay)) : curEnt.maxMessagesPerDay,
+                allowAiAutoReply: body.allowAiAutoReply !== undefined ? Boolean(body.allowAiAutoReply) : curEnt.allowAiAutoReply,
+                allowGroupSuite: body.allowGroupSuite !== undefined ? Boolean(body.allowGroupSuite) : curEnt.allowGroupSuite,
+              },
+            };
           });
         } else if (action === 'edit') {
-          const curEnt = resolveEntitlements(existing);
-          const nextExpiresAt = body.expiresAt && !Number.isNaN(new Date(body.expiresAt).getTime())
-            ? new Date(body.expiresAt).toISOString()
-            : existing.expiresAt;
-          updated = await store.update(key, {
-            customerName: body.customerName !== undefined ? String(body.customerName).slice(0, 120) : existing.customerName,
-            customerEmail: body.customerEmail !== undefined ? String(body.customerEmail).slice(0, 160) : existing.customerEmail,
-            plan: body.plan !== undefined ? String(body.plan).slice(0, 64) : existing.plan,
-            status: body.status === 'active' || body.status === 'revoked' ? body.status : existing.status,
-            expiresAt: nextExpiresAt,
-            notes: body.notes !== undefined ? String(body.notes).slice(0, 500) : existing.notes,
-            maxSeats: body.maxSeats !== undefined ? Math.max(1, Number(body.maxSeats)) : existing.maxSeats,
-            entitlements: {
-              maxSessions: body.maxSessions !== undefined ? Math.max(1, Number(body.maxSessions)) : curEnt.maxSessions,
-              maxMessagesPerDay: body.maxMessagesPerDay !== undefined ? Math.max(1, Number(body.maxMessagesPerDay)) : curEnt.maxMessagesPerDay,
-              allowAiAutoReply: body.allowAiAutoReply !== undefined ? Boolean(body.allowAiAutoReply) : curEnt.allowAiAutoReply,
-              allowGroupSuite: body.allowGroupSuite !== undefined ? Boolean(body.allowGroupSuite) : curEnt.allowGroupSuite,
-              allowMultiSessionCampaign:
-                body.allowMultiSessionCampaign !== undefined
-                  ? Boolean(body.allowMultiSessionCampaign)
-                  : curEnt.allowMultiSessionCampaign,
-              allowAutoReact: body.allowAutoReact !== undefined ? Boolean(body.allowAutoReact) : curEnt.allowAutoReact,
-              allowReadReceipts:
-                body.allowReadReceipts !== undefined ? Boolean(body.allowReadReceipts) : curEnt.allowReadReceipts,
-              allowMediaSteps: body.allowMediaSteps !== undefined ? Boolean(body.allowMediaSteps) : curEnt.allowMediaSteps,
-              maxVariations:
-                body.maxVariations !== undefined
-                  ? Math.min(50, Math.max(1, Math.floor(Number(body.maxVariations) || 1)))
-                  : curEnt.maxVariations,
-              maxFollowUpSteps:
-                body.maxFollowUpSteps !== undefined
-                  ? Math.min(20, Math.max(0, Math.floor(Number(body.maxFollowUpSteps) || 0)))
-                  : curEnt.maxFollowUpSteps,
-            },
+          updated = await store.update(key, (cur) => {
+            const curEnt = resolveEntitlements(cur);
+            const nowMs = Date.now();
+            const parsedExpMs = body.expiresAt ? new Date(body.expiresAt).getTime() : NaN;
+            const clampedExpMs = clampExpiresAtMs(parsedExpMs, nowMs);
+            const nextExpiresAt = clampedExpMs !== null ? new Date(clampedExpMs).toISOString() : cur.expiresAt;
+            return {
+              ...cur,
+              customerName: body.customerName !== undefined ? String(body.customerName).slice(0, 120) : cur.customerName,
+              customerEmail: body.customerEmail !== undefined ? String(body.customerEmail).slice(0, 160) : cur.customerEmail,
+              plan: body.plan !== undefined ? String(body.plan).slice(0, 64) : cur.plan,
+              status: body.status === 'active' || body.status === 'revoked' ? body.status : cur.status,
+              expiresAt: nextExpiresAt,
+              notes: body.notes !== undefined ? String(body.notes).slice(0, 500) : cur.notes,
+              maxSeats: body.maxSeats !== undefined ? Math.max(1, Number(body.maxSeats)) : cur.maxSeats,
+              entitlements: {
+                ...curEnt,
+                maxSessions: body.maxSessions !== undefined ? Math.max(1, Number(body.maxSessions)) : curEnt.maxSessions,
+                maxMessagesPerDay: body.maxMessagesPerDay !== undefined ? Math.max(1, Number(body.maxMessagesPerDay)) : curEnt.maxMessagesPerDay,
+                allowAiAutoReply: body.allowAiAutoReply !== undefined ? Boolean(body.allowAiAutoReply) : curEnt.allowAiAutoReply,
+                allowGroupSuite: body.allowGroupSuite !== undefined ? Boolean(body.allowGroupSuite) : curEnt.allowGroupSuite,
+                allowMultiSessionCampaign:
+                  body.allowMultiSessionCampaign !== undefined
+                    ? Boolean(body.allowMultiSessionCampaign)
+                    : curEnt.allowMultiSessionCampaign,
+                allowAutoReact: body.allowAutoReact !== undefined ? Boolean(body.allowAutoReact) : curEnt.allowAutoReact,
+                allowReadReceipts:
+                  body.allowReadReceipts !== undefined ? Boolean(body.allowReadReceipts) : curEnt.allowReadReceipts,
+                allowMediaSteps: body.allowMediaSteps !== undefined ? Boolean(body.allowMediaSteps) : curEnt.allowMediaSteps,
+                maxVariations:
+                  body.maxVariations !== undefined
+                    ? Math.min(50, Math.max(1, Math.floor(Number(body.maxVariations) || 1)))
+                    : curEnt.maxVariations,
+                maxFollowUpSteps:
+                  body.maxFollowUpSteps !== undefined
+                    ? Math.min(20, Math.max(0, Math.floor(Number(body.maxFollowUpSteps) || 0)))
+                    : curEnt.maxFollowUpSteps,
+              },
+            };
           });
+        }
+
+        if (!updated) {
+          return sendJson(res, 404, { success: false, error: 'License key not found.' }, req);
         }
 
         return sendJson(res, 200, {
